@@ -47,6 +47,7 @@ coverage/
 /apps/api/.bin/
 /apps/api/.local/
 /apps/api/bin/
+__debug_bin*
 /apps/api/server
 .turbo/
 .code-review-graph/

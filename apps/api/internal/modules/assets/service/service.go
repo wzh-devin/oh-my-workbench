@@ -2,7 +2,6 @@ package service
 
 import (
 	"context"
-	"crypto/aes"
 	"crypto/cipher"
 	"encoding/json"
 	"fmt"
@@ -19,7 +18,7 @@ import (
 	assetdomain "github.com/devin/oh-my-workbench/api/internal/modules/assets/domain"
 	assetrepo "github.com/devin/oh-my-workbench/api/internal/modules/assets/repository"
 	"github.com/devin/oh-my-workbench/api/internal/platform/outbound"
-	"github.com/devin/oh-my-workbench/api/internal/shared/credentialkey"
+	passwordutil "github.com/devin/oh-my-workbench/api/internal/shared/password"
 )
 
 // Service 只编排边界校验和对象存储操作，持久化访问统一由 Repository 承担。
@@ -65,18 +64,11 @@ func NewService(repo *assetrepo.Repository, options Options) (*Service, error) {
 	if s.routes == nil {
 		s.routes = outbound.NewRoutes(nil, s.dialer)
 	}
-	key, err := credentialkey.Decode(options.EncryptionKey)
-	if err != nil {
-		return nil, fmt.Errorf("工作台凭证密钥初始化失败: %w", err)
-	}
-	if len(key) != 0 {
-		block, err := aes.NewCipher(key)
+	if options.EncryptionKey != "" {
+		var err error
+		s.cipher, err = passwordutil.NewCipher(options.EncryptionKey)
 		if err != nil {
-			return nil, err
-		}
-		s.cipher, err = cipher.NewGCM(block)
-		if err != nil {
-			return nil, err
+			return nil, fmt.Errorf("工作台凭证密钥初始化失败: %w", err)
 		}
 	}
 	if s.converterURL == "" {

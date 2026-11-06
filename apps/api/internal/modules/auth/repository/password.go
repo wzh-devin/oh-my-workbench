@@ -34,3 +34,18 @@ func (r *Repository) ChangePassword(ctx context.Context, user authdomain.User, h
 	}
 	return nil
 }
+
+// 根据uid获取用户
+func(r *Repository) GetUserByUid(ctx context.Context, uid int64) error {
+	var count int64
+	err := r.db.WithContext(ctx).Model(&authdomain.User{}).Where("id = ? AND status = ?", uid, authdomain.UserStatusActive).Count(&count).Error
+	if err != nil {
+		return err
+	}
+
+	if count == 0 {
+		return authdomain.ErrUnauthorized
+	}
+
+	return nil
+}

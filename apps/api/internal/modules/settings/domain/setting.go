@@ -5,7 +5,11 @@ import (
 	"time"
 )
 
-var ErrConflict = errors.New("配置已变更，请刷新后重试")
+var (
+	ErrConflict = errors.New("配置已变更，请刷新后重试")
+	ErrModelInvalid = errors.New("模型配置无效")
+)
+
 
 // Value is encoded and, when sensitive, encrypted by the setting's consumer.
 type Setting struct {

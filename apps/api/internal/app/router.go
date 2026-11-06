@@ -6,34 +6,21 @@ import (
 	"strings"
 
 	"github.com/gin-gonic/gin"
-	redis "github.com/redis/go-redis/v9"
-	"gorm.io/gorm"
 
 	assethandler "github.com/devin/oh-my-workbench/api/internal/modules/assets/handler"
-	assetservice "github.com/devin/oh-my-workbench/api/internal/modules/assets/service"
 	authhandler "github.com/devin/oh-my-workbench/api/internal/modules/auth/handler"
-	authrepo "github.com/devin/oh-my-workbench/api/internal/modules/auth/repository"
-	authservice "github.com/devin/oh-my-workbench/api/internal/modules/auth/service"
 	mailhandler "github.com/devin/oh-my-workbench/api/internal/modules/mail/handler"
-	mailservice "github.com/devin/oh-my-workbench/api/internal/modules/mail/service"
 	notehandler "github.com/devin/oh-my-workbench/api/internal/modules/notes/handler"
-	noterepo "github.com/devin/oh-my-workbench/api/internal/modules/notes/repository"
-	noteservice "github.com/devin/oh-my-workbench/api/internal/modules/notes/service"
 	settingshandler "github.com/devin/oh-my-workbench/api/internal/modules/settings/handler"
-	settingsservice "github.com/devin/oh-my-workbench/api/internal/modules/settings/service"
 	todohandler "github.com/devin/oh-my-workbench/api/internal/modules/todos/handler"
-	todorepo "github.com/devin/oh-my-workbench/api/internal/modules/todos/repository"
-	todoservice "github.com/devin/oh-my-workbench/api/internal/modules/todos/service"
 	workbenchhandler "github.com/devin/oh-my-workbench/api/internal/modules/workbench/handler"
-	workbenchrepo "github.com/devin/oh-my-workbench/api/internal/modules/workbench/repository"
-	workbenchservice "github.com/devin/oh-my-workbench/api/internal/modules/workbench/service"
 	"github.com/devin/oh-my-workbench/api/internal/platform/logging"
 	"github.com/devin/oh-my-workbench/api/internal/shared/response"
 )
 
-func newRouter(db *gorm.DB, rdb *redis.Client, mailService *mailservice.Service, proxySettings *settingsservice.ProxyService, systemSettings *settingsservice.SystemService, signingKey string, assetServices ...*assetservice.Service) *gin.Engine {
-	accountService := authservice.NewService(authrepo.NewRepository(db, rdb), signingKey)
-	handler := authhandler.NewHandler(accountService)
+// newRouter 只注册中间件与路由，业务依赖统一由 newServices 创建。
+func newRouter(services *Services) *gin.Engine {
+	handler := authhandler.NewHandler(services.Auth)
 	r := gin.New()
 	r.Use(logging.HTTP())
 	_ = r.SetTrustedProxies([]string{"127.0.0.1", "::1"})
@@ -58,27 +45,29 @@ func newRouter(db *gorm.DB, rdb *redis.Client, mailService *mailservice.Service,
 	})
 	handler.RegisterRoutes(api.Group("/auth"))
 	handler.RegisterSecurityRoutes(api.Group("/account/security", handler.RequireSession))
-	noteService := noteservice.NewService(noterepo.NewRepository(db, rdb), accountService, noteservice.KeyFile)
 	api.GET("/notes/health", func(c *gin.Context) {
-		if !noteService.Ready() {
+		if !services.Notes.Ready() {
 			c.Status(http.StatusServiceUnavailable)
 			return
 		}
 		c.Status(http.StatusNoContent)
 	})
-	notehandler.NewHandler(noteService).RegisterRoutes(api.Group("/notes", handler.RequireSession))
-	todoHandler := todohandler.NewHandler(todoservice.NewService(todorepo.NewRepository(db)))
+	notehandler.NewHandler(services.Notes).RegisterRoutes(api.Group("/notes", handler.RequireSession))
+	todoHandler := todohandler.NewHandler(services.Todos)
 	todoHandler.RegisterRoutes(api.Group("/todos", handler.RequireSession))
-	workbenchhandler.NewHandler(workbenchservice.NewService(workbenchrepo.NewRepository(db))).RegisterRoutes(api.Group("/workbench", handler.RequireSession))
-	mailhandler.NewHandler(mailService).RegisterRoutes(api.Group("/mail", handler.RequireSession))
-	if proxySettings != nil {
-		settingshandler.NewProxyHandler(proxySettings).RegisterRoutes(api.Group("/settings/proxies", handler.RequireSession))
+	workbenchhandler.NewHandler(services.Workbench).RegisterRoutes(api.Group("/workbench", handler.RequireSession))
+	mailhandler.NewHandler(services.Mail).RegisterRoutes(api.Group("/mail", handler.RequireSession))
+	if services.Proxies != nil {
+		settingshandler.NewProxyHandler(services.Proxies).RegisterRoutes(api.Group("/settings/proxies", handler.RequireSession))
 	}
-	if systemSettings != nil {
-		settingshandler.NewSystemHandler(systemSettings).RegisterRoutes(api.Group("/settings/system", handler.RequireSession))
+	if services.System != nil {
+		settingshandler.NewSystemHandler(services.System).RegisterRoutes(api.Group("/settings/system", handler.RequireSession))
 	}
-	if len(assetServices) > 0 {
-		assethandler.NewHandler(assetServices[0]).RegisterRoutes(api.Group("/assets", handler.RequireSession))
+	if services.Models != nil {
+		settingshandler.NewModelsHandler(services.Models).RegisterRoutes(api.Group("/settings/models", handler.RequireSession))
+	}
+	if services.Assets != nil {
+		assethandler.NewHandler(services.Assets).RegisterRoutes(api.Group("/assets", handler.RequireSession))
 	}
 	return r
 }

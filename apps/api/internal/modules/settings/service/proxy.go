@@ -2,9 +2,7 @@ package service
 
 import (
 	"context"
-	"crypto/aes"
 	"crypto/cipher"
-	"crypto/rand"
 	"fmt"
 	"net/url"
 	"slices"
@@ -13,7 +11,7 @@ import (
 	settingsdomain "github.com/devin/oh-my-workbench/api/internal/modules/settings/domain"
 	settingsrepo "github.com/devin/oh-my-workbench/api/internal/modules/settings/repository"
 	"github.com/devin/oh-my-workbench/api/internal/platform/outbound"
-	"github.com/devin/oh-my-workbench/api/internal/shared/credentialkey"
+	passwordutil "github.com/devin/oh-my-workbench/api/internal/shared/password"
 )
 
 var services = []string{outbound.QQ, outbound.Gmail, outbound.Push, outbound.Storage, outbound.Converter}
@@ -24,15 +22,7 @@ type ProxyService struct {
 }
 
 func NewProxyService(repository *settingsrepo.ProxyRepository, encryptionKey string) (*ProxyService, error) {
-	key, err := credentialkey.Decode(encryptionKey)
-	if err != nil {
-		return nil, err
-	}
-	block, err := aes.NewCipher(key)
-	if err != nil {
-		return nil, err
-	}
-	cipher, err := cipher.NewGCM(block)
+	cipher, err := passwordutil.NewCipher(encryptionKey)
 	if err != nil {
 		return nil, err
 	}
@@ -43,11 +33,7 @@ func (s *ProxyService) decrypt(userID int64, service string, encrypted []byte) (
 	if len(encrypted) == 0 {
 		return "", nil
 	}
-	n := s.cipher.NonceSize()
-	if len(encrypted) < n {
-		return "", fmt.Errorf("代理配置无法解密")
-	}
-	value, err := s.cipher.Open(nil, encrypted[:n], encrypted[n:], []byte(fmt.Sprintf("%d:%s", userID, service)))
+	value, err := s.cipher.Open(nil, nil, encrypted, []byte(fmt.Sprintf("%d:%s", userID, service)))
 	if err != nil {
 		return "", fmt.Errorf("代理配置无法解密")
 	}
@@ -116,11 +102,7 @@ func (s *ProxyService) Save(ctx context.Context, userID int64, service string, i
 	}
 	var encrypted []byte
 	if address != "" {
-		nonce := make([]byte, s.cipher.NonceSize())
-		if _, err := rand.Read(nonce); err != nil {
-			return settingsdomain.View{}, err
-		}
-		encrypted = s.cipher.Seal(nonce, nonce, []byte(address), []byte(fmt.Sprintf("%d:%s", userID, service)))
+		encrypted = s.cipher.Seal(nil, nil, []byte(address), []byte(fmt.Sprintf("%d:%s", userID, service)))
 	}
 	record, err := s.repository.Save(ctx, userID, service, encrypted, input.Version)
 	if err != nil {

@@ -1,0 +1,67 @@
+/* 本页品牌尺寸与动效按模型配置任务书限定，不修改公共组件。 */
+.model-provider-icon {
+  width: 20px;
+  height: 20px;
+}
+
+.model-settings-reveal {
+  animation: model-settings-reveal 200ms cubic-bezier(0.22, 1, 0.36, 1)
+    backwards;
+}
+
+.model-settings-overlay[data-open] {
+  animation: model-settings-reveal 200ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.model-settings-overlay[data-closed] {
+  animation: model-settings-fade 150ms reverse both;
+}
+
+.model-settings-shake {
+  animation: model-settings-shake 200ms linear;
+}
+
+@keyframes model-settings-reveal {
+  from {
+    opacity: 0;
+    transform: translateY(4px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@keyframes model-settings-fade {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+@keyframes model-settings-shake {
+  0%,
+  100% {
+    transform: translateX(0);
+  }
+  25%,
+  75% {
+    transform: translateX(-2px);
+  }
+  50% {
+    transform: translateX(2px);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .model-settings-reveal,
+  .model-settings-overlay[data-open],
+  .model-settings-shake {
+    animation: model-settings-fade 150ms both;
+  }
+  .model-settings-reveal {
+    animation-delay: 0ms !important;
+  }
+}
