@@ -15,6 +15,7 @@ type Config struct {
 	DatabaseURL   string
 	RedisAddr     string
 	RedisPassword string
+	AgentRuntimeAddr string
 }
 
 var load = sync.OnceValue(read)
@@ -38,6 +39,10 @@ func read() Config {
 		DatabaseURL:   os.Getenv("DATABASE_URL"),
 		RedisAddr:     os.Getenv("REDIS_ADDR"),
 		RedisPassword: os.Getenv("REDIS_PASSWORD"),
+		AgentRuntimeAddr: os.Getenv("AGENT_RUNTIME_ADDR"),
+	}
+	if conf.AgentRuntimeAddr == "" {
+		conf.AgentRuntimeAddr = "127.0.0.1:11991"
 	}
 	if conf.DatabaseURL == "" || conf.RedisAddr == "" {
 		panic("缺少 DATABASE_URL、REDIS_ADDR")

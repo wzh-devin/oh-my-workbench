@@ -35,9 +35,12 @@ func (s *ModelService) GetRuntimeModel(
 	if selection == nil {
 		selection = stored.DefaultModel
 	}
+	if selection == nil {
+		return result, invalidModels("请先选择或配置默认模型")
+	}
 
 	for _, provider := range stored.Providers {
-		if provider.ID != selection.ModelID {
+		if provider.ID != selection.ProviderID {
 			continue
 		}
 

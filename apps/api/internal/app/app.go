@@ -32,7 +32,7 @@ func Run() error {
 		return err
 	}
 	defer rdb.Close()
-	services, err := newServices(context.Background(), db, rdb)
+	services, err := newServices(context.Background(), db, rdb, conf.AgentRuntimeAddr)
 	if err != nil {
 		return err
 	}

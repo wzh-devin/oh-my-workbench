@@ -7,6 +7,7 @@ import (
 
 	"github.com/gin-gonic/gin"
 
+	agent_handler "github.com/devin/oh-my-workbench/api/internal/modules/agent/handler"
 	assethandler "github.com/devin/oh-my-workbench/api/internal/modules/assets/handler"
 	authhandler "github.com/devin/oh-my-workbench/api/internal/modules/auth/handler"
 	mailhandler "github.com/devin/oh-my-workbench/api/internal/modules/mail/handler"
@@ -68,6 +69,11 @@ func newRouter(services *Services) *gin.Engine {
 	}
 	if services.Assets != nil {
 		assethandler.NewHandler(services.Assets).RegisterRoutes(api.Group("/assets", handler.RequireSession))
+	}
+	if services.Agent != nil {
+		agent_handler.NewHandler(services.Agent).RegisterRoutes(
+			api.Group("/agent", handler.RequireSession),
+		)
 	}
 	return r
 }

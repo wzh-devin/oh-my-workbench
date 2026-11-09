@@ -14,7 +14,7 @@ server.bindAsync(address, ServerCredentials.createInsecure(), (error) => {
   console.log(`Agent Runtime gRpc: ${address}`)
 })
 
-for (const signal of ["SIGINT", "STGTERM"] as const) {
+for (const signal of ["SIGINT", "SIGTERM"] as const) {
   process.once(signal, () => {
     server.tryShutdown((error) => {
       if (error) {

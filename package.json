@@ -8,7 +8,7 @@
     "node": "^22.22.3 || ^24.16.0 || >=26.3.0"
   },
   "scripts": {
-    "dev": "pnpm --parallel --filter \"./apps/*\" dev",
+    "dev": "pnpm --parallel --filter \"./apps/*\" --filter @workbench/agent-runtime dev",
     "build": "pnpm --filter @workbench/web build && cd apps/api && go build -o bin/server ./cmd/server",
     "start": "cd apps/api && ./bin/server",
     "lint": "eslint .",

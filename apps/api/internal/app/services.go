@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 
+	agentservice "github.com/devin/oh-my-workbench/api/internal/modules/agent/service"
 	assetrepo "github.com/devin/oh-my-workbench/api/internal/modules/assets/repository"
 	assetservice "github.com/devin/oh-my-workbench/api/internal/modules/assets/service"
 	authrepo "github.com/devin/oh-my-workbench/api/internal/modules/auth/repository"
@@ -18,6 +19,7 @@ import (
 	todoservice "github.com/devin/oh-my-workbench/api/internal/modules/todos/service"
 	workbenchrepo "github.com/devin/oh-my-workbench/api/internal/modules/workbench/repository"
 	workbenchservice "github.com/devin/oh-my-workbench/api/internal/modules/workbench/service"
+	"github.com/devin/oh-my-workbench/api/internal/platform/agentruntime"
 	"github.com/devin/oh-my-workbench/api/internal/platform/outbound"
 	redis "github.com/redis/go-redis/v9"
 	"gorm.io/gorm"
@@ -34,12 +36,13 @@ type Services struct {
 	System    *settingsservice.SystemService
 	Models    *settingsservice.ModelService
 	Assets    *assetservice.Service
-
+	Agent         *agentservice.Service
+	runtimeClient *agentruntime.Client
 	routes *outbound.Routes
 }
 
 // newServices 按依赖顺序装配服务；构造失败时释放已创建的出站连接池。
-func newServices(ctx context.Context, db *gorm.DB, rdb *redis.Client) (*Services, error) {
+func newServices(ctx context.Context, db *gorm.DB, rdb *redis.Client, agentRuntimeAddr string) (*Services, error) {
 	repository := settingsrepo.NewRepository(db)
 	system := settingsservice.NewSystemService(repository)
 	runtime, err := system.Initialize(ctx)
@@ -73,6 +76,11 @@ func newServices(ctx context.Context, db *gorm.DB, rdb *redis.Client) (*Services
 		routes.Close()
 		return nil, fmt.Errorf("创建资产服务: %w", err)
 	}
+	runtimeClient, err := agentruntime.NewClient(agentRuntimeAddr)
+	if err != nil {
+		routes.Close()
+		return nil, fmt.Errorf("创建 Agent Runtime 客户端: %w", err)
+	}
 	account := authservice.NewService(authrepo.NewRepository(db, rdb), runtime.JWTSecret)
 	return &Services{
 		Auth:      account,
@@ -84,6 +92,8 @@ func newServices(ctx context.Context, db *gorm.DB, rdb *redis.Client) (*Services
 		System:    system,
 		Models:    models,
 		Assets:    assets,
+		Agent:         agentservice.NewService(models, runtimeClient),
+		runtimeClient: runtimeClient,
 		routes:    routes,
 	}, nil
 }
@@ -92,5 +102,8 @@ func newServices(ctx context.Context, db *gorm.DB, rdb *redis.Client) (*Services
 func (s *Services) Close() {
 	if s.routes != nil {
 		s.routes.Close()
+	}
+	if s.runtimeClient != nil {
+		_ = s.runtimeClient.Close()
 	}
 }
