@@ -2,6 +2,7 @@
 
 import { type ReactNode } from "react"
 import { useLocation } from "react-router"
+import { AGENT_SETTINGS_ITEMS } from "@/features/agent-settings/data"
 
 import { SidebarInset } from "@/components/ui/sidebar"
 
@@ -37,9 +38,13 @@ export function AppShellContent({ children }: { children: ReactNode }) {
   // (Connections): no aside, no rail toggle, no copy in the phone drawer.
   const hasPanel = nav !== undefined
   // The panel item the route opens, where items are routes (Settings).
-  const activePage = nav?.sections
-    .flatMap((s) => s.items)
-    .find((item) => item.href === pathname)
+  const activePage =
+    nav?.sections
+      .flatMap((s) => s.items)
+      .find((item) => item.href === pathname) ??
+    (activeNav === "agent"
+      ? AGENT_SETTINGS_ITEMS.find((item) => item.href === pathname)
+      : undefined)
 
   // Keyed by section so the panel resets to that section's default item. A
   // section that owns its panel (pagePanel in INNER_NAV) gets an empty slot

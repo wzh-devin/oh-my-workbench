@@ -1,4 +1,5 @@
 import { useRef, useState } from "react"
+import { Link } from "react-router"
 import {
   MessageSquareIcon,
   MoreHorizontalIcon,
@@ -6,14 +7,19 @@ import {
   ListFilterIcon,
   PanelRightIcon,
   SearchIcon,
+  SettingsIcon,
   Trash2Icon,
   XIcon,
 } from "lucide-react"
 import { SidePanel } from "@/components/shared/side-panel"
 import { InnerPanel } from "@/components/app-shell/inner-panel"
-import { InnerNavButton } from "@/components/app-shell/inner-sidebar-nav"
+import {
+  InnerNavButton,
+  innerNavRowClassName,
+} from "@/components/app-shell/inner-sidebar-nav"
 import { HeaderActions } from "@/components/app-shell/header-actions"
-import { Button } from "@/components/ui/button"
+import { Button, buttonVariants } from "@/components/ui/button"
+import { cn } from "@/lib/utils"
 import {
   InputGroup,
   InputGroupAddon,
@@ -248,6 +254,19 @@ export function AgentWorkspace() {
             </div>
           )}
         </nav>
+        <div className="shrink-0 border-t border-border p-2">
+          <Link
+            to="/agent/settings/models"
+            onClick={() => setOpenMobile(false)}
+            className={cn(
+              buttonVariants({ variant: "ghost", size: "sm" }),
+              innerNavRowClassName(false)
+            )}
+          >
+            <SettingsIcon aria-hidden="true" />
+            Agent 设置
+          </Link>
+        </div>
       </InnerPanel>
       <HeaderActions>
         {active && (

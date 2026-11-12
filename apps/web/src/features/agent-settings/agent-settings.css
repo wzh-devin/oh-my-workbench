@@ -1,0 +1,9 @@
+/* 沉浸式翻译在 html 下挂载最高层 Shadow DOM；仅本设置页弹层打开期间避让。 */
+html:has([data-agent-settings]):has(
+    [data-slot="dialog-content"],
+    [data-slot="sheet-content"]
+  )
+  #immersive-translate-popup {
+  /* 扩展宿主自带内联 all: initial，需仅在这个匹配范围内覆盖。 */
+  display: none !important;
+}
