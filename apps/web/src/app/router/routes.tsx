@@ -38,6 +38,12 @@ export const routes: RouteObject[] = [
         Component: AppLayout,
         children: [
           {
+            path: "agent",
+            lazy: async () => ({
+              Component: (await import("@/pages/agent")).default,
+            }),
+          },
+          {
             path: "notes",
             lazy: async () => ({
               Component: (await import("@/pages/notes")).default,

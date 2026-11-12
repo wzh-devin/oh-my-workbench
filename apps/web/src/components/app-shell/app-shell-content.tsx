@@ -12,6 +12,7 @@ import { INNER_NAV, NAV_ITEMS } from "./data"
 import { InnerPanelProvider, InnerPanelSlot } from "./inner-panel"
 import { InnerSidebar, InnerSidebarProvider } from "./inner-sidebar"
 import { InnerSidebarContent } from "./inner-sidebar-content"
+import { DetailPanelProvider, DetailPanelSlot } from "./detail-panel"
 import { InnerSidebarRailToggle } from "./inner-sidebar-rail-toggle"
 
 // ── App Shell ──
@@ -60,28 +61,38 @@ export function AppShellContent({ children }: { children: ReactNode }) {
   return (
     <InnerSidebarProvider>
       <HeaderActionsProvider>
-        <InnerPanelProvider>
-          {/* Sidebar */}
-          <AppSidebar activeNav={activeNav} innerContent={drawerContent} />
-          <InnerSidebarRailToggle absent={!hasPanel} />
+        <DetailPanelProvider>
+          <InnerPanelProvider>
+            {/* Sidebar */}
+            <AppSidebar activeNav={activeNav} innerContent={drawerContent} />
+            <InnerSidebarRailToggle absent={!hasPanel} />
 
-          <SidebarInset className="overflow-hidden border border-border shadow-none md:peer-data-[variant=inset]:shadow-none">
-            <AppHeader section={activeItem} page={activePage} />
-
-            <div className="flex flex-1 grow flex-col overflow-hidden md:flex-row">
-              <InnerSidebar
-                label={nav?.pagePanel ?? `${activeLabel} navigation`}
-                absent={!hasPanel}
+            <SidebarInset className="overflow-hidden border border-border shadow-none md:peer-data-[variant=inset]:shadow-none">
+              <div
+                data-slot="detail-layout"
+                className="flex min-h-0 min-w-0 flex-1 overflow-hidden"
               >
-                {innerContent}
-              </InnerSidebar>
+                <div className="flex min-h-0 min-w-0 flex-1 flex-col">
+                  <AppHeader section={activeItem} page={activePage} />
 
-              <div className="flex min-w-0 flex-1 flex-col gap-4 overflow-y-auto p-4">
-                {children}
+                  <div className="flex flex-1 grow flex-col overflow-hidden md:flex-row">
+                    <InnerSidebar
+                      label={nav?.pagePanel ?? `${activeLabel} navigation`}
+                      absent={!hasPanel}
+                    >
+                      {innerContent}
+                    </InnerSidebar>
+
+                    <div className="flex min-w-0 flex-1 flex-col gap-4 overflow-y-auto p-4">
+                      {children}
+                    </div>
+                  </div>
+                </div>
+                <DetailPanelSlot />
               </div>
-            </div>
-          </SidebarInset>
-        </InnerPanelProvider>
+            </SidebarInset>
+          </InnerPanelProvider>
+        </DetailPanelProvider>
       </HeaderActionsProvider>
     </InnerSidebarProvider>
   )
