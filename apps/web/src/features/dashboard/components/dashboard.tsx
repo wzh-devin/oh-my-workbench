@@ -16,7 +16,6 @@ import {
   ListTodoIcon,
   MailIcon,
   NetworkIcon,
-  PlusIcon,
   RefreshCwIcon,
 } from "lucide-react"
 import { Badge } from "@/components/reui/badge"
@@ -56,7 +55,7 @@ type RecentRecord = {
 
 /** 保留原 Dashboard 的四指标、活动/待处理区与底部主列表，只替换业务内容。 */
 export function Dashboard() {
-  const { data, busyIds } = useWorkbench()
+  const { busyIds } = useWorkbench()
   const navigate = useNavigate()
   const [kind, setKind] = useState("all")
   const [search, setSearch] = useState("")
@@ -103,15 +102,6 @@ export function Dashboard() {
   const unread = stats.mail.unread,
     mailTotal = stats.mail.total,
     recent = recentQuery.data.records
-  const activityData = {
-    ...data,
-    todos: [],
-    messages: [],
-    assets: [],
-    todoSummary: stats.todos,
-    mailSummary: { ...data.mailSummary!, ...stats.mail },
-    assetSummary: { ...data.assetSummary!, ...stats.assets },
-  }
   const columns: RecordColumn<RecentRecord>[] = [
     {
       accessorKey: "title",
@@ -213,19 +203,10 @@ export function Dashboard() {
               重新加载工作台
             </Button>
           )}
-          <Button
-            type="button"
-            size="sm"
-            nativeButton={false}
-            render={<Link to="/todos" />}
-          >
-            <PlusIcon aria-hidden="true" />
-            添加待办
-          </Button>
         </>
       }
     >
-      <>
+      <div className="flex min-w-0 flex-col gap-6 pb-6">
         <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
           <StatCard
             icon={<ListTodoIcon aria-hidden="true" />}
@@ -362,8 +343,13 @@ export function Dashboard() {
         </div>
         <div className="grid grid-cols-1 gap-4 lg:grid-cols-3">
           <WorkbenchActivity
-            data={activityData}
-            onEmpty={() => navigate("/todos")}
+            counts={{
+              todos: stats.todos.daily,
+              mail: stats.mail.daily,
+              assets: stats.assets.daily,
+            }}
+            status={summary.status}
+            onRetry={summary.reload}
           />
           <Card className="min-w-0 gap-0 py-0">
             <SectionHeader
@@ -428,6 +414,7 @@ export function Dashboard() {
         </div>
         <RecordsGrid
           title="最近记录"
+          autoPageSize={false}
           icon={<LayoutDashboardIcon className="size-4" aria-hidden="true" />}
           records={recent}
           loading={recentQuery.status === "loading"}
@@ -482,7 +469,7 @@ export function Dashboard() {
             />
           }
         />
-      </>
+      </div>
     </WorkbenchScreen>
   )
 }
