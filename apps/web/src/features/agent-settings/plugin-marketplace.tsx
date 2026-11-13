@@ -59,8 +59,10 @@ import {
   SHEET_FOOTER,
 } from "@/features/settings/components/sections/sheet-parts"
 import { Spinner } from "@/components/ui/spinner"
+import { Switch } from "@/components/ui/switch"
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
 import { PLUGIN_CATALOG, PLUGIN_TYPES, type Plugin } from "./plugin-catalog"
+import { PluginGuide } from "./plugin-guide"
 import { useAgentSettings, useSettingsAction } from "./settings-state"
 
 const transports = [
@@ -74,6 +76,21 @@ const customMcp: Plugin = {
   description: "",
   permissions: [],
   icon: DatabaseIcon,
+  guide: {
+    overview:
+      "连接你自己的 MCP 服务。服务提供哪些工具、可访问哪些数据，由对应服务端的配置与授权范围决定。",
+    features: [
+      "将服务端提供的工具集中到一个连接中管理。",
+      "通过开关控制该连接是否启用。",
+      "按服务端要求维护访问范围与连接凭据。",
+    ],
+    steps: [
+      "在服务端确认可用工具及允许访问的数据范围。",
+      "使用时指明连接名称和要完成的任务。",
+      "服务地址或凭据变更时，同步核对连接配置。",
+    ],
+    examples: ["列出这个连接提供的工具，并说明各自的用途。"],
+  },
 }
 
 /** 分类、安装确认和管理共用一份预览状态；授权与安装均不会作用于真实系统。 */
@@ -346,20 +363,65 @@ export function PluginMarketplace() {
           style={{ "--sheet-width": "640px" } as CSSProperties}
           showCloseButton={false}
         >
-          <div className="flex shrink-0 items-start justify-between gap-3 border-b px-5 py-4">
-            <div className="flex items-center gap-2">
-              <SelectedIcon aria-hidden="true" className="size-4" />
-              <SheetTitle>{selected.name}</SheetTitle>
+          <div className="flex shrink-0 flex-col gap-3 border-b px-5 py-4">
+            <div className="flex items-start justify-between gap-3">
+              <div className="flex min-w-0 items-start gap-3">
+                <SelectedIcon aria-hidden="true" className="size-8 shrink-0" />
+                <div className="flex min-w-0 flex-col gap-2">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <SheetTitle className="max-w-full min-w-0 break-words">
+                      {selected.name}
+                    </SheetTitle>
+                    <Badge variant="outline">
+                      {
+                        PLUGIN_TYPES.find((entry) => entry.id === selected.type)
+                          ?.label
+                      }
+                    </Badge>
+                  </div>
+                  <div aria-live="polite">
+                    <Badge
+                      variant={
+                        installation
+                          ? installation.enabled
+                            ? "success-light"
+                            : "warning-light"
+                          : "outline"
+                      }
+                    >
+                      {installation
+                        ? installation.enabled
+                          ? "已安装"
+                          : "已安装（停用）"
+                        : "未安装"}
+                    </Badge>
+                  </div>
+                </div>
+              </div>
+              <div className="flex shrink-0 items-center gap-3">
+                {installation && (
+                  <Switch
+                    aria-label={`启用${selected.name}`}
+                    checked={installation.enabled}
+                    onCheckedChange={toggle}
+                  />
+                )}
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="icon-sm"
+                  aria-label="关闭插件详情"
+                  onClick={() => changeOpen(false)}
+                >
+                  <XIcon aria-hidden="true" />
+                </Button>
+              </div>
             </div>
-            <Button
-              type="button"
-              variant="ghost"
-              size="icon-sm"
-              aria-label="关闭插件详情"
-              onClick={() => changeOpen(false)}
-            >
-              <XIcon aria-hidden="true" />
-            </Button>
+            {selected.description && (
+              <p className="text-sm text-muted-foreground">
+                {selected.description}
+              </p>
+            )}
           </div>
           <form
             ref={form}
@@ -370,190 +432,167 @@ export function PluginMarketplace() {
             }}
             className="flex min-h-0 flex-1 flex-col"
           >
-            <ScrollArea className="min-h-0 flex-1">
-              <div className="flex flex-col gap-4 px-5 py-5">
-                <div className="flex flex-wrap items-center gap-2">
-                  <Badge variant="outline">
-                    {
-                      PLUGIN_TYPES.find((entry) => entry.id === selected.type)
-                        ?.label
-                    }
-                  </Badge>
-                  <Badge
-                    variant={
-                      installation
-                        ? installation.enabled
-                          ? "success-light"
-                          : "warning-light"
-                        : "outline"
-                    }
+            <div className="flex min-h-0 flex-1 flex-col gap-4 px-5 py-5">
+              <Card size="sm" className="min-h-0 flex-1">
+                <CardContent className="flex min-h-0 flex-1 flex-col">
+                  <ScrollArea
+                    className="min-h-0 flex-1"
+                    aria-label="插件说明与配置"
                   >
-                    {installation
-                      ? installation.enabled
-                        ? "已安装"
-                        : "已安装（停用）"
-                      : "未安装"}
-                  </Badge>
-                </div>
-                {selected.description && (
-                  <p className="text-sm text-muted-foreground">
-                    {selected.description}
-                  </p>
-                )}
-                {selected.permissions.length > 0 && (
-                  <div className="flex flex-col gap-2">
-                    <h3 className="text-sm font-medium">所需权限</h3>
-                    <ul className="flex flex-col gap-1">
-                      {selected.permissions.map((permission) => (
-                        <li
-                          key={permission}
-                          className="text-sm text-muted-foreground"
+                    <div className="flex flex-col gap-6">
+                      {selected.type === "mcp" && !installation && (
+                        <section
+                          aria-label="连接配置"
+                          className="flex flex-col gap-4"
                         >
-                          {permission}
-                        </li>
-                      ))}
-                    </ul>
-                  </div>
-                )}
-                {selected.type === "mcp" && !installation && (
-                  <>
-                    <Field>
-                      <FieldLabel htmlFor={`${id}-name`}>名称</FieldLabel>
-                      <Input
-                        id={`${id}-name`}
-                        name="name"
-                        defaultValue={
-                          selected.id === "custom" ? "" : selected.name
-                        }
-                        placeholder="输入 MCP 名称"
-                        maxLength={100}
-                        required
-                      />
-                    </Field>
-                    <Field>
-                      <FieldLabel htmlFor={`${id}-transport`}>
-                        连接方式
-                      </FieldLabel>
-                      <Select
-                        items={transports}
-                        value={transport}
-                        onValueChange={(value) => {
-                          if (typeof value === "string") setTransport(value)
-                        }}
-                      >
-                        <SelectTrigger
-                          id={`${id}-transport`}
-                          className="w-full"
-                        >
-                          <SelectValue placeholder="选择连接方式" />
-                        </SelectTrigger>
-                        <SelectContent alignItemWithTrigger={false}>
-                          <SelectGroup>
-                            {transports.map((entry) => (
-                              <SelectItem key={entry.value} value={entry.value}>
-                                {entry.label}
-                              </SelectItem>
-                            ))}
-                          </SelectGroup>
-                        </SelectContent>
-                      </Select>
-                    </Field>
-                    <div
-                      key={transport}
-                      className="flex animate-in flex-col gap-4 duration-200 ease-[cubic-bezier(0.22,1,0.36,1)] fade-in-0 motion-reduce:animate-none"
-                    >
-                      {transport === "http" ? (
-                        <Field>
-                          <FieldLabel htmlFor={`${id}-url`}>
-                            服务地址
-                          </FieldLabel>
-                          <Input
-                            id={`${id}-url`}
-                            name="url"
-                            type="url"
-                            placeholder="https://example.com/mcp"
-                            maxLength={2048}
-                            required
-                          />
-                        </Field>
-                      ) : (
-                        <>
+                          {selected.id !== "custom" && (
+                            <h3 className="text-sm font-medium">连接配置</h3>
+                          )}
                           <Field>
-                            <FieldLabel htmlFor={`${id}-command`}>
-                              启动命令
-                            </FieldLabel>
+                            <FieldLabel htmlFor={`${id}-name`}>名称</FieldLabel>
                             <Input
-                              id={`${id}-command`}
-                              name="command"
-                              placeholder="例如：node"
-                              maxLength={2048}
+                              className="text-sm"
+                              id={`${id}-name`}
+                              name="name"
+                              defaultValue={
+                                selected.id === "custom" ? "" : selected.name
+                              }
+                              placeholder="输入 MCP 名称"
+                              maxLength={100}
                               required
                             />
                           </Field>
                           <Field>
-                            <FieldLabel htmlFor={`${id}-args`}>
-                              启动参数
+                            <FieldLabel htmlFor={`${id}-transport`}>
+                              连接方式
+                            </FieldLabel>
+                            <Select
+                              items={transports}
+                              value={transport}
+                              onValueChange={(value) => {
+                                if (typeof value === "string")
+                                  setTransport(value)
+                              }}
+                            >
+                              <SelectTrigger
+                                id={`${id}-transport`}
+                                className="w-full"
+                              >
+                                <SelectValue placeholder="选择连接方式" />
+                              </SelectTrigger>
+                              <SelectContent alignItemWithTrigger={false}>
+                                <SelectGroup>
+                                  {transports.map((entry) => (
+                                    <SelectItem
+                                      key={entry.value}
+                                      value={entry.value}
+                                    >
+                                      {entry.label}
+                                    </SelectItem>
+                                  ))}
+                                </SelectGroup>
+                              </SelectContent>
+                            </Select>
+                          </Field>
+                          <div
+                            key={transport}
+                            className="flex animate-in flex-col gap-4 duration-200 ease-[cubic-bezier(0.22,1,0.36,1)] fade-in-0 motion-reduce:animate-none"
+                          >
+                            {transport === "http" ? (
+                              <Field>
+                                <FieldLabel htmlFor={`${id}-url`}>
+                                  服务地址
+                                </FieldLabel>
+                                <Input
+                                  className="text-sm"
+                                  id={`${id}-url`}
+                                  name="url"
+                                  type="url"
+                                  placeholder="https://example.com/mcp"
+                                  maxLength={2048}
+                                  required
+                                />
+                              </Field>
+                            ) : (
+                              <>
+                                <Field>
+                                  <FieldLabel htmlFor={`${id}-command`}>
+                                    启动命令
+                                  </FieldLabel>
+                                  <Input
+                                    className="text-sm"
+                                    id={`${id}-command`}
+                                    name="command"
+                                    placeholder="例如：node"
+                                    maxLength={2048}
+                                    required
+                                  />
+                                </Field>
+                                <Field>
+                                  <FieldLabel htmlFor={`${id}-args`}>
+                                    启动参数
+                                  </FieldLabel>
+                                  <Input
+                                    className="text-sm"
+                                    id={`${id}-args`}
+                                    name="args"
+                                    placeholder="例如：/path/to/server.js"
+                                    maxLength={4096}
+                                  />
+                                </Field>
+                              </>
+                            )}
+                          </div>
+                          <Field>
+                            <FieldLabel htmlFor={`${id}-token`}>
+                              访问令牌（选填）
                             </FieldLabel>
                             <Input
-                              id={`${id}-args`}
-                              name="args"
-                              placeholder="例如：/path/to/server.js"
+                              className="text-sm"
+                              id={`${id}-token`}
+                              name="token"
+                              type="password"
+                              autoComplete="new-password"
+                              placeholder="输入访问令牌"
                               maxLength={4096}
                             />
                           </Field>
-                        </>
+                        </section>
+                      )}
+                      {selected.id !== "custom" && (
+                        <PluginGuide plugin={selected} />
                       )}
                     </div>
-                    <Field>
-                      <FieldLabel htmlFor={`${id}-token`}>
-                        访问令牌（选填）
-                      </FieldLabel>
-                      <Input
-                        id={`${id}-token`}
-                        name="token"
-                        type="password"
-                        autoComplete="new-password"
-                        placeholder="输入访问令牌"
-                        maxLength={4096}
-                      />
-                    </Field>
-                  </>
-                )}
-                {error && (
-                  <p role="alert" className="text-sm">
-                    {error}
-                  </p>
-                )}
-              </div>
-            </ScrollArea>
+                  </ScrollArea>
+                </CardContent>
+              </Card>
+              {error && (
+                <p role="alert" className="text-sm">
+                  {error}
+                </p>
+              )}
+            </div>
             <div className={SHEET_FOOTER}>
-              <div className="flex flex-wrap items-center gap-2">
-                {installation ? (
-                  <>
-                    <Button
-                      type="button"
-                      size="sm"
-                      variant="outline"
-                      onClick={toggle}
-                    >
-                      {installation.enabled ? "停用" : "启用"}
-                    </Button>
-                    <Button
-                      type="button"
-                      size="sm"
-                      variant="destructive"
-                      onClick={() => setRemoving(true)}
-                    >
-                      卸载
-                    </Button>
-                  </>
-                ) : (
-                  <Button type="submit" size="sm" disabled={action.pending}>
-                    {action.pending && <Spinner aria-label="正在安装" />}
-                    {action.pending ? "安装中" : error ? "重试安装" : "安装"}
-                  </Button>
-                )}
-              </div>
+              {installation ? (
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="destructive"
+                  onClick={() => setRemoving(true)}
+                >
+                  卸载
+                </Button>
+              ) : (
+                <Button
+                  type="submit"
+                  size="sm"
+                  className="ml-auto"
+                  disabled={action.pending}
+                >
+                  {action.pending && <Spinner aria-label="正在安装" />}
+                  {action.pending ? "安装中" : error ? "重试安装" : "安装"}
+                </Button>
+              )}
             </div>
           </form>
         </SheetContent>
