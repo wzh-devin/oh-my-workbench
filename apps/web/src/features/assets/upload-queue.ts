@@ -78,6 +78,7 @@ const taskSchema = z.object({
 let owner: string | null = null
 let tasks: UploadTask[] = []
 let generation = 0
+let uploadsRestored = false
 const files = new Map<string, File>()
 const controllers = new Map<string, AbortController>()
 const listeners = new Set<() => void>()
@@ -114,7 +115,7 @@ const update = (id: string, changes: Partial<UploadTask>) => {
     })
   )
 }
-/** 每次登录从数据库恢复会话，浏览器记录仅补全重新选文件所需信息。 */
+/** 切换身份只清理队列；进入资产页面后再读取远端任务。 */
 export const setUploadUser = (userId: string | null) => {
   if (owner === userId) return
   generation++
@@ -122,9 +123,14 @@ export const setUploadUser = (userId: string | null) => {
   controllers.clear()
   files.clear()
   tasks = []
+  uploadsRestored = false
   owner = userId
   notify()
-  if (!userId) return
+}
+/** 按需恢复一次，离开资产页面不打断已启动的后台上传。 */
+export const restoreUploadQueue = () => {
+  if (!owner || uploadsRestored || controllers.has("restore")) return
+  const userId = owner
   const current = generation,
     controller = new AbortController()
   controllers.set("restore", controller)
@@ -134,6 +140,7 @@ export const setUploadUser = (userId: string | null) => {
   ])
     .then(([local, remote]) => {
       if (current !== generation) return
+      uploadsRestored = true
       const restored = local.flatMap((record) => {
         const parsed = taskSchema.safeParse(record)
         return parsed.success

@@ -6,10 +6,10 @@ import (
 	"strings"
 	"time"
 
-	tododto "github.com/devin/oh-my-workbench/api/internal/domain/dto/todos"
-	todoreq "github.com/devin/oh-my-workbench/api/internal/domain/req/todos"
-	todoresp "github.com/devin/oh-my-workbench/api/internal/domain/resp/todos"
-	tododomain "github.com/devin/oh-my-workbench/api/internal/domain/todos"
+	todo_dto "github.com/devin/oh-my-workbench/api/internal/domain/dto/todos"
+	todo_req "github.com/devin/oh-my-workbench/api/internal/domain/req/todos"
+	todo_resp "github.com/devin/oh-my-workbench/api/internal/domain/resp/todos"
+	todo_domain "github.com/devin/oh-my-workbench/api/internal/domain/todos"
 	"github.com/devin/oh-my-workbench/api/internal/repository"
 	"github.com/devin/oh-my-workbench/api/internal/shared/idgen"
 )
@@ -18,7 +18,7 @@ type Service struct{ repo *repository.Store }
 
 func NewService(repo *repository.Store) *Service { return &Service{repo} }
 
-func (s *Service) Snapshot(ctx context.Context, userID int64) (todoresp.SnapshotResponse, error) {
+func (s *Service) Snapshot(ctx context.Context, userID int64) (todo_resp.SnapshotResponse, error) {
 	snapshot, err := s.repo.Todo.Snapshot(ctx, userID)
 	if err != nil {
 		return snapshot, err
@@ -27,16 +27,16 @@ func (s *Service) Snapshot(ctx context.Context, userID int64) (todoresp.Snapshot
 		return snapshot, nil
 	}
 	if err := s.repo.Todo.Write(ctx, userID, func(r *repository.Store) error { return s.ensureConfiguration(r, userID) }); err != nil {
-		return todoresp.SnapshotResponse{}, err
+		return todo_resp.SnapshotResponse{}, err
 	}
 	return s.repo.Todo.Snapshot(ctx, userID)
 }
 
-func (s *Service) SaveList(ctx context.Context, userID, id int64, input todoreq.ListRequest) (todoresp.ListResponse, error) {
-	var result todoresp.ListResponse
-	name, err := tododomain.NormalizeName(input.Name)
+func (s *Service) SaveList(ctx context.Context, userID, id int64, input todo_req.ListRequest) (todo_resp.ListResponse, error) {
+	var result todo_resp.ListResponse
+	name, err := todo_domain.NormalizeName(input.Name)
 	if err == nil && name == "收集箱" {
-		err = tododomain.ErrListName
+		err = todo_domain.ErrListName
 	}
 	if err != nil {
 		return result, err
@@ -67,8 +67,8 @@ func (s *Service) SaveList(ctx context.Context, userID, id int64, input todoreq.
 	return result, err
 }
 
-func (s *Service) DeleteList(ctx context.Context, userID, id int64) (todoresp.DeleteListResponse, error) {
-	result := todoresp.DeleteListResponse{ID: id, Tasks: []todoresp.TaskResponse{}}
+func (s *Service) DeleteList(ctx context.Context, userID, id int64) (todo_resp.DeleteListResponse, error) {
+	result := todo_resp.DeleteListResponse{ID: id, Tasks: []todo_resp.TaskResponse{}}
 	err := s.repo.Todo.Write(ctx, userID, func(r *repository.Store) error {
 		if _, err := r.TodoList.List(userID, id); err != nil {
 			return err
@@ -87,7 +87,7 @@ func (s *Service) DeleteList(ctx context.Context, userID, id int64) (todoresp.De
 }
 
 // PATCH 先合并当前版本再完整校验，状态与步骤在同一个用户事务中保存。
-func (s *Service) saveTask(r *repository.Store, userID, id int64, input todoreq.TaskRequest) (todoresp.TaskResponse, error) {
+func (s *Service) saveTask(r *repository.Store, userID, id int64, input todo_req.TaskRequest) (todo_resp.TaskResponse, error) {
 	now := time.Now().UTC()
 	task := repository.Todo{TodoRecord: repository.TodoRecord{ID: idgen.Next(), UserID: userID, CreatedAt: now, UpdatedAt: now}, Priority: 4, Tags: []string{}}
 	steps := []repository.TodoStep{}
@@ -95,10 +95,10 @@ func (s *Service) saveTask(r *repository.Store, userID, id int64, input todoreq.
 		var err error
 		task, steps, err = r.Todo.Task(userID, id)
 		if err != nil {
-			return todoresp.TaskResponse{}, err
+			return todo_resp.TaskResponse{}, err
 		}
 		if input.Version != task.Version {
-			return todoresp.TaskResponse{}, tododomain.ErrConflict
+			return todo_resp.TaskResponse{}, todo_domain.ErrConflict
 		}
 	}
 	if input.Title != nil {
@@ -113,47 +113,47 @@ func (s *Service) saveTask(r *repository.Store, userID, id int64, input todoreq.
 	if input.Done != nil {
 		task.Done = *input.Done
 	}
-	if !tododomain.ValidText(task.Title, 1, 200) || !tododomain.ValidText(task.Note, 0, 2000) || task.Priority < 1 || task.Priority > 4 {
-		return todoresp.TaskResponse{}, tododomain.ErrInvalid
+	if !todo_domain.ValidText(task.Title, 1, 200) || !todo_domain.ValidText(task.Note, 0, 2000) || task.Priority < 1 || task.Priority > 4 {
+		return todo_resp.TaskResponse{}, todo_domain.ErrInvalid
 	}
 	if len(input.ListID) > 0 {
 		task.ListID = nil
 		if string(input.ListID) != "null" {
 			var text string
 			if json.Unmarshal(input.ListID, &text) != nil {
-				return todoresp.TaskResponse{}, tododomain.ErrInvalid
+				return todo_resp.TaskResponse{}, todo_domain.ErrInvalid
 			}
-			listID, err := tododomain.ParseID(text)
+			listID, err := todo_domain.ParseID(text)
 			if err != nil {
-				return todoresp.TaskResponse{}, err
+				return todo_resp.TaskResponse{}, err
 			}
 			task.ListID = &listID
 		}
 	}
 	if task.ListID != nil {
 		if _, err := r.TodoList.List(userID, *task.ListID); err != nil {
-			return todoresp.TaskResponse{}, err
+			return todo_resp.TaskResponse{}, err
 		}
 	}
 	var err error
-	task.DueDate, err = tododomain.ParseDate(input.DueDate, task.DueDate)
+	task.DueDate, err = todo_domain.ParseDate(input.DueDate, task.DueDate)
 	if err != nil {
-		return todoresp.TaskResponse{}, err
+		return todo_resp.TaskResponse{}, err
 	}
-	task.PlannedFor, err = tododomain.ParseDate(input.PlannedFor, task.PlannedFor)
+	task.PlannedFor, err = todo_domain.ParseDate(input.PlannedFor, task.PlannedFor)
 	if err != nil {
-		return todoresp.TaskResponse{}, err
+		return todo_resp.TaskResponse{}, err
 	}
 	if input.Tags != nil {
 		if len(*input.Tags) > 10 {
-			return todoresp.TaskResponse{}, tododomain.ErrInvalid
+			return todo_resp.TaskResponse{}, todo_domain.ErrInvalid
 		}
 		task.Tags = []string{}
 		seen := map[string]bool{}
 		for _, tag := range *input.Tags {
 			tag = strings.TrimSpace(tag)
-			if !tododomain.ValidText(tag, 1, 24) {
-				return todoresp.TaskResponse{}, tododomain.ErrInvalid
+			if !todo_domain.ValidText(tag, 1, 24) {
+				return todo_resp.TaskResponse{}, todo_domain.ErrInvalid
 			}
 			if !seen[tag] {
 				task.Tags = append(task.Tags, tag)
@@ -163,23 +163,23 @@ func (s *Service) saveTask(r *repository.Store, userID, id int64, input todoreq.
 	}
 	if len(input.Source) > 0 {
 		// 来源只在创建时确定；引用本身不作为读取邮件或其他用户数据的授权凭据。
-		var source *tododto.Source
+		var source *todo_dto.Source
 		if json.Unmarshal(input.Source, &source) != nil {
-			return todoresp.TaskResponse{}, tododomain.ErrInvalid
+			return todo_resp.TaskResponse{}, todo_domain.ErrInvalid
 		}
 		if id != 0 {
-			return todoresp.TaskResponse{}, tododomain.ErrInvalid
+			return todo_resp.TaskResponse{}, todo_domain.ErrInvalid
 		}
 		if source != nil {
-			if source.Kind != "mail" || !tododomain.ValidText(source.ID, 1, 512) || !tododomain.ValidText(source.Label, 0, 200) {
-				return todoresp.TaskResponse{}, tododomain.ErrInvalid
+			if source.Kind != "mail" || !todo_domain.ValidText(source.ID, 1, 512) || !todo_domain.ValidText(source.Label, 0, 200) {
+				return todo_resp.TaskResponse{}, todo_domain.ErrInvalid
 			}
 			task.SourceKind = &source.Kind
 			task.SourceRef = &source.ID
 			task.SourceLabel = &source.Label
 			existing, found, err := r.Todo.TaskBySource(userID, source.Kind, source.ID)
 			if err != nil {
-				return todoresp.TaskResponse{}, err
+				return todo_resp.TaskResponse{}, err
 			}
 			if found {
 				old, oldSteps, err := r.Todo.Task(userID, existing.ID)
@@ -189,7 +189,7 @@ func (s *Service) saveTask(r *repository.Store, userID, id int64, input todoreq.
 	}
 	if input.Steps != nil {
 		if len(*input.Steps) > 50 {
-			return todoresp.TaskResponse{}, tododomain.ErrInvalid
+			return todo_resp.TaskResponse{}, todo_domain.ErrInvalid
 		}
 		old := map[int64]repository.TodoStep{}
 		for _, step := range steps {
@@ -199,18 +199,18 @@ func (s *Service) saveTask(r *repository.Store, userID, id int64, input todoreq.
 		used := map[int64]bool{}
 		for position, value := range *input.Steps {
 			value.Title = strings.TrimSpace(value.Title)
-			if !tododomain.ValidText(value.Title, 1, 200) {
-				return todoresp.TaskResponse{}, tododomain.ErrInvalid
+			if !todo_domain.ValidText(value.Title, 1, 200) {
+				return todo_resp.TaskResponse{}, todo_domain.ErrInvalid
 			}
 			step := repository.TodoStep{TodoRecord: repository.TodoRecord{ID: idgen.Next(), UserID: userID, CreatedAt: now, UpdatedAt: now}, TodoID: task.ID}
 			if value.ID != "" {
-				stepID, err := tododomain.ParseID(value.ID)
+				stepID, err := todo_domain.ParseID(value.ID)
 				if err != nil {
-					return todoresp.TaskResponse{}, err
+					return todo_resp.TaskResponse{}, err
 				}
 				saved, ok := old[stepID]
 				if !ok || used[stepID] {
-					return todoresp.TaskResponse{}, tododomain.ErrInvalid
+					return todo_resp.TaskResponse{}, todo_domain.ErrInvalid
 				}
 				step = saved
 				used[stepID] = true
@@ -236,13 +236,13 @@ func (s *Service) saveTask(r *repository.Store, userID, id int64, input todoreq.
 	task.UpdatedAt = now
 	task.Version++
 	if err := r.Todo.PersistTask(&task, steps); err != nil {
-		return todoresp.TaskResponse{}, err
+		return todo_resp.TaskResponse{}, err
 	}
 	return repository.TodoInfo(task, steps), nil
 }
 
-func (s *Service) SaveTask(ctx context.Context, userID, id int64, input todoreq.TaskRequest) (todoresp.TaskResponse, error) {
-	var result todoresp.TaskResponse
+func (s *Service) SaveTask(ctx context.Context, userID, id int64, input todo_req.TaskRequest) (todo_resp.TaskResponse, error) {
+	var result todo_resp.TaskResponse
 	err := s.repo.Todo.Write(ctx, userID, func(r *repository.Store) error {
 		var err error
 		result, err = s.saveTask(r, userID, id, input)
@@ -258,7 +258,7 @@ func (s *Service) DeleteTask(ctx context.Context, userID, id int64, version int)
 			return err
 		}
 		if task.Version != version {
-			return tododomain.ErrConflict
+			return todo_domain.ErrConflict
 		}
 		return r.Todo.DeleteTask(userID, id)
 	})

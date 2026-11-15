@@ -1,4 +1,4 @@
-import { useId } from "react"
+import { useId, useState } from "react"
 import { PlusIcon, ServerIcon } from "lucide-react"
 import { Badge } from "@/components/reui/badge"
 import { Button } from "@/components/ui/button"
@@ -13,7 +13,6 @@ import {
 import {
   Empty,
   EmptyContent,
-  EmptyDescription,
   EmptyHeader,
   EmptyMedia,
   EmptyTitle,
@@ -41,6 +40,7 @@ import { Skeleton } from "@/components/ui/skeleton"
 import { Spinner } from "@/components/ui/spinner"
 import { SettingGroup } from "@/features/settings/components/sections/setting-group"
 import { SettingRow } from "@/features/settings/components/sections/setting-row"
+import { DeleteConfirm } from "@/features/workbench/dialogs"
 import { ProviderFields } from "./provider-fields"
 import { ProviderIcon } from "./provider-icon"
 import { useModelServices } from "./use-model-services"
@@ -49,8 +49,9 @@ import { useModelServices } from "./use-model-services"
 export function ModelServices() {
   const state = useModelServices()
   const id = useId()
+  const [deleteOpen, setDeleteOpen] = useState(false)
   const providerEditor = state.editor === "provider"
-  const usableModels = state.models.filter((model) => model.previewVerified)
+  const usableModels = state.models.filter((model) => model.status === "ready")
   const providerOptions = state.providers.map((provider) => ({
     value: provider.id,
     label: provider.name,
@@ -60,21 +61,45 @@ export function ModelServices() {
     value: model.id,
     label: `${model.name} · ${state.providers.find((provider) => provider.id === model.providerId)?.name}`,
   }))
-  const canSave = providerEditor
-    ? state.providerReady
-    : state.modelReady &&
-      Boolean(state.modelDraft.name.trim()) &&
-      state.test.status === "success"
-  const testReady = providerEditor ? state.providerReady : state.modelReady
-  const reason = providerEditor
-    ? state.providerReason
-    : !state.modelReady
-      ? "选择服务商并填写模型 ID 后可测试。"
-      : "按当前模型 ID 测试通过后才能保存。"
+  const canSave = state.canSave && !state.saveAction.pending
+  const models = [...state.models, ...state.catalog]
 
   return (
     <>
-      {!state.providers.length ? (
+      {state.providerList.loading || state.providerList.error ? (
+        <Card size="sm">
+          <CardContent>
+            {state.providerList.loading ? (
+              <div
+                role="status"
+                aria-label="正在读取服务商"
+                className="flex flex-col gap-3"
+              >
+                <Skeleton className="h-10 w-full" />
+                <Skeleton className="h-10 w-full" />
+              </div>
+            ) : (
+              <Empty>
+                <EmptyHeader>
+                  <EmptyTitle role="alert">
+                    {state.providerList.error}
+                  </EmptyTitle>
+                </EmptyHeader>
+                <EmptyContent>
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="outline"
+                    onClick={state.providerList.reload}
+                  >
+                    重试
+                  </Button>
+                </EmptyContent>
+              </Empty>
+            )}
+          </CardContent>
+        </Card>
+      ) : !state.providers.length ? (
         <Card size="sm">
           <CardContent>
             <Empty>
@@ -86,9 +111,6 @@ export function ModelServices() {
                   />
                 </EmptyMedia>
                 <EmptyTitle>尚未添加服务商</EmptyTitle>
-                <EmptyDescription>
-                  先添加一个服务商，才能拉取或登记模型。
-                </EmptyDescription>
               </EmptyHeader>
               <EmptyContent>
                 <Button
@@ -135,16 +157,16 @@ export function ModelServices() {
                       <ItemActions>
                         <Badge
                           variant={
-                            provider.previewConnection === "success"
+                            provider.connectionStatus === "success"
                               ? "success-light"
-                              : provider.previewConnection === "error"
+                              : provider.connectionStatus === "error"
                                 ? "destructive-light"
                                 : "outline"
                           }
                         >
-                          {provider.previewConnection === "success"
+                          {provider.connectionStatus === "success"
                             ? "连接成功"
-                            : provider.previewConnection === "error"
+                            : provider.connectionStatus === "error"
                               ? "连接失败"
                               : "未测试"}
                         </Badge>
@@ -227,53 +249,90 @@ export function ModelServices() {
             </div>
             <Card size="sm">
               <CardContent>
-                {state.catalogAction.pending ? (
+                {state.modelList.loading || state.catalogAction.pending ? (
                   <div
                     role="status"
-                    aria-label="正在获取模型列表"
+                    aria-label={
+                      state.modelList.loading
+                        ? "正在读取模型"
+                        : "正在获取模型列表"
+                    }
                     className="flex flex-col gap-3"
                   >
                     <Skeleton className="h-10 w-full" />
                     <Skeleton className="h-10 w-full" />
                   </div>
-                ) : state.models.length ? (
+                ) : state.modelList.error || state.catalogError ? (
+                  <Empty>
+                    <EmptyHeader>
+                      <EmptyTitle role="alert">
+                        {state.modelList.error || state.catalogError}
+                      </EmptyTitle>
+                    </EmptyHeader>
+                    <EmptyContent>
+                      <Button
+                        type="button"
+                        size="sm"
+                        variant="outline"
+                        onClick={
+                          state.modelList.error
+                            ? state.modelList.reload
+                            : state.fetchModels
+                        }
+                      >
+                        重试
+                      </Button>
+                    </EmptyContent>
+                  </Empty>
+                ) : models.length ? (
                   <ItemGroup>
-                    {state.models.map((model) => (
-                      <Item key={model.id} role="listitem" size="sm">
-                        <ItemMedia variant="icon">
-                          <ProviderIcon
-                            presetId={
-                              state.providers.find(
-                                (provider) => provider.id === model.providerId
-                              )?.presetId
-                            }
-                          />
-                        </ItemMedia>
-                        <ItemContent className="min-w-0">
-                          <ItemTitle>{model.name}</ItemTitle>
-                          <ItemDescription>{model.modelId}</ItemDescription>
-                        </ItemContent>
-                        <ItemActions>
-                          <Badge
-                            variant={
-                              model.previewVerified
-                                ? "success-light"
-                                : "outline"
-                            }
-                          >
-                            {model.previewVerified ? "测试通过" : "未测试"}
-                          </Badge>
-                          <Button
-                            type="button"
-                            size="sm"
-                            variant="outline"
-                            onClick={() => state.openModel(model)}
-                          >
-                            {model.previewVerified ? "编辑" : "测试模型"}
-                          </Button>
-                        </ItemActions>
-                      </Item>
-                    ))}
+                    {models.map((model) => {
+                      const saved = "id" in model
+                      const verified = saved && model.status === "ready"
+                      const providerId = saved
+                        ? model.providerId
+                        : state.catalogProvider?.id
+                      return (
+                        <Item
+                          key={saved ? model.id : `catalog:${model.modelId}`}
+                          role="listitem"
+                          size="sm"
+                        >
+                          <ItemMedia variant="icon">
+                            <ProviderIcon
+                              presetId={
+                                state.providers.find(
+                                  (provider) => provider.id === providerId
+                                )?.presetId
+                              }
+                            />
+                          </ItemMedia>
+                          <ItemContent className="min-w-0">
+                            <ItemTitle>{model.name}</ItemTitle>
+                            <ItemDescription>{model.modelId}</ItemDescription>
+                          </ItemContent>
+                          <ItemActions>
+                            <Badge
+                              variant={verified ? "success-light" : "outline"}
+                            >
+                              {verified ? "测试通过" : "未测试"}
+                            </Badge>
+                            <Button
+                              type="button"
+                              size="sm"
+                              variant="outline"
+                              onClick={() =>
+                                saved
+                                  ? void state.openModel(model)
+                                  : state.chooseCatalog(model)
+                              }
+                            >
+                              {verified ? "编辑" : "测试模型"}
+                            </Button>
+                          </ItemActions>
+                        </Item>
+                      )
+                    })}
                   </ItemGroup>
                 ) : (
                   <Empty>
@@ -282,40 +341,13 @@ export function ModelServices() {
                     </EmptyHeader>
                   </Empty>
                 )}
-                {state.catalogError && (
-                  <div
-                    role="alert"
-                    className="flex flex-wrap items-center gap-2"
-                  >
-                    <p className="text-sm">{state.catalogError}</p>
-                    <Button
-                      type="button"
-                      size="sm"
-                      variant="outline"
-                      onClick={() => void state.fetchModels()}
-                    >
-                      重试
-                    </Button>
-                  </div>
-                )}
               </CardContent>
             </Card>
           </section>
           <SettingGroup legend="模型偏好">
             <SettingRow title="默认模型" labelFor={`${id}-default`} last>
               <div className="flex w-full flex-col gap-2">
-                <Select
-                  items={defaultOptions}
-                  value={state.previewDefaultModelId || null}
-                  disabled={!usableModels.length}
-                  onValueChange={(value) => {
-                    if (
-                      typeof value === "string" &&
-                      usableModels.some((model) => model.id === value)
-                    )
-                      state.setPreviewDefaultModelId(value)
-                  }}
-                >
+                <Select items={defaultOptions} value={null} disabled>
                   <SelectTrigger
                     id={`${id}-default`}
                     size="sm"
@@ -339,11 +371,6 @@ export function ModelServices() {
                     </SelectGroup>
                   </SelectContent>
                 </Select>
-                {!usableModels.length && (
-                  <p className="text-xs text-muted-foreground">
-                    至少一个模型测试通过后可选择。
-                  </p>
-                )}
               </div>
             </SettingRow>
           </SettingGroup>
@@ -355,7 +382,7 @@ export function ModelServices() {
           if (!open) state.close()
         }}
       >
-        <DialogContent aria-describedby={reason ? `${id}-reason` : undefined}>
+        <DialogContent aria-describedby={undefined}>
           <DialogHeader>
             <DialogTitle className="flex items-center gap-2">
               {providerEditor && (
@@ -381,7 +408,36 @@ export function ModelServices() {
             }}
             className="flex flex-col gap-4"
           >
-            {providerEditor ? (
+            {state.detailAction.pending ? (
+              <div
+                role="status"
+                aria-label="正在读取配置"
+                className="flex flex-col gap-3"
+              >
+                <Skeleton className="h-10 w-full" />
+                <Skeleton className="h-10 w-full" />
+              </div>
+            ) : state.detailError ? (
+              <Empty>
+                <EmptyHeader>
+                  <EmptyTitle role="alert">{state.detailError}</EmptyTitle>
+                </EmptyHeader>
+                <EmptyContent>
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="outline"
+                    onClick={() =>
+                      providerEditor
+                        ? void state.openProvider(state.providerDraft)
+                        : void state.openModel(state.modelDraft)
+                    }
+                  >
+                    重试
+                  </Button>
+                </EmptyContent>
+              </Empty>
+            ) : providerEditor ? (
               <ProviderFields state={state} id={id} />
             ) : (
               <>
@@ -456,18 +512,18 @@ export function ModelServices() {
                 </Field>
               </>
             )}
-            {(!providerEditor ||
-              state.formAction.pending ||
-              state.test.status !== "idle") && (
-              <div
-                className="flex flex-wrap items-center gap-2"
-                aria-live="polite"
-              >
-                {!providerEditor && (
+            {!providerEditor &&
+              !state.detailAction.pending &&
+              !state.detailError && (
+                <div className="flex items-center gap-2">
                   <Button
                     type="button"
                     variant="outline"
-                    disabled={!testReady || state.formAction.pending}
+                    disabled={
+                      !state.modelReady ||
+                      state.formAction.pending ||
+                      state.saveAction.pending
+                    }
                     onClick={() => void state.testCurrent()}
                   >
                     {state.formAction.pending && (
@@ -475,50 +531,26 @@ export function ModelServices() {
                     )}
                     测试模型
                   </Button>
-                )}
-                {state.formAction.pending ? (
-                  <Badge variant="info-light">测试中</Badge>
-                ) : (
-                  state.test.status !== "idle" && (
-                    <Badge
-                      variant={
-                        state.test.status === "success"
-                          ? "success-light"
-                          : "destructive-light"
-                      }
-                    >
-                      {providerEditor
-                        ? state.test.status === "success"
-                          ? "连接成功"
-                          : "连接失败"
-                        : state.test.status === "success"
-                          ? "测试通过"
-                          : "测试失败"}
-                    </Badge>
-                  )
-                )}
-              </div>
-            )}
-            {(reason || state.test.message) && (
-              <div aria-live="polite" className="flex flex-col gap-1">
-                {reason && (
-                  <p
-                    id={`${id}-reason`}
-                    className="text-xs text-muted-foreground"
-                  >
-                    {reason}
-                  </p>
-                )}
-                {state.test.message && (
-                  <p role="status" className="text-sm">
-                    {state.test.message}
-                  </p>
-                )}
-              </div>
-            )}
+                </div>
+              )}
           </form>
           <DialogFooter>
-            <Button type="button" variant="outline" onClick={state.close}>
+            {state.savedRecord && (
+              <Button
+                type="button"
+                variant="destructive"
+                disabled={state.saveAction.pending || state.formAction.pending}
+                onClick={() => setDeleteOpen(true)}
+              >
+                删除
+              </Button>
+            )}
+            <Button
+              type="button"
+              variant="outline"
+              disabled={state.saveAction.pending}
+              onClick={state.close}
+            >
               取消
             </Button>
             <Button
@@ -531,6 +563,13 @@ export function ModelServices() {
           </DialogFooter>
         </DialogContent>
       </Dialog>
+      <DeleteConfirm
+        open={deleteOpen}
+        onOpenChange={setDeleteOpen}
+        title={providerEditor ? "删除服务商" : "删除模型"}
+        description={`确定删除「${state.savedRecord?.name ?? ""}」？删除后无法恢复。`}
+        onConfirm={state.remove}
+      />
     </>
   )
 }

@@ -10,7 +10,7 @@ import (
 	"strconv"
 	"time"
 
-	assetdomain "github.com/devin/oh-my-workbench/api/internal/domain/assets"
+	asset_domain "github.com/devin/oh-my-workbench/api/internal/domain/assets"
 )
 
 type assetsEntryCursor struct {
@@ -48,41 +48,41 @@ func assetsCursorScope(where string, args []any, order assetsEntryOrder) string 
 
 func (o assetsEntryOrder) assetsAfter(token, scope string) (string, []any, error) {
 	if len(token) > 4096 {
-		return "", nil, assetdomain.ErrInvalid
+		return "", nil, asset_domain.ErrInvalid
 	}
 	encoded, err := base64.RawURLEncoding.DecodeString(token)
 	if err != nil {
-		return "", nil, assetdomain.ErrInvalid
+		return "", nil, asset_domain.ErrInvalid
 	}
 	var c assetsEntryCursor
 	decoder := json.NewDecoder(bytes.NewReader(encoded))
 	decoder.DisallowUnknownFields()
 	if decoder.Decode(&c) != nil || decoder.Decode(new(any)) != io.EOF || c.ID <= 0 || c.Scope != scope {
-		return "", nil, assetdomain.ErrInvalid
+		return "", nil, asset_domain.ErrInvalid
 	}
 	var value any = c.Value
 	switch o.kind {
 	case "size":
 		n, err := strconv.ParseInt(c.Value, 10, 64)
 		if err != nil || n < 0 {
-			return "", nil, assetdomain.ErrInvalid
+			return "", nil, asset_domain.ErrInvalid
 		}
 		value = n
 	case "date", "created", "opened":
 		if !c.Null {
 			at, err := time.Parse(time.RFC3339Nano, c.Value)
 			if err != nil {
-				return "", nil, assetdomain.ErrInvalid
+				return "", nil, asset_domain.ErrInvalid
 			}
 			value = at
 		}
 	case "name":
 		if len(c.Value) > 1024 {
-			return "", nil, assetdomain.ErrInvalid
+			return "", nil, asset_domain.ErrInvalid
 		}
 	}
 	if c.Null && o.kind != "opened" {
-		return "", nil, assetdomain.ErrInvalid
+		return "", nil, asset_domain.ErrInvalid
 	}
 	comparison := "<"
 	if o.direction == "ASC" {

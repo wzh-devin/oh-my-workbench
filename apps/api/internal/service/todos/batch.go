@@ -4,22 +4,22 @@ import (
 	"context"
 	"time"
 
-	todoreq "github.com/devin/oh-my-workbench/api/internal/domain/req/todos"
-	tododomain "github.com/devin/oh-my-workbench/api/internal/domain/todos"
+	todo_req "github.com/devin/oh-my-workbench/api/internal/domain/req/todos"
+	todo_domain "github.com/devin/oh-my-workbench/api/internal/domain/todos"
 	"github.com/devin/oh-my-workbench/api/internal/repository"
 )
 
 // DeleteBatch is all-or-nothing, including ownership, versions and the last-view guard.
-func (s *Service) DeleteBatch(ctx context.Context, userID int64, resource string, items []todoreq.BatchItemRequest) error {
+func (s *Service) DeleteBatch(ctx context.Context, userID int64, resource string, items []todo_req.BatchItemRequest) error {
 	if len(items) < 1 || len(items) > 100 {
-		return tododomain.ErrInvalid
+		return todo_domain.ErrInvalid
 	}
 	ids := make([]int64, len(items))
 	seen := map[int64]bool{}
 	for i, item := range items {
-		id, e := tododomain.ParseID(item.ID)
+		id, e := todo_domain.ParseID(item.ID)
 		if e != nil || seen[id] || resource != "lists" && item.Version < 1 {
-			return tododomain.ErrInvalid
+			return todo_domain.ErrInvalid
 		}
 		seen[id] = true
 		ids[i] = id
@@ -31,7 +31,7 @@ func (s *Service) DeleteBatch(ctx context.Context, userID int64, resource string
 				return e
 			}
 			if count <= int64(len(items)) {
-				return tododomain.ErrLastView
+				return todo_domain.ErrLastView
 			}
 		}
 		for i, id := range ids {
@@ -42,7 +42,7 @@ func (s *Service) DeleteBatch(ctx context.Context, userID int64, resource string
 					return e
 				}
 				if task.Version != items[i].Version {
-					return tododomain.ErrConflict
+					return todo_domain.ErrConflict
 				}
 				if e = repo.Todo.DeleteTask(userID, id); e != nil {
 					return e
@@ -53,7 +53,7 @@ func (s *Service) DeleteBatch(ctx context.Context, userID int64, resource string
 					return e
 				}
 				if view.Version != items[i].Version {
-					return tododomain.ErrConflict
+					return todo_domain.ErrConflict
 				}
 				if e = repo.TodoView.DeleteView(userID, id, time.Now().UTC()); e != nil {
 					return e
@@ -69,7 +69,7 @@ func (s *Service) DeleteBatch(ctx context.Context, userID int64, resource string
 					return e
 				}
 			default:
-				return tododomain.ErrInvalid
+				return todo_domain.ErrInvalid
 			}
 		}
 		return nil

@@ -7,12 +7,12 @@ import (
 	redis "github.com/redis/go-redis/v9"
 	"gorm.io/gorm"
 
-	maildomain "github.com/devin/oh-my-workbench/api/internal/domain/mail"
+	mail_domain "github.com/devin/oh-my-workbench/api/internal/domain/mail"
 )
 
 func mailFound(err error) error {
 	if errors.Is(err, gorm.ErrRecordNotFound) {
-		return maildomain.ErrNotFound
+		return mail_domain.ErrNotFound
 	}
 	return err
 }

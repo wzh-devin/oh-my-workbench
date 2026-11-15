@@ -41,7 +41,7 @@ export function NotificationsPopover() {
   const [open, setOpen] = useState(false)
   const navigate = useNavigate()
   const { isMobile, setOpenMobile } = useSidebar()
-  const feed = useNotifications()
+  const feed = useNotifications(open)
   const { records, unread } = feed
   function close() {
     setOpen(false)

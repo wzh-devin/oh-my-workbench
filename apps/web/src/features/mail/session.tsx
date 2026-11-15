@@ -1,4 +1,5 @@
-import { useLayoutEffect } from "react"
+import { useEffect, useLayoutEffect } from "react"
+import { useLocation } from "react-router"
 import { useAuth } from "@/features/auth/auth-context"
 import { loadMail, setMailUser } from "./store"
 import { restoreMailPush } from "./push"
@@ -8,13 +9,23 @@ import {
 } from "@/lib/requests/invalidation"
 import { onPageResume } from "@/lib/requests/page-resume"
 
-/** One authenticated SSE connection refreshes every mail consumer, regardless of route. */
+/** 身份清理常驻；邮件监听与订阅恢复仅在相关页面启用。 */
 export function MailSession() {
   const { user, refresh } = useAuth()
+  const { pathname } = useLocation()
+  const active = [
+    "/mail",
+    "/dashboard",
+    "/workflows",
+    "/settings/notifications",
+  ].includes(pathname)
   const userId = user?.id ?? null
   useLayoutEffect(() => {
     setMailUser(userId, refresh)
-    if (!userId) return
+    return () => setMailUser(null)
+  }, [userId, refresh])
+  useEffect(() => {
+    if (!userId || !active) return
     const controller = new AbortController()
     const events = new EventSource("/api/mail/events")
     let debounce: ReturnType<typeof setTimeout> | undefined
@@ -47,8 +58,7 @@ export function MailSession() {
       clearTimeout(debounce)
       window.clearInterval(fallback)
       stop()
-      setMailUser(null)
     }
-  }, [userId, refresh])
+  }, [userId, active])
   return null
 }

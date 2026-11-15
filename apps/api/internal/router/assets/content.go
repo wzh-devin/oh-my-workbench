@@ -7,9 +7,9 @@ import (
 
 	"github.com/gin-gonic/gin"
 
-	assetdomain "github.com/devin/oh-my-workbench/api/internal/domain/assets"
-	assetdto "github.com/devin/oh-my-workbench/api/internal/domain/dto/assets"
-	authrouter "github.com/devin/oh-my-workbench/api/internal/router/auth"
+	asset_domain "github.com/devin/oh-my-workbench/api/internal/domain/assets"
+	asset_dto "github.com/devin/oh-my-workbench/api/internal/domain/dto/assets"
+	auth_router "github.com/devin/oh-my-workbench/api/internal/router/auth"
 )
 
 func (h *Router) preview(c *gin.Context) {
@@ -17,7 +17,7 @@ func (h *Router) preview(c *gin.Context) {
 	if !ok {
 		return
 	}
-	value, err := h.service.Preview(c.Request.Context(), authrouter.CurrentUserID(c), id, c.Request.Method == http.MethodPost)
+	value, err := h.service.Preview(c.Request.Context(), auth_router.CurrentUserID(c), id, c.Request.Method == http.MethodPost)
 	finish(c, fromPreview(value), err)
 }
 
@@ -28,7 +28,7 @@ func (h *Router) access(c *gin.Context) {
 	if !ok {
 		return
 	}
-	value, err := h.service.AccessContent(c.Request.Context(), authrouter.CurrentUserID(c), id, c.Query("preview") == "1", c.Query("download") == "1")
+	value, err := h.service.AccessContent(c.Request.Context(), auth_router.CurrentUserID(c), id, c.Query("preview") == "1", c.Query("download") == "1")
 	finish(c, fromContentAccess(value), err)
 }
 
@@ -38,7 +38,7 @@ func (h *Router) content(c *gin.Context) {
 		return
 	}
 	download := c.Query("download") == "1"
-	content, err := h.service.OpenContent(c.Request.Context(), authrouter.CurrentUserID(c), id, c.Query("preview") == "1", download)
+	content, err := h.service.OpenContent(c.Request.Context(), auth_router.CurrentUserID(c), id, c.Query("preview") == "1", download)
 	h.serveContent(c, content, download, err)
 }
 
@@ -47,7 +47,7 @@ func (h *Router) retryThumbnail(c *gin.Context) {
 	if !ok {
 		return
 	}
-	value, err := h.service.Thumbnail(c.Request.Context(), authrouter.CurrentUserID(c), id)
+	value, err := h.service.Thumbnail(c.Request.Context(), auth_router.CurrentUserID(c), id)
 	finish(c, fromThumbnailPointer(value), err)
 }
 
@@ -56,12 +56,12 @@ func (h *Router) thumbnail(c *gin.Context) {
 	if !ok {
 		return
 	}
-	content, err := h.service.OpenRendition(c.Request.Context(), authrouter.CurrentUserID(c), id, assetdomain.ThumbnailVersion, false)
+	content, err := h.service.OpenRendition(c.Request.Context(), auth_router.CurrentUserID(c), id, asset_domain.ThumbnailVersion, false)
 	h.serveContent(c, content, false, err)
 }
 
 // 缓存协商发生在Service完成权限检查后，撤销访问后不能靠304继续读取。
-func (h *Router) serveContent(c *gin.Context, content assetdto.Content, download bool, err error) {
+func (h *Router) serveContent(c *gin.Context, content asset_dto.Content, download bool, err error) {
 	if err != nil {
 		c.Header("Cache-Control", "no-store")
 		fail(c, err)

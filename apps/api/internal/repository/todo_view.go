@@ -8,8 +8,8 @@ import (
 
 	"gorm.io/gorm"
 
-	todoresp "github.com/devin/oh-my-workbench/api/internal/domain/resp/todos"
-	tododomain "github.com/devin/oh-my-workbench/api/internal/domain/todos"
+	todo_resp "github.com/devin/oh-my-workbench/api/internal/domain/resp/todos"
+	todo_domain "github.com/devin/oh-my-workbench/api/internal/domain/todos"
 )
 
 type TodoView struct {
@@ -26,8 +26,8 @@ type TodoView struct {
 
 func (TodoView) TableName() string { return "omw_todo_view" }
 
-func TodoViewInfo(v TodoView) todoresp.ViewResponse {
-	return todoresp.ViewResponse{ID: v.ID, BuiltinKey: v.BuiltinKey, Name: v.Name, Icon: v.Icon, FilterQuery: v.FilterQuery, SearchText: v.SearchText, Sort: v.Sort, Version: v.Version}
+func TodoViewInfo(v TodoView) todo_resp.ViewResponse {
+	return todo_resp.ViewResponse{ID: v.ID, BuiltinKey: v.BuiltinKey, Name: v.Name, Icon: v.Icon, FilterQuery: v.FilterQuery, SearchText: v.SearchText, Sort: v.Sort, Version: v.Version}
 }
 
 func (r *TodoViewRepository) views(userID int64) ([]TodoView, error) {
@@ -46,7 +46,7 @@ func (r *TodoViewRepository) FindView(userID, id int64) (TodoView, error) {
 	var view TodoView
 	err := r.db.Where("user_id = ? AND id = ? AND deleted_at IS NULL", userID, id).First(&view).Error
 	if errors.Is(err, gorm.ErrRecordNotFound) {
-		return view, tododomain.ErrNotFound
+		return view, todo_domain.ErrNotFound
 	}
 	return view, err
 }
@@ -63,7 +63,7 @@ func (r *TodoViewRepository) ViewNameAvailable(userID, id int64, name string) er
 		return err
 	}
 	if count > 0 {
-		return tododomain.ErrViewName
+		return todo_domain.ErrViewName
 	}
 	return nil
 }
@@ -76,9 +76,9 @@ func (r *TodoViewRepository) DeleteView(userID, id int64, at time.Time) error {
 	return r.db.Model(&TodoView{}).Where("user_id = ? AND id = ? AND deleted_at IS NULL", userID, id).Updates(map[string]any{"deleted_at": at, "updated_at": at, "version": gorm.Expr("version + 1")}).Error
 }
 
-func (r *TodoViewRepository) Views(ctx context.Context, userID int64) ([]todoresp.ViewResponse, error) {
+func (r *TodoViewRepository) Views(ctx context.Context, userID int64) ([]todo_resp.ViewResponse, error) {
 	views, err := New(r.db.WithContext(ctx), nil).TodoView.views(userID)
-	out := []todoresp.ViewResponse{}
+	out := []todo_resp.ViewResponse{}
 	for _, v := range views {
 		out = append(out, TodoViewInfo(v))
 	}

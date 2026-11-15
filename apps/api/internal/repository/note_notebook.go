@@ -6,8 +6,8 @@ import (
 
 	"gorm.io/gorm"
 
-	notedomain "github.com/devin/oh-my-workbench/api/internal/domain/notes"
-	notereq "github.com/devin/oh-my-workbench/api/internal/domain/req/notes"
+	note_domain "github.com/devin/oh-my-workbench/api/internal/domain/notes"
+	note_req "github.com/devin/oh-my-workbench/api/internal/domain/req/notes"
 	"github.com/devin/oh-my-workbench/api/internal/shared/idgen"
 )
 
@@ -41,7 +41,7 @@ func (r *NoteNotebookRepository) SaveNotebook(ctx context.Context, user, id int6
 			return notesMissing(err)
 		}
 		if out.Version != version {
-			return notedomain.ErrConflict
+			return note_domain.ErrConflict
 		}
 		out.Name = name
 		out.Version++
@@ -51,7 +51,7 @@ func (r *NoteNotebookRepository) SaveNotebook(ctx context.Context, user, id int6
 	return out, err
 }
 
-func (r *NoteNotebookRepository) DeleteNotebooks(ctx context.Context, user int64, targets []notereq.TargetRequest) error {
+func (r *NoteNotebookRepository) DeleteNotebooks(ctx context.Context, user int64, targets []note_req.TargetRequest) error {
 	return r.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
 		if err := notesUserLock(tx, user); err != nil {
 			return err
@@ -62,7 +62,7 @@ func (r *NoteNotebookRepository) DeleteNotebooks(ctx context.Context, user int64
 				return notesMissing(err)
 			}
 			if book.Version != target.Version {
-				return notedomain.ErrConflict
+				return note_domain.ErrConflict
 			}
 			if err := tx.Model(&Note{}).Where("user_id=? AND notebook_id=?", user, book.ID).Updates(map[string]any{"notebook_id": nil, "version": gorm.Expr("version+1"), "updated_at": time.Now().UTC()}).Error; err != nil {
 				return err

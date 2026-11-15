@@ -1,18 +1,18 @@
 "use client"
 
 import * as React from "react"
-import { Avatar as AvatarPrimitive } from "@base-ui/react/avatar"
+import { Avatar as avatar_primitive } from "@base-ui/react/avatar"
 import { cn } from "cn"
 
 function Avatar({
   className,
   size = "default",
   ...props
-}: AvatarPrimitive.Root.Props & {
+}: avatar_primitive.Root.Props & {
   size?: "default" | "sm" | "lg"
 }) {
   return (
-    <AvatarPrimitive.Root
+    <avatar_primitive.Root
       data-slot="avatar"
       data-size={size}
       className={cn(
@@ -24,9 +24,9 @@ function Avatar({
   )
 }
 
-function AvatarImage({ className, ...props }: AvatarPrimitive.Image.Props) {
+function AvatarImage({ className, ...props }: avatar_primitive.Image.Props) {
   return (
-    <AvatarPrimitive.Image
+    <avatar_primitive.Image
       data-slot="avatar-image"
       className={cn(
         "aspect-square size-full rounded-full object-cover",
@@ -40,9 +40,9 @@ function AvatarImage({ className, ...props }: AvatarPrimitive.Image.Props) {
 function AvatarFallback({
   className,
   ...props
-}: AvatarPrimitive.Fallback.Props) {
+}: avatar_primitive.Fallback.Props) {
   return (
-    <AvatarPrimitive.Fallback
+    <avatar_primitive.Fallback
       data-slot="avatar-fallback"
       className={cn(
         "flex size-full items-center justify-center rounded-full bg-muted text-sm text-muted-foreground group-data-[size=sm]/avatar:text-xs",

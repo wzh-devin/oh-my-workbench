@@ -8,7 +8,7 @@ import (
 	"strings"
 	"time"
 
-	assetdomain "github.com/devin/oh-my-workbench/api/internal/domain/assets"
+	asset_domain "github.com/devin/oh-my-workbench/api/internal/domain/assets"
 )
 
 type AssetBlob struct {
@@ -36,7 +36,7 @@ func AssetObjectKey(c AssetConnection, blobID int64, name string) string {
 	if !assetObjectExtension.MatchString(extension) {
 		extension = ".bin"
 	}
-	return path.Join(c.Prefix, assetdomain.FormatID(c.UserID), assetdomain.FormatID(blobID), "original"+extension)
+	return path.Join(c.Prefix, asset_domain.FormatID(c.UserID), asset_domain.FormatID(blobID), "original"+extension)
 }
 
 // 共享内容的清理租约、预览清理状态与失败重试记录。
@@ -45,7 +45,7 @@ func (r *AssetBlobRepository) ProbeBlob(ctx context.Context, c AssetConnection) 
 	until := time.Now().UTC().Add(3 * time.Minute)
 	b := AssetBlob{AssetBase: NewAssetBase(c.UserID), ConnectionID: c.ID, Status: "cleaning", NextRetryAt: time.Now().UTC(), LeaseUntil: &until}
 	b.ObjectKey = AssetObjectKey(c, b.ID, "probe.bin")
-	b.LeaseToken = assetdomain.FormatID(b.ID)
+	b.LeaseToken = asset_domain.FormatID(b.ID)
 	err := r.AssetEntry.Write(ctx, c.UserID, func(tx *Store) error { return tx.db.Create(&b).Error })
 	return b, err
 }
@@ -62,16 +62,16 @@ func (r *AssetBlobRepository) ClaimBlob(ctx context.Context, b AssetBlob) (Asset
 	err := r.AssetEntry.Write(ctx, b.UserID, func(tx *Store) error {
 		var current AssetBlob
 		if err := tx.db.Where("id=? AND status='cleaning' AND (lease_until IS NULL OR lease_until<now())", b.ID).First(&current).Error; err != nil {
-			return assetdomain.ErrConflict
+			return asset_domain.ErrConflict
 		}
 		var count int64
 		if err := tx.db.Model(&AssetEntry{}).Where("blob_id=?", b.ID).Count(&count).Error; err != nil {
 			return err
 		}
 		if count != 0 {
-			return assetdomain.ErrConflict
+			return asset_domain.ErrConflict
 		}
-		current.LeaseToken = assetdomain.FormatID(NewAssetBase(b.UserID).ID)
+		current.LeaseToken = asset_domain.FormatID(NewAssetBase(b.UserID).ID)
 		until := time.Now().UTC().Add(3 * time.Minute)
 		current.LeaseUntil = &until
 		if err := tx.db.Save(&current).Error; err != nil {
@@ -94,7 +94,7 @@ func (r *AssetBlobRepository) FinishBlob(ctx context.Context, b AssetBlob, messa
 			return result.Error
 		}
 		if result.RowsAffected != 1 {
-			return assetdomain.ErrConflict
+			return asset_domain.ErrConflict
 		}
 		if message == "" {
 			if err := tx.db.Model(&AssetPreview{}).Where("user_id=? AND blob_id=?", b.UserID, b.ID).Updates(map[string]any{"status": "cleaned", "lease_token": "", "lease_until": nil, "updated_at": time.Now().UTC()}).Error; err != nil {
@@ -128,7 +128,7 @@ func (r *AssetBlobRepository) DedupBlob(ctx context.Context, userID, connectionI
 func (r *AssetBlobRepository) UpdateBlobMetadata(ctx context.Context, b AssetBlob, version, etag string) error {
 	result := r.db.WithContext(ctx).Model(&AssetBlob{}).Where("user_id=? AND id=? AND status='ready' AND object_version_id=? AND etag=?", b.UserID, b.ID, b.ObjectVersionID, b.Etag).Updates(map[string]any{"object_version_id": version, "etag": etag, "updated_at": time.Now().UTC()})
 	if result.Error == nil && result.RowsAffected != 1 {
-		return assetdomain.ErrConflict
+		return asset_domain.ErrConflict
 	}
 	return result.Error
 }

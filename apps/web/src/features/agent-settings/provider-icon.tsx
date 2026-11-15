@@ -1,12 +1,12 @@
 import { ServerIcon } from "lucide-react"
 import { cn } from "cn"
-import { PROVIDER_PRESETS, type ProviderPresetId } from "./provider-presets"
+import { PROVIDER_PRESETS } from "./provider-presets"
 
 export function ProviderIcon({
   presetId,
   className,
 }: {
-  presetId?: ProviderPresetId
+  presetId?: string
   className?: string
 }) {
   const icon = PROVIDER_PRESETS.find((preset) => preset.id === presetId)?.icon

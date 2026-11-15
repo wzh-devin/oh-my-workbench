@@ -6,8 +6,8 @@ import (
 
 	"gorm.io/gorm"
 
-	authdomain "github.com/devin/oh-my-workbench/api/internal/domain/auth"
-	authresp "github.com/devin/oh-my-workbench/api/internal/domain/resp/auth"
+	auth_domain "github.com/devin/oh-my-workbench/api/internal/domain/auth"
+	auth_resp "github.com/devin/oh-my-workbench/api/internal/domain/resp/auth"
 	"github.com/devin/oh-my-workbench/api/internal/shared/idgen"
 )
 
@@ -28,8 +28,8 @@ type User struct {
 
 func (User) TableName() string { return "omw_user" }
 
-func UserInfo(user User) authresp.UserResponse {
-	return authresp.UserResponse{
+func UserInfo(user User) auth_resp.UserResponse {
+	return auth_resp.UserResponse{
 		ID:          user.ID,
 		Username:    user.Username,
 		Email:       user.Email,
@@ -44,10 +44,10 @@ func (r *UserRepository) GetByUsername(ctx context.Context, username string) (Us
 		return User{}, err
 	}
 	if len(users) == 0 {
-		return User{}, authdomain.ErrCredentials
+		return User{}, auth_domain.ErrCredentials
 	}
 	if len(users) != 1 {
-		return User{}, authdomain.ErrIntegrity
+		return User{}, auth_domain.ErrIntegrity
 	}
 	return users[0], nil
 }
@@ -59,7 +59,7 @@ func (r *UserRepository) GetByID(ctx context.Context, id int64) (User, error) {
 		return User{}, result.Error
 	}
 	if result.RowsAffected == 0 {
-		return User{}, authdomain.ErrUnauthorized
+		return User{}, auth_domain.ErrUnauthorized
 	}
 	return user, nil
 }
@@ -80,17 +80,17 @@ func (r *UserRepository) SaveUser(ctx context.Context, username, hash string) er
 			return err
 		}
 		if initialized {
-			return authdomain.ErrInitialized
+			return auth_domain.ErrInitialized
 		}
 		var count int64
 		if err := tx.Model(&User{}).Where("username = ?", username).Count(&count).Error; err != nil {
 			return err
 		}
 		if count > 0 {
-			return authdomain.ErrUsername
+			return auth_domain.ErrUsername
 		}
 		now := time.Now()
-		user := User{ID: idgen.Next(), Username: username, Password: hash, DisplayName: username, IsAdmin: true, Status: authdomain.UserStatusActive, CreatedAt: now, UpdatedAt: now}
+		user := User{ID: idgen.Next(), Username: username, Password: hash, DisplayName: username, IsAdmin: true, Status: auth_domain.UserStatusActive, CreatedAt: now, UpdatedAt: now}
 		if err := tx.Create(&user).Error; err != nil {
 			return err
 		}
@@ -101,13 +101,13 @@ func (r *UserRepository) SaveUser(ctx context.Context, username, hash string) er
 // ChangePassword 比较旧哈希并增加会话版本；并发修改只能提交一次。
 func (r *UserRepository) ChangePassword(ctx context.Context, user User, hash string) error {
 	result := r.db.WithContext(ctx).Model(&User{}).
-		Where("id = ? AND password = ? AND session_version = ? AND status = ?", user.ID, user.Password, user.SessionVersion, authdomain.UserStatusActive).
+		Where("id = ? AND password = ? AND session_version = ? AND status = ?", user.ID, user.Password, user.SessionVersion, auth_domain.UserStatusActive).
 		Updates(map[string]any{"password": hash, "session_version": gorm.Expr("session_version + 1"), "updated_at": time.Now()})
 	if result.Error != nil {
 		return result.Error
 	}
 	if result.RowsAffected != 1 {
-		return authdomain.ErrPasswordConflict
+		return auth_domain.ErrPasswordConflict
 	}
 	return nil
 }

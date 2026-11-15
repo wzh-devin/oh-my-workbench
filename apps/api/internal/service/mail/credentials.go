@@ -7,7 +7,7 @@ import (
 	"encoding/base64"
 	"fmt"
 
-	maildomain "github.com/devin/oh-my-workbench/api/internal/domain/mail"
+	mail_domain "github.com/devin/oh-my-workbench/api/internal/domain/mail"
 	"github.com/devin/oh-my-workbench/api/internal/repository"
 )
 
@@ -39,15 +39,15 @@ func (c *credentialCipher) encrypt(accountID int64, secret string) []byte {
 
 func (c *credentialCipher) decrypt(account repository.MailAccount) (string, error) {
 	if c == nil {
-		return "", maildomain.ErrDisabled
+		return "", mail_domain.ErrDisabled
 	}
 	n := c.aead.NonceSize()
 	if len(account.CredentialCiphertext) < n {
-		return "", maildomain.ErrUnavailable
+		return "", mail_domain.ErrUnavailable
 	}
 	value, err := c.aead.Open(nil, account.CredentialCiphertext[:n], account.CredentialCiphertext[n:], []byte(fmt.Sprint(account.ID)))
 	if err != nil {
-		return "", maildomain.ErrUnavailable
+		return "", mail_domain.ErrUnavailable
 	}
 	return string(value), nil
 }

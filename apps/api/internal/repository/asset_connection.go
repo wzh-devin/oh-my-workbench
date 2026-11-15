@@ -4,7 +4,7 @@ import (
 	"context"
 	"time"
 
-	assetdomain "github.com/devin/oh-my-workbench/api/internal/domain/assets"
+	asset_domain "github.com/devin/oh-my-workbench/api/internal/domain/assets"
 )
 
 type AssetConnection struct {
@@ -75,7 +75,7 @@ func (r *AssetConnectionRepository) CheckedConnection(ctx context.Context, userI
 			return err
 		}
 		if c.Version != version {
-			return assetdomain.ErrConflict
+			return asset_domain.ErrConflict
 		}
 		now := time.Now().UTC()
 		c.LastCheckedAt = &now

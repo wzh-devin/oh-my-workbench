@@ -3,8 +3,8 @@ package mail
 import (
 	"context"
 
-	maildomain "github.com/devin/oh-my-workbench/api/internal/domain/mail"
-	mailreq "github.com/devin/oh-my-workbench/api/internal/domain/req/mail"
+	mail_domain "github.com/devin/oh-my-workbench/api/internal/domain/mail"
+	mail_req "github.com/devin/oh-my-workbench/api/internal/domain/req/mail"
 	"github.com/devin/oh-my-workbench/api/internal/repository"
 )
 
@@ -27,7 +27,7 @@ func (s *Service) pushSubject(ctx context.Context) (string, error) {
 	return s.options.VAPIDSubject, nil
 }
 
-func (s *Service) ChangeMessage(ctx context.Context, userID, id int64, input mailreq.UpdateMessageRequest) (repository.MailMessage, error) {
+func (s *Service) ChangeMessage(ctx context.Context, userID, id int64, input mail_req.UpdateMessageRequest) (repository.MailMessage, error) {
 	message, err := s.repository.MailMessage.ChangeMessage(ctx, userID, id, input)
 	if err == nil {
 		s.repository.MailEvents.Changed(ctx, userID)
@@ -37,7 +37,7 @@ func (s *Service) ChangeMessage(ctx context.Context, userID, id int64, input mai
 
 func (s *Service) Sync(ctx context.Context, userID, id int64) (repository.MailSyncJob, error) {
 	if s.cipher == nil {
-		return repository.MailSyncJob{}, maildomain.ErrDisabled
+		return repository.MailSyncJob{}, mail_domain.ErrDisabled
 	}
 	return s.repository.MailSyncJob.Enqueue(ctx, userID, id, "manual")
 }

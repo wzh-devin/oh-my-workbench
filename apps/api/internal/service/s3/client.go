@@ -13,7 +13,7 @@ import (
 	"github.com/minio/minio-go/v7/pkg/credentials"
 	"golang.org/x/net/proxy"
 
-	s3dto "github.com/devin/oh-my-workbench/api/internal/domain/dto/s3"
+	s3_dto "github.com/devin/oh-my-workbench/api/internal/domain/dto/s3"
 	"github.com/devin/oh-my-workbench/api/internal/platform/outbound"
 )
 
@@ -46,7 +46,7 @@ func NewService(routes *outbound.Routes, dialer proxy.ContextDialer) *Service {
 	return &Service{routes: routes, transport: t}
 }
 
-func (s *Service) Client(ctx context.Context, userID int64, c s3dto.Config) (*Client, error) {
+func (s *Service) Client(ctx context.Context, userID int64, c s3_dto.Config) (*Client, error) {
 	u, err := EndpointURL(c.Endpoint)
 	if err != nil || !ValidEndpoint(u) {
 		return nil, ErrEndpoint
@@ -77,7 +77,7 @@ func (s *Service) Client(ctx context.Context, userID int64, c s3dto.Config) (*Cl
 	return &Client{Client: client, Core: minio.Core{Client: client}}, nil
 }
 
-func SigningClient(c s3dto.Config) (*minio.Client, error) {
+func SigningClient(c s3_dto.Config) (*minio.Client, error) {
 	u, err := EndpointURL(c.Endpoint)
 	if err != nil || !ValidEndpoint(u) {
 		return nil, ErrEndpoint

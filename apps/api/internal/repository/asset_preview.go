@@ -7,8 +7,8 @@ import (
 	"strings"
 	"time"
 
-	assetdomain "github.com/devin/oh-my-workbench/api/internal/domain/assets"
-	assetdto "github.com/devin/oh-my-workbench/api/internal/domain/dto/assets"
+	asset_domain "github.com/devin/oh-my-workbench/api/internal/domain/assets"
+	asset_dto "github.com/devin/oh-my-workbench/api/internal/domain/dto/assets"
 )
 
 type AssetPreview struct {
@@ -51,7 +51,7 @@ func AssetThumbnailSource(e AssetEntry) string {
 		return "office"
 	}
 	// 文本只取有界前缀，HTML/SVG源码不会交给浏览器或可执行格式加载器。
-	if e.Size <= assetdomain.MaxFileSize {
+	if e.Size <= asset_domain.MaxFileSize {
 		switch strings.ToLower(path.Ext(e.Name)) {
 		case ".csv":
 			return "text/csv"
@@ -69,14 +69,14 @@ func AssetThumbnailSource(e AssetEntry) string {
 
 func AssetRenditionKey(c AssetConnection, blobID int64, recipe string) string {
 	filename := "preview-v1.pdf"
-	if recipe == assetdomain.ThumbnailVersion {
+	if recipe == asset_domain.ThumbnailVersion {
 		filename = "thumbnail-512-v1.webp"
 	}
-	return path.Join(c.Prefix, assetdomain.FormatID(c.UserID), assetdomain.FormatID(blobID), filename)
+	return path.Join(c.Prefix, asset_domain.FormatID(c.UserID), asset_domain.FormatID(blobID), filename)
 }
 
-func AssetThumbnailView(p AssetPreview) *assetdto.Thumbnail {
-	view := &assetdto.Thumbnail{Status: p.Status}
+func AssetThumbnailView(p AssetPreview) *asset_dto.Thumbnail {
+	view := &asset_dto.Thumbnail{Status: p.Status}
 	if p.Status == "ready" {
 		view.Version = fmt.Sprintf("%d-%d", p.ID, p.UpdatedAt.UnixNano())
 	}
@@ -84,7 +84,7 @@ func AssetThumbnailView(p AssetPreview) *assetdto.Thumbnail {
 }
 
 func (r *AssetPreviewRepository) Preview(ctx context.Context, userID, blobID int64, create bool) (AssetPreview, error) {
-	return r.Rendition(ctx, userID, blobID, assetdomain.RendererVersion, create, create)
+	return r.Rendition(ctx, userID, blobID, asset_domain.RendererVersion, create, create)
 }
 
 func (r *AssetPreviewRepository) Rendition(ctx context.Context, userID, blobID int64, recipe string, create, retry bool) (AssetPreview, error) {
@@ -101,12 +101,12 @@ func (r *AssetPreviewRepository) Rendition(ctx context.Context, userID, blobID i
 			}
 			return nil
 		}
-		if assetsMissing(found.Error) != assetdomain.ErrNotFound || !create {
+		if assetsMissing(found.Error) != asset_domain.ErrNotFound || !create {
 			return assetsMissing(found.Error)
 		}
 		var b AssetBlob
 		if err := tx.db.Where("id=? AND user_id=? AND status='ready'", blobID, userID).First(&b).Error; err != nil {
-			return assetdomain.ErrNotFound
+			return asset_domain.ErrNotFound
 		}
 		result = AssetPreview{AssetBase: NewAssetBase(userID), BlobID: blobID, RendererVersion: recipe, Status: "queued", NextRetryAt: time.Now().UTC()}
 		return tx.db.Create(&result).Error
@@ -121,7 +121,7 @@ func (r *AssetPreviewRepository) Rendition(ctx context.Context, userID, blobID i
 }
 
 func (r *AssetPreviewRepository) PendingPreviews(ctx context.Context) ([]AssetPreview, error) {
-	return r.PendingRenditions(ctx, assetdomain.RendererVersion)
+	return r.PendingRenditions(ctx, asset_domain.RendererVersion)
 }
 
 func (r *AssetPreviewRepository) PendingRenditions(ctx context.Context, recipe string) ([]AssetPreview, error) {
@@ -136,18 +136,18 @@ func (r *AssetPreviewRepository) ClaimPreview(ctx context.Context, p AssetPrevie
 	err := r.AssetEntry.Write(ctx, p.UserID, func(tx *Store) error {
 		var current AssetPreview
 		if err := tx.db.Where("id=? AND user_id=? AND status IN ('queued','rendering') AND (lease_until IS NULL OR lease_until<now())", p.ID, p.UserID).First(&current).Error; err != nil {
-			return assetdomain.ErrConflict
+			return asset_domain.ErrConflict
 		}
 		if err := tx.db.Table("omw_asset_entry e").Select(assetsEntrySelect).Joins("JOIN omw_asset_blob b ON b.id=e.blob_id AND b.user_id=e.user_id").Where("e.user_id=? AND e.blob_id=? AND e.status='ready'", current.UserID, current.BlobID).Order("e.id").First(&entry).Error; err != nil {
-			return assetdomain.ErrNotFound
+			return asset_domain.ErrNotFound
 		}
 		var b AssetBlob
 		if err := tx.db.Where("id=? AND user_id=? AND status='ready'", p.BlobID, p.UserID).First(&b).Error; err != nil {
-			return assetdomain.ErrNotFound
+			return asset_domain.ErrNotFound
 		}
 		current.Status = "rendering"
 		current.Attempts++
-		current.LeaseToken = assetdomain.FormatID(NewAssetBase(p.UserID).ID)
+		current.LeaseToken = asset_domain.FormatID(NewAssetBase(p.UserID).ID)
 		until := time.Now().UTC().Add(3 * time.Minute)
 		current.LeaseUntil = &until
 		if current.ObjectKey == "" {
@@ -181,7 +181,7 @@ func (r *AssetPreviewRepository) FinishPreviewResult(ctx context.Context, p Asse
 		}
 		var b AssetBlob
 		if err := tx.db.Where("user_id=? AND id=? AND status='ready'", p.UserID, p.BlobID).First(&b).Error; err != nil {
-			return assetdomain.ErrConflict
+			return asset_domain.ErrConflict
 		}
 		var until *time.Time
 		// 写响应丢失时远端可能仍在提交，保留原租约让删除等待其收敛。
@@ -190,7 +190,7 @@ func (r *AssetPreviewRepository) FinishPreviewResult(ctx context.Context, p Asse
 		}
 		result := tx.db.Model(&AssetPreview{}).Where("user_id=? AND id=? AND lease_token=?", p.UserID, p.ID, p.LeaseToken).Updates(map[string]any{"status": status, "size_bytes": size, "object_version_id": version, "last_error": message, "lease_token": "", "lease_until": until, "updated_at": time.Now().UTC(), "next_retry_at": time.Now().UTC().Add(time.Minute)})
 		if result.Error == nil && result.RowsAffected != 1 {
-			return assetdomain.ErrConflict
+			return asset_domain.ErrConflict
 		}
 		return result.Error
 	})
@@ -200,7 +200,7 @@ func (r *AssetPreviewRepository) FinishPreviewResult(ctx context.Context, p Asse
 func (r *AssetPreviewRepository) DeferPreview(ctx context.Context, p AssetPreview) error {
 	result := r.db.WithContext(ctx).Model(&AssetPreview{}).Where("user_id=? AND id=? AND lease_token=?", p.UserID, p.ID, p.LeaseToken).Updates(map[string]any{"status": "queued", "attempts": max(0, p.Attempts-1), "lease_token": "", "lease_until": nil, "next_retry_at": time.Now().UTC().Add(5 * time.Second), "updated_at": time.Now().UTC()})
 	if result.Error == nil && result.RowsAffected != 1 {
-		return assetdomain.ErrConflict
+		return asset_domain.ErrConflict
 	}
 	return result.Error
 }
@@ -220,7 +220,7 @@ func (r *AssetPreviewRepository) attachThumbnails(userID int64, entries []AssetE
 		return nil
 	}
 	var previews []AssetPreview
-	if err := r.db.Select("blob_id,status,id,updated_at").Where("user_id=? AND blob_id IN ? AND renderer_version=? AND status<>'cleaned'", userID, blobIDs, assetdomain.ThumbnailVersion).Find(&previews).Error; err != nil {
+	if err := r.db.Select("blob_id,status,id,updated_at").Where("user_id=? AND blob_id IN ? AND renderer_version=? AND status<>'cleaned'", userID, blobIDs, asset_domain.ThumbnailVersion).Find(&previews).Error; err != nil {
 		return err
 	}
 	byBlob := map[int64]AssetPreview{}
@@ -248,7 +248,7 @@ func (r *AssetPreviewRepository) queueThumbnails(entries []AssetEntry) error {
 	seen := map[int64]bool{}
 	for _, e := range entries {
 		if e.UserID != userID {
-			return assetdomain.ErrInvalid
+			return asset_domain.ErrInvalid
 		}
 		if e.BlobID != nil && !seen[*e.BlobID] && AssetThumbnailSource(e) != "" {
 			seen[*e.BlobID] = true
@@ -260,7 +260,7 @@ func (r *AssetPreviewRepository) queueThumbnails(entries []AssetEntry) error {
 		return nil
 	}
 	var existing []AssetPreview
-	if err := r.db.Select("blob_id,renderer_version").Where("user_id=? AND blob_id IN ? AND renderer_version IN ?", userID, blobIDs, []string{assetdomain.ThumbnailVersion, assetdomain.RendererVersion}).Find(&existing).Error; err != nil {
+	if err := r.db.Select("blob_id,renderer_version").Where("user_id=? AND blob_id IN ? AND renderer_version IN ?", userID, blobIDs, []string{asset_domain.ThumbnailVersion, asset_domain.RendererVersion}).Find(&existing).Error; err != nil {
 		return err
 	}
 	type cacheKey struct {
@@ -273,8 +273,8 @@ func (r *AssetPreviewRepository) queueThumbnails(entries []AssetEntry) error {
 	}
 	pending := []AssetPreview{}
 	for _, e := range sources {
-		for _, recipe := range []string{assetdomain.ThumbnailVersion, assetdomain.RendererVersion} {
-			if recipe == assetdomain.RendererVersion && AssetThumbnailSource(e) != "office" {
+		for _, recipe := range []string{asset_domain.ThumbnailVersion, asset_domain.RendererVersion} {
+			if recipe == asset_domain.RendererVersion && AssetThumbnailSource(e) != "office" {
 				continue
 			}
 			if !cached[cacheKey{*e.BlobID, recipe}] {
@@ -335,7 +335,7 @@ func (r *AssetPreviewRepository) prioritizeThumbnails(ctx context.Context, userI
 		return nil
 	}
 	priority := time.Unix(0, 0).UTC()
-	return r.db.WithContext(ctx).Model(&AssetPreview{}).Where("user_id=? AND blob_id IN ? AND renderer_version IN ? AND status='queued' AND attempts=0 AND next_retry_at>?", userID, ids, []string{assetdomain.ThumbnailVersion, assetdomain.RendererVersion}, priority).Update("next_retry_at", priority).Error
+	return r.db.WithContext(ctx).Model(&AssetPreview{}).Where("user_id=? AND blob_id IN ? AND renderer_version IN ? AND status='queued' AND attempts=0 AND next_retry_at>?", userID, ids, []string{asset_domain.ThumbnailVersion, asset_domain.RendererVersion}, priority).Update("next_retry_at", priority).Error
 }
 
 type AssetPreviewRepository struct{ *Store }

@@ -5,23 +5,23 @@ import (
 
 	"github.com/gin-gonic/gin"
 
-	tododomain "github.com/devin/oh-my-workbench/api/internal/domain/todos"
+	todo_domain "github.com/devin/oh-my-workbench/api/internal/domain/todos"
 	"github.com/devin/oh-my-workbench/api/internal/platform/logging"
-	todoservice "github.com/devin/oh-my-workbench/api/internal/service/todos"
+	todo_service "github.com/devin/oh-my-workbench/api/internal/service/todos"
 	"github.com/devin/oh-my-workbench/api/internal/shared/response"
 )
 
-type Router struct{ service *todoservice.Service }
+type Router struct{ service *todo_service.Service }
 
-func NewRouter(service *todoservice.Service) *Router { return &Router{service} }
+func NewRouter(service *todo_service.Service) *Router { return &Router{service} }
 
 func fail(c *gin.Context, err error) {
 	switch {
-	case errors.Is(err, tododomain.ErrInvalid), errors.Is(err, tododomain.ErrRule):
+	case errors.Is(err, todo_domain.ErrInvalid), errors.Is(err, todo_domain.ErrRule):
 		response.Fail(c, 400, err.Error())
-	case errors.Is(err, tododomain.ErrNotFound):
+	case errors.Is(err, todo_domain.ErrNotFound):
 		response.Fail(c, 404, err.Error())
-	case errors.Is(err, tododomain.ErrConflict), errors.Is(err, tododomain.ErrListName), errors.Is(err, tododomain.ErrViewName), errors.Is(err, tododomain.ErrLastView), errors.Is(err, tododomain.ErrViewLimit):
+	case errors.Is(err, todo_domain.ErrConflict), errors.Is(err, todo_domain.ErrListName), errors.Is(err, todo_domain.ErrViewName), errors.Is(err, todo_domain.ErrLastView), errors.Is(err, todo_domain.ErrViewLimit):
 		response.Fail(c, 409, err.Error())
 	default:
 		logging.Error(c.Request.Context(), "todos.failed", err)

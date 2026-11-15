@@ -1,29 +1,3 @@
-import type { ProviderPresetId } from "./provider-presets"
-
-export const PROTOCOLS = [
-  { value: "openai", label: "OpenAI Chat Completions" },
-  { value: "openai-responses", label: "OpenAI Responses" },
-  { value: "anthropic", label: "Anthropic Messages" },
-  { value: "gemini", label: "Gemini" },
-  { value: "ollama", label: "Ollama" },
-]
-
-export type ProviderConfig = {
-  id: string
-  presetId: ProviderPresetId
-  name: string
-  protocol: string
-  baseUrl: string
-  credentialConfigured: boolean
-  previewConnection: "untested" | "success" | "error"
-}
-export type ModelConfig = {
-  id: string
-  providerId: string
-  modelId: string
-  name: string
-  previewVerified: boolean
-}
 export type StorageStatistics = {
   quota: number
   measuredAt: string
@@ -50,23 +24,6 @@ const waitForPreview = (signal: AbortSignal) =>
 
 // shortcut: 仅内存交互预览，不调用供应商、安装程序或磁盘；接入真实服务时替换此适配器。
 export const previewClient = {
-  async testProvider(baseUrl: string, signal: AbortSignal) {
-    await waitForPreview(signal)
-    if (new URL(baseUrl).hostname.endsWith(".invalid"))
-      throw new Error("连接失败，请检查服务地址后重试。")
-  },
-  async testModel(modelId: string, signal: AbortSignal) {
-    await waitForPreview(signal)
-    if (modelId === "preview-unavailable")
-      throw new Error("模型调用失败，请检查模型 ID 后重试。")
-  },
-  async models(signal: AbortSignal) {
-    await waitForPreview(signal)
-    return [
-      { modelId: "general", name: "通用模型" },
-      { modelId: "reasoning", name: "推理模型" },
-    ]
-  },
   async install(signal: AbortSignal) {
     await waitForPreview(signal)
   },

@@ -16,7 +16,9 @@ internal/
   shared/                 ID、密码、令牌、规则引擎与响应信封
 ```
 
-业务模块为 auth、assets、mail、notes、settings、todos、workbench。依赖方向为 `router → service → repository → domain`，Router 与 Service 可以使用各类 Domain 数据；Domain 不依赖上述 IO 层。
+业务模块为 agent、auth、assets、mail、notes、settings、todos、workbench。依赖方向为 `router → service → repository → domain`，Router 与 Service 可以使用各类 Domain 数据；Domain 不依赖上述 IO 层。
+
+Agent 已实现服务商与模型配置的 10 个 CRUD 入口，包含凭据处理、配置校验、版本冲突及事务删除。模型保存要求匹配的验证凭据；真实连通性测试、模型测试和供应商目录三个入口仍返回 501，签发侧尚未接入。Go ↔ Node gRPC 框架已装配。业务入口见 [service/agent/README.md](service/agent/README.md)，运行进程见 [Agent Runtime](../../agent-runtime/README.md)。
 
 ## Router 与 Service
 

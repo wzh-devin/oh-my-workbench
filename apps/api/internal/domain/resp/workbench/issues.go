@@ -1,6 +1,6 @@
 package workbench
 
-import todoresp "github.com/devin/oh-my-workbench/api/internal/domain/resp/todos"
+import todo_resp "github.com/devin/oh-my-workbench/api/internal/domain/resp/todos"
 
 type ConnectionIssueResponse struct {
 	ID     string `json:"id"`
@@ -11,7 +11,7 @@ type ConnectionIssueResponse struct {
 }
 
 type PendingTaskResponse struct {
-	todoresp.TaskResponse
+	todo_resp.TaskResponse
 	ListName string `json:"listName"`
 }
 

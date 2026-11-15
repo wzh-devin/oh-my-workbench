@@ -3,13 +3,13 @@ package mail
 import (
 	"github.com/gin-gonic/gin"
 
-	mailreq "github.com/devin/oh-my-workbench/api/internal/domain/req/mail"
-	authrouter "github.com/devin/oh-my-workbench/api/internal/router/auth"
+	mail_req "github.com/devin/oh-my-workbench/api/internal/domain/req/mail"
+	auth_router "github.com/devin/oh-my-workbench/api/internal/router/auth"
 	"github.com/devin/oh-my-workbench/api/internal/shared/response"
 )
 
 func (h *Router) Accounts(c *gin.Context) {
-	out, err := h.service.Accounts(c.Request.Context(), authrouter.CurrentUserID(c))
+	out, err := h.service.Accounts(c.Request.Context(), auth_router.CurrentUserID(c))
 	if err != nil {
 		mailError(c, err)
 		return
@@ -18,7 +18,7 @@ func (h *Router) Accounts(c *gin.Context) {
 }
 
 func (h *Router) SaveAccount(c *gin.Context) {
-	var input mailreq.SaveAccountRequest
+	var input mail_req.SaveAccountRequest
 	if !bind(c, &input) {
 		return
 	}
@@ -26,7 +26,7 @@ func (h *Router) SaveAccount(c *gin.Context) {
 	if !ok {
 		return
 	}
-	out, err := h.service.SaveAccount(c.Request.Context(), authrouter.CurrentUserID(c), id, input)
+	out, err := h.service.SaveAccount(c.Request.Context(), auth_router.CurrentUserID(c), id, input)
 	if err != nil {
 		mailError(c, err)
 		return

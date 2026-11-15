@@ -16,7 +16,7 @@ import (
 	"github.com/go-webauthn/webauthn/protocol"
 	"github.com/go-webauthn/webauthn/webauthn"
 
-	notedomain "github.com/devin/oh-my-workbench/api/internal/domain/notes"
+	note_domain "github.com/devin/oh-my-workbench/api/internal/domain/notes"
 	"github.com/devin/oh-my-workbench/api/internal/repository"
 )
 
@@ -45,11 +45,11 @@ func PasskeyOrigin(request *http.Request) (string, error) {
 	raw := request.Header.Get("Origin")
 	origin, err := url.Parse(raw)
 	if err != nil || origin.User != nil || origin.Host == "" || !strings.EqualFold(origin.Host, request.Host) || origin.Path != "" || origin.RawQuery != "" || origin.Fragment != "" {
-		return "", notedomain.ErrInvalid
+		return "", note_domain.ErrInvalid
 	}
 	local := origin.Hostname() == "localhost" || origin.Hostname() == "127.0.0.1" || origin.Hostname() == "::1"
 	if origin.Scheme != "https" && !(origin.Scheme == "http" && local) {
-		return "", notedomain.ErrInvalid
+		return "", note_domain.ErrInvalid
 	}
 	return origin.String(), nil
 }
@@ -71,7 +71,7 @@ func ceremonyKey(user int64, session, origin, kind string) string {
 func (s *Service) PasskeyStatus(ctx context.Context, user int64, origin string) (bool, error) {
 	u, _ := url.Parse(origin)
 	record, err := s.repo.NotePasskey.Passkey(ctx, user, u.Hostname())
-	if errors.Is(err, notedomain.ErrNotFound) {
+	if errors.Is(err, note_domain.ErrNotFound) {
 		return false, nil
 	}
 	return err == nil && len(record.Credential) > 0, err
@@ -79,24 +79,24 @@ func (s *Service) PasskeyStatus(ctx context.Context, user int64, origin string) 
 
 func (s *Service) BeginPasskey(ctx context.Context, user int64, session, origin, kind, password string) (any, error) {
 	if session == "" {
-		return nil, notedomain.ErrInvalid
+		return nil, note_domain.ErrInvalid
 	}
 	if err := s.repo.NoteCeremony.ReserveCeremony(ctx, strconv.FormatInt(user, 10)); err != nil {
 		return nil, err
 	}
 	engine, err := passkeyEngine(origin)
 	if err != nil {
-		return nil, notedomain.ErrInvalid
+		return nil, note_domain.ErrInvalid
 	}
 	record, err := s.repo.NotePasskey.Passkey(ctx, user, engine.Config.RPID)
-	if err != nil && !errors.Is(err, notedomain.ErrNotFound) {
+	if err != nil && !errors.Is(err, note_domain.ErrNotFound) {
 		return nil, err
 	}
 	u := passkeyUser{id: record.UserHandle, name: "工作台笔记"}
 	if len(record.Credential) > 0 {
 		var credential webauthn.Credential
 		if json.Unmarshal(record.Credential, &credential) != nil {
-			return nil, notedomain.ErrInvalid
+			return nil, note_domain.ErrInvalid
 		}
 		u.credentials = []webauthn.Credential{credential}
 	}
@@ -115,14 +115,14 @@ func (s *Service) BeginPasskey(ctx context.Context, user int64, session, origin,
 		options, state, err = engine.BeginRegistration(u)
 	} else if kind == "login" {
 		if len(u.credentials) == 0 {
-			return nil, notedomain.ErrNotFound
+			return nil, note_domain.ErrNotFound
 		}
 		options, state, err = engine.BeginLogin(u, webauthn.WithUserVerification(protocol.VerificationRequired))
 	} else {
-		return nil, notedomain.ErrInvalid
+		return nil, note_domain.ErrInvalid
 	}
 	if err != nil {
-		return nil, notedomain.ErrInvalid
+		return nil, note_domain.ErrInvalid
 	}
 	state.Expires = time.Now().UTC().Add(2 * time.Minute)
 	raw, err := json.Marshal(ceremony{Session: *state, Origin: origin, Version: record.Version})
@@ -137,7 +137,7 @@ func (s *Service) BeginPasskey(ctx context.Context, user int64, session, origin,
 
 func (s *Service) FinishPasskey(ctx context.Context, user int64, session, origin, kind string, request *http.Request) (time.Time, error) {
 	if session == "" {
-		return time.Time{}, notedomain.ErrInvalid
+		return time.Time{}, note_domain.ErrInvalid
 	}
 	raw, err := s.repo.NoteCeremony.TakeCeremony(ctx, ceremonyKey(user, session, origin, kind))
 	if err != nil {
@@ -145,11 +145,11 @@ func (s *Service) FinishPasskey(ctx context.Context, user int64, session, origin
 	}
 	var state ceremony
 	if json.Unmarshal(raw, &state) != nil || state.Origin != origin || time.Now().After(state.Session.Expires) {
-		return time.Time{}, notedomain.ErrLocked
+		return time.Time{}, note_domain.ErrLocked
 	}
 	engine, err := passkeyEngine(origin)
 	if err != nil {
-		return time.Time{}, notedomain.ErrInvalid
+		return time.Time{}, note_domain.ErrInvalid
 	}
 	u := passkeyUser{id: state.Session.UserID, name: "工作台笔记"}
 	var credential *webauthn.Credential
@@ -161,20 +161,20 @@ func (s *Service) FinishPasskey(ctx context.Context, user int64, session, origin
 			return time.Time{}, e
 		}
 		if record.Version != state.Version {
-			return time.Time{}, notedomain.ErrPasskeyChanged
+			return time.Time{}, note_domain.ErrPasskeyChanged
 		}
 		var stored webauthn.Credential
 		if json.Unmarshal(record.Credential, &stored) != nil {
-			return time.Time{}, notedomain.ErrInvalid
+			return time.Time{}, note_domain.ErrInvalid
 		}
 		u.id = record.UserHandle
 		u.credentials = []webauthn.Credential{stored}
 		credential, err = engine.FinishLogin(u, state.Session, request)
 	} else {
-		return time.Time{}, notedomain.ErrInvalid
+		return time.Time{}, note_domain.ErrInvalid
 	}
 	if err != nil || credential == nil || credential.Authenticator.CloneWarning {
-		return time.Time{}, notedomain.ErrVerification
+		return time.Time{}, note_domain.ErrVerification
 	}
 	encoded, err := json.Marshal(credential)
 	if err != nil {

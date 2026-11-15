@@ -11,9 +11,9 @@ import (
 
 	"gorm.io/gorm"
 
-	assetdomain "github.com/devin/oh-my-workbench/api/internal/domain/assets"
-	assetdto "github.com/devin/oh-my-workbench/api/internal/domain/dto/assets"
-	assetreq "github.com/devin/oh-my-workbench/api/internal/domain/req/assets"
+	asset_domain "github.com/devin/oh-my-workbench/api/internal/domain/assets"
+	asset_dto "github.com/devin/oh-my-workbench/api/internal/domain/dto/assets"
+	asset_req "github.com/devin/oh-my-workbench/api/internal/domain/req/assets"
 )
 
 type AssetPage struct {
@@ -24,39 +24,39 @@ type AssetPage struct {
 }
 
 type AssetOverview struct {
-	Connections []AssetConnection          `json:"connections"`
-	Folders     []AssetEntry               `json:"folders"`
-	Recent      []AssetEntry               `json:"recent"`
-	Views       []AssetView                `json:"views"`
-	Total       int64                      `json:"total"`
-	Size        int64                      `json:"size"`
-	Images      int64                      `json:"images"`
-	Documents   int64                      `json:"documents"`
-	Daily       map[string]int64           `json:"daily"`
-	Storage     []assetdto.ConnectionStats `json:"storage"`
+	Connections []AssetConnection           `json:"connections"`
+	Folders     []AssetEntry                `json:"folders"`
+	Recent      []AssetEntry                `json:"recent"`
+	Views       []AssetView                 `json:"views"`
+	Total       int64                       `json:"total"`
+	Size        int64                       `json:"size"`
+	Images      int64                       `json:"images"`
+	Documents   int64                       `json:"documents"`
+	Daily       map[string]int64            `json:"daily"`
+	Storage     []asset_dto.ConnectionStats `json:"storage"`
 }
 
 type AssetEntry struct {
 	AssetBase
-	ConnectionID     int64               `json:"connectionId,string"`
-	ParentID         *int64              `json:"parentId"`
-	Kind             string              `json:"kind"`
-	Name             string              `json:"name"`
-	NormalizedName   string              `json:"-"`
-	BlobID           *int64              `json:"-"`
-	ContentType      string              `json:"type"`
-	Starred          bool                `json:"starred"`
-	LastOpenedAt     *time.Time          `json:"lastOpenedAt"`
-	TrashedAt        *time.Time          `json:"trashedAt"`
-	Status           string              `json:"-"`
-	Version          int                 `json:"version"`
-	LegacyID         *string             `json:"legacyId,omitempty"`
-	LegacyRestoredAt *time.Time          `json:"-"`
-	Size             int64               `json:"size" gorm:"->;-:migration"`
-	FileCount        *int64              `json:"fileCount,omitempty" gorm:"->;-:migration"`
-	Hidden           bool                `json:"hidden,omitempty" gorm:"->;-:migration"`
-	Origin           string              `json:"origin" gorm:"-"`
-	Thumbnail        *assetdto.Thumbnail `json:"thumbnail,omitempty" gorm:"-"`
+	ConnectionID     int64                `json:"connectionId,string"`
+	ParentID         *int64               `json:"parentId"`
+	Kind             string               `json:"kind"`
+	Name             string               `json:"name"`
+	NormalizedName   string               `json:"-"`
+	BlobID           *int64               `json:"-"`
+	ContentType      string               `json:"type"`
+	Starred          bool                 `json:"starred"`
+	LastOpenedAt     *time.Time           `json:"lastOpenedAt"`
+	TrashedAt        *time.Time           `json:"trashedAt"`
+	Status           string               `json:"-"`
+	Version          int                  `json:"version"`
+	LegacyID         *string              `json:"legacyId,omitempty"`
+	LegacyRestoredAt *time.Time           `json:"-"`
+	Size             int64                `json:"size" gorm:"->;-:migration"`
+	FileCount        *int64               `json:"fileCount,omitempty" gorm:"->;-:migration"`
+	Hidden           bool                 `json:"hidden,omitempty" gorm:"->;-:migration"`
+	Origin           string               `json:"origin" gorm:"-"`
+	Thumbnail        *asset_dto.Thumbnail `json:"thumbnail,omitempty" gorm:"-"`
 }
 
 func (AssetEntry) TableName() string { return "omw_asset_entry" }
@@ -93,12 +93,12 @@ func AssetDirectoryDepth(parent *int64, entries map[int64]AssetEntry) (int, erro
 	for parent != nil {
 		e, ok := entries[*parent]
 		if !ok || e.Kind != "folder" || AssetHiddenEntry(e, entries) || seen[e.ID] {
-			return 0, assetdomain.ErrNotFound
+			return 0, asset_domain.ErrNotFound
 		}
 		seen[e.ID] = true
 		depth++
 		if depth >= 64 {
-			return 0, assetdomain.ErrInvalid
+			return 0, asset_domain.ErrInvalid
 		}
 		parent = e.ParentID
 	}
@@ -107,7 +107,7 @@ func AssetDirectoryDepth(parent *int64, entries map[int64]AssetEntry) (int, erro
 
 func AssetNameAvailable(entries map[int64]AssetEntry, parent *int64, name string, exclude int64) bool {
 	for _, e := range entries {
-		if e.ID != exclude && e.TrashedAt == nil && assetdomain.SameParent(e.ParentID, parent) && assetdomain.NormalizeName(e.Name) == assetdomain.NormalizeName(name) {
+		if e.ID != exclude && e.TrashedAt == nil && asset_domain.SameParent(e.ParentID, parent) && asset_domain.NormalizeName(e.Name) == asset_domain.NormalizeName(name) {
 			return false
 		}
 	}
@@ -117,11 +117,11 @@ func AssetNameAvailable(entries map[int64]AssetEntry, parent *int64, name string
 func AssetCopyName(entries map[int64]AssetEntry, parent *int64, name string, folder bool) string {
 	names := map[string]bool{}
 	for _, entry := range entries {
-		if entry.TrashedAt == nil && assetdomain.SameParent(entry.ParentID, parent) {
-			names[assetdomain.NormalizeName(entry.Name)] = true
+		if entry.TrashedAt == nil && asset_domain.SameParent(entry.ParentID, parent) {
+			names[asset_domain.NormalizeName(entry.Name)] = true
 		}
 	}
-	if !names[assetdomain.NormalizeName(name)] {
+	if !names[asset_domain.NormalizeName(name)] {
 		return name
 	}
 	stem, extension := name, ""
@@ -135,7 +135,7 @@ func AssetCopyName(entries map[int64]AssetEntry, parent *int64, name string, fol
 		stemRunes := []rune(stem)
 		limit := 200 - len([]rune(suffix)) - len(extensionRunes)
 		candidate := string(stemRunes[:min(len(stemRunes), limit)]) + suffix + string(extensionRunes)
-		if !names[assetdomain.NormalizeName(candidate)] {
+		if !names[asset_domain.NormalizeName(candidate)] {
 			return candidate
 		}
 	}
@@ -164,7 +164,7 @@ func AssetCloneSubtrees(userID int64, all, roots []AssetEntry, parent *int64) ([
 		if parent == nil {
 			return ""
 		}
-		return assetdomain.FormatID(*parent)
+		return asset_domain.FormatID(*parent)
 	}
 	for _, entry := range all {
 		if entry.ParentID != nil {
@@ -191,7 +191,7 @@ func AssetCloneSubtrees(userID int64, all, roots []AssetEntry, parent *int64) ([
 		copy.AssetBase = NewAssetBase(userID)
 		copy.ParentID = destination
 		copy.Name = AssetCopyName(siblings[key], destination, source.Name, source.Kind == "folder")
-		copy.NormalizedName = assetdomain.NormalizeName(copy.Name)
+		copy.NormalizedName = asset_domain.NormalizeName(copy.Name)
 		copy.Version = 1
 		copy.Starred = false
 		copy.LastOpenedAt = nil
@@ -236,48 +236,48 @@ func AssetOfficeFilename(e AssetEntry) string {
 		}
 		return e.Name + extension
 	}
-	if assetdomain.OfficeName(e.Name) {
+	if asset_domain.OfficeName(e.Name) {
 		return e.Name
 	}
 	return ""
 }
 
 // 批量操作在短事务内完成元数据变更，物理内容删除交给持久化清理任务。
-func (r *AssetEntryRepository) Batch(ctx context.Context, userID int64, input assetreq.BatchRequest) (AssetOperation, error) {
+func (r *AssetEntryRepository) Batch(ctx context.Context, userID int64, input asset_req.BatchRequest) (AssetOperation, error) {
 	var result AssetOperation
 	err := r.Write(ctx, userID, func(tx *Store) error {
 		var existing AssetOperation
 		found := tx.db.Where("user_id=? AND request_key=?", userID, input.RequestKey).First(&existing)
 		if found.Error == nil {
-			var previous assetreq.BatchRequest
+			var previous asset_req.BatchRequest
 			if json.Unmarshal(existing.Payload, &previous) != nil {
-				return assetdomain.ErrConflict
+				return asset_domain.ErrConflict
 			}
 			before, _ := json.Marshal(previous)
 			after, _ := json.Marshal(input)
 			if string(before) != string(after) {
-				return assetdomain.ErrConflict
+				return asset_domain.ErrConflict
 			}
 			result = existing
 			return nil
 		}
-		if assetsMissing(found.Error) != assetdomain.ErrNotFound {
+		if assetsMissing(found.Error) != asset_domain.ErrNotFound {
 			return found.Error
 		}
 		selected := []AssetEntry{}
 		selectedMap := map[int64]bool{}
 		var connectionID int64
 		for _, item := range input.Entries {
-			id, _ := assetdomain.ParseID(item.ID)
+			id, _ := asset_domain.ParseID(item.ID)
 			e, err := tx.AssetEntry.entry(userID, id)
 			if err != nil {
 				return err
 			}
 			if e.Version != item.Version {
-				return assetdomain.ErrConflict
+				return asset_domain.ErrConflict
 			}
 			if connectionID != 0 && connectionID != e.ConnectionID {
-				return assetdomain.ErrInvalid
+				return asset_domain.ErrInvalid
 			}
 			connectionID = e.ConnectionID
 			selected = append(selected, e)
@@ -285,7 +285,7 @@ func (r *AssetEntryRepository) Batch(ctx context.Context, userID int64, input as
 		}
 		c, err := tx.AssetConnection.FindConnection(userID, connectionID)
 		if err != nil || !c.Enabled {
-			return assetdomain.ErrNotFound
+			return asset_domain.ErrNotFound
 		}
 		all, err := tx.AssetEntry.entries(userID, connectionID)
 		if err != nil {
@@ -308,14 +308,14 @@ func (r *AssetEntryRepository) Batch(ctx context.Context, userID int64, input as
 		if input.Action == "star" {
 			roots = selected
 		}
-		parent, err := assetdomain.ParentID(input.ParentID)
+		parent, err := asset_domain.ParentID(input.ParentID)
 		if err != nil {
 			return err
 		}
 		if input.Action == "move" || input.Action == "copy" {
-			target, err := assetdomain.ParseID(input.ConnectionID)
+			target, err := asset_domain.ParseID(input.ConnectionID)
 			if err != nil || target != connectionID {
-				return assetdomain.ErrInvalid
+				return asset_domain.ErrInvalid
 			}
 			targetDepth, err := AssetDirectoryDepth(parent, entries)
 			if err != nil {
@@ -323,7 +323,7 @@ func (r *AssetEntryRepository) Batch(ctx context.Context, userID int64, input as
 			}
 			for _, root := range roots {
 				if parent != nil && (*parent == root.ID || AssetDescendantOf(entries[*parent], root.ID, entries)) {
-					return assetdomain.ErrInvalid
+					return asset_domain.ErrInvalid
 				}
 				sourceDepth, err := AssetDirectoryDepth(root.ParentID, entries)
 				if err != nil {
@@ -336,12 +336,12 @@ func (r *AssetEntryRepository) Batch(ctx context.Context, userID int64, input as
 							depth++
 							v, ok := entries[*p]
 							if !ok {
-								return assetdomain.ErrInvalid
+								return asset_domain.ErrInvalid
 							}
 							p = v.ParentID
 						}
 						if targetDepth+depth-sourceDepth >= 64 {
-							return assetdomain.ErrInvalid
+							return asset_domain.ErrInvalid
 						}
 					}
 				}
@@ -353,10 +353,10 @@ func (r *AssetEntryRepository) Batch(ctx context.Context, userID int64, input as
 			hidden := AssetHiddenEntry(root, entries)
 			if input.Action == "delete" || input.Action == "restore" {
 				if !hidden {
-					return assetdomain.ErrInvalid
+					return asset_domain.ErrInvalid
 				}
 			} else if hidden {
-				return assetdomain.ErrNotFound
+				return asset_domain.ErrNotFound
 			}
 			switch input.Action {
 			case "trash":
@@ -375,7 +375,7 @@ func (r *AssetEntryRepository) Batch(ctx context.Context, userID int64, input as
 				root.TrashedAt = nil
 			case "move":
 				if !AssetNameAvailable(entries, parent, root.Name, root.ID) {
-					return assetdomain.ErrName
+					return asset_domain.ErrName
 				}
 				root.ParentID = parent
 			case "star":
@@ -390,7 +390,7 @@ func (r *AssetEntryRepository) Batch(ctx context.Context, userID int64, input as
 			case "copy":
 				continue
 			}
-			root.NormalizedName = assetdomain.NormalizeName(root.Name)
+			root.NormalizedName = asset_domain.NormalizeName(root.Name)
 			root.Version++
 			root.UpdatedAt = now
 			if err := tx.db.Save(&root).Error; err != nil {
@@ -408,7 +408,7 @@ func (r *AssetEntryRepository) Batch(ctx context.Context, userID int64, input as
 					return err
 				}
 				if count != int64(len(batch)) {
-					return assetdomain.ErrConflict
+					return asset_domain.ErrConflict
 				}
 			}
 			if err := tx.db.CreateInBatches(&copied, 500).Error; err != nil {
@@ -451,8 +451,8 @@ func (r *AssetEntryRepository) Directories(ctx context.Context, userID int64) ([
 }
 
 // Statistics只聚合可见文件，不附带配置、目录或最近文件。
-func (r *AssetEntryRepository) Statistics(ctx context.Context, userID int64) (assetdto.Statistics, error) {
-	out := assetdto.Statistics{Daily: map[string]int64{}, Storage: []assetdto.ConnectionStats{}}
+func (r *AssetEntryRepository) Statistics(ctx context.Context, userID int64) (asset_dto.Statistics, error) {
+	out := asset_dto.Statistics{Daily: map[string]int64{}, Storage: []asset_dto.ConnectionStats{}}
 	err := r.db.WithContext(ctx).Transaction(func(db *gorm.DB) error {
 		var groups []struct {
 			ConnectionID                   *int64
@@ -473,7 +473,7 @@ func (r *AssetEntryRepository) Statistics(ctx context.Context, userID int64) (as
 				out.Images = g.Images
 				out.Documents = g.Documents
 			case g.ConnectionID != nil:
-				out.Storage = append(out.Storage, assetdto.ConnectionStats{ID: *g.ConnectionID, Total: g.Total, Size: g.Size})
+				out.Storage = append(out.Storage, asset_dto.ConnectionStats{ID: *g.ConnectionID, Total: g.Total, Size: g.Size})
 			case g.Day != nil:
 				out.Daily[*g.Day] = g.Total
 			}
@@ -503,26 +503,26 @@ func (r *AssetEntryRepository) directoryEntries(userID, connectionID int64, pare
 	return entries, err
 }
 
-func (r *AssetEntryRepository) SaveEntry(ctx context.Context, userID, id int64, input assetreq.SaveEntryRequest) (AssetEntry, error) {
+func (r *AssetEntryRepository) SaveEntry(ctx context.Context, userID, id int64, input asset_req.SaveEntryRequest) (AssetEntry, error) {
 	var saved AssetEntry
 	err := r.Write(ctx, userID, func(tx *Store) error {
 		var e AssetEntry
 		var err error
 		if id == 0 {
-			connectionID, err := assetdomain.ParseID(input.ConnectionID)
+			connectionID, err := asset_domain.ParseID(input.ConnectionID)
 			if err != nil {
 				return err
 			}
 			c, err := tx.AssetConnection.FindConnection(userID, connectionID)
 			if err != nil || !c.Enabled {
-				return assetdomain.ErrNotFound
+				return asset_domain.ErrNotFound
 			}
-			parent, err := assetdomain.ParentID(input.ParentID)
+			parent, err := asset_domain.ParentID(input.ParentID)
 			if err != nil {
 				return err
 			}
 			if input.Name == nil {
-				return assetdomain.ErrInvalid
+				return asset_domain.ErrInvalid
 			}
 			e = AssetEntry{AssetBase: NewAssetBase(userID), ConnectionID: connectionID, ParentID: parent, Kind: "folder", Name: *input.Name, Version: 1, Status: "ready", LegacyID: input.LegacyID}
 		} else {
@@ -531,7 +531,7 @@ func (r *AssetEntryRepository) SaveEntry(ctx context.Context, userID, id int64, 
 				return err
 			}
 			if e.Version != input.Version {
-				return assetdomain.ErrConflict
+				return asset_domain.ErrConflict
 			}
 			e.Version++
 		}
@@ -547,30 +547,30 @@ func (r *AssetEntryRepository) SaveEntry(ctx context.Context, userID, id int64, 
 				saved = legacy
 				return nil
 			}
-			if assetsMissing(found.Error) != assetdomain.ErrNotFound {
+			if assetsMissing(found.Error) != asset_domain.ErrNotFound {
 				return found.Error
 			}
 		}
 		if AssetHiddenEntry(e, entries) {
-			return assetdomain.ErrNotFound
+			return asset_domain.ErrNotFound
 		}
 		if _, err := AssetDirectoryDepth(e.ParentID, entries); err != nil {
 			return err
 		}
 		if input.Name != nil {
 			if e.Kind == "file" {
-				_, previous := assetdomain.FileNameParts(e.Name)
-				_, next := assetdomain.FileNameParts(*input.Name)
+				_, previous := asset_domain.FileNameParts(e.Name)
+				_, next := asset_domain.FileNameParts(*input.Name)
 				if previous != next {
-					return assetdomain.ErrExtension
+					return asset_domain.ErrExtension
 				}
 			}
 			e.Name = *input.Name
 		}
 		if !AssetNameAvailable(entries, e.ParentID, e.Name, e.ID) {
-			return assetdomain.ErrName
+			return asset_domain.ErrName
 		}
-		e.NormalizedName = assetdomain.NormalizeName(e.Name)
+		e.NormalizedName = asset_domain.NormalizeName(e.Name)
 		if input.Starred != nil {
 			e.Starred = *input.Starred
 		}
@@ -599,7 +599,7 @@ func (r *AssetEntryRepository) Content(ctx context.Context, userID, id int64) (A
 	tx := New(r.db.WithContext(ctx), nil)
 	e, err := tx.AssetEntry.VisibleEntry(ctx, userID, id)
 	if err != nil || e.BlobID == nil {
-		return e, AssetBlob{}, AssetConnection{}, assetdomain.ErrNotFound
+		return e, AssetBlob{}, AssetConnection{}, asset_domain.ErrNotFound
 	}
 	var blob AssetBlob
 	if err = tx.db.Where("user_id=? AND id=? AND status='ready'", userID, *e.BlobID).First(&blob).Error; err != nil {
@@ -607,7 +607,7 @@ func (r *AssetEntryRepository) Content(ctx context.Context, userID, id int64) (A
 	}
 	c, err := tx.AssetConnection.FindConnection(userID, e.ConnectionID)
 	if err == nil && !c.Enabled {
-		err = assetdomain.ErrNotFound
+		err = asset_domain.ErrNotFound
 	}
 	return e, blob, c, err
 }
@@ -620,7 +620,7 @@ func (r *AssetEntryRepository) VisibleEntry(ctx context.Context, userID, id int6
 		return e, result.Error
 	}
 	if result.RowsAffected == 0 {
-		return e, assetdomain.ErrNotFound
+		return e, asset_domain.ErrNotFound
 	}
 	return e, nil
 }
@@ -629,8 +629,8 @@ func (r *AssetEntryRepository) VisibleEntry(ctx context.Context, userID, id int6
 func (r *AssetEntryRepository) uploadNames(entries []AssetEntry, userID, connectionID int64, parent *int64, exclude int64) (map[string]bool, error) {
 	names := map[string]bool{}
 	for _, entry := range entries {
-		if entry.TrashedAt == nil && assetdomain.SameParent(entry.ParentID, parent) {
-			names[assetdomain.NormalizeName(entry.Name)] = true
+		if entry.TrashedAt == nil && asset_domain.SameParent(entry.ParentID, parent) {
+			names[asset_domain.NormalizeName(entry.Name)] = true
 		}
 	}
 	query := r.db.Model(&AssetUpload{}).Where("user_id=? AND connection_id=? AND id<>? AND status IN ('initializing','uploading','paused','completing','verifying','failed') AND expires_at>?", userID, connectionID, exclude, time.Now().UTC())
@@ -644,7 +644,7 @@ func (r *AssetEntryRepository) uploadNames(entries []AssetEntry, userID, connect
 		return nil, err
 	}
 	for _, name := range reserved {
-		names[assetdomain.NormalizeName(name)] = true
+		names[asset_domain.NormalizeName(name)] = true
 	}
 	return names, nil
 }
@@ -657,7 +657,7 @@ func (r *AssetEntryRepository) Write(ctx context.Context, userID int64, fn func(
 			return err
 		}
 		if id == 0 {
-			return assetdomain.ErrNotFound
+			return asset_domain.ErrNotFound
 		}
 		return fn(New(tx, nil))
 	})
@@ -668,7 +668,7 @@ func (r *AssetEntryRepository) validateReferences(userID int64, document json.Ra
 		Root assetsNode `json:"root"`
 	}
 	if json.Unmarshal(document, &doc) != nil {
-		return assetdomain.ErrRule
+		return asset_domain.ErrRule
 	}
 	ids := map[int64]bool{}
 	folderIDs := map[int64]bool{}
@@ -683,14 +683,14 @@ func (r *AssetEntryRepository) validateReferences(userID int64, document json.Ra
 		if len(n.Args) == 2 && n.Args[0].Path == "connectionId" {
 			var value string
 			if json.Unmarshal(n.Args[1].Value, &value) == nil {
-				id, _ := assetdomain.ParseID(value)
+				id, _ := asset_domain.ParseID(value)
 				ids[id] = true
 			}
 		}
 		if len(n.Args) == 2 && n.Args[0].Path == "parentId" {
 			var value string
 			if json.Unmarshal(n.Args[1].Value, &value) == nil && value != "root" {
-				id, _ := assetdomain.ParseID(value)
+				id, _ := asset_domain.ParseID(value)
 				folderIDs[id] = true
 			}
 		}
@@ -706,7 +706,7 @@ func (r *AssetEntryRepository) validateReferences(userID int64, document json.Ra
 			return err
 		}
 		if count != int64(len(keys)) {
-			return assetdomain.ErrRule
+			return asset_domain.ErrRule
 		}
 	}
 	if len(ids) == 0 {
@@ -721,12 +721,12 @@ func (r *AssetEntryRepository) validateReferences(userID int64, document json.Ra
 		return err
 	}
 	if count != int64(len(keys)) {
-		return assetdomain.ErrRule
+		return asset_domain.ErrRule
 	}
 	return nil
 }
 
-func (r *AssetEntryRepository) Query(ctx context.Context, userID int64, input assetreq.EntryPageRequest) (AssetPage, error) {
+func (r *AssetEntryRepository) Query(ctx context.Context, userID int64, input asset_req.EntryPageRequest) (AssetPage, error) {
 	result := AssetPage{Entries: []AssetEntry{}}
 	err := r.db.WithContext(ctx).Transaction(func(db *gorm.DB) error {
 		tx := New(db, nil)
@@ -739,7 +739,7 @@ func (r *AssetEntryRepository) Query(ctx context.Context, userID int64, input as
 			where += " AND e.id NOT IN (SELECT id FROM hidden)"
 		}
 		if input.ConnectionID != "" && input.ConnectionID != "all" {
-			id, err := assetdomain.ParseID(input.ConnectionID)
+			id, err := asset_domain.ParseID(input.ConnectionID)
 			if err != nil {
 				return err
 			}
@@ -750,7 +750,7 @@ func (r *AssetEntryRepository) Query(ctx context.Context, userID int64, input as
 			args = append(args, id)
 		}
 		if input.ViewID != "" {
-			id, err := assetdomain.ParseID(input.ViewID)
+			id, err := asset_domain.ParseID(input.ViewID)
 			if err != nil {
 				return err
 			}
@@ -771,14 +771,14 @@ func (r *AssetEntryRepository) Query(ctx context.Context, userID int64, input as
 				sort = view.Sort
 			}
 		} else if !input.Trash {
-			parent, err := assetdomain.ParentID(input.ParentID)
+			parent, err := asset_domain.ParentID(input.ParentID)
 			if err != nil {
 				return err
 			}
 			if parent != nil {
 				where += " AND e.parent_id=?"
 				args = append(args, *parent)
-			} else if input.Search == "" && string(input.FilterQuery) == assetdomain.AlwaysRule {
+			} else if input.Search == "" && string(input.FilterQuery) == asset_domain.AlwaysRule {
 				where += " AND e.parent_id IS NULL"
 			}
 		}
@@ -831,7 +831,7 @@ func (r *AssetEntryRepository) Query(ctx context.Context, userID int64, input as
 }
 
 func (r *AssetEntryRepository) Overview(ctx context.Context, userID int64) (AssetOverview, error) {
-	result := AssetOverview{Connections: []AssetConnection{}, Folders: []AssetEntry{}, Recent: []AssetEntry{}, Views: []AssetView{}, Daily: map[string]int64{}, Storage: []assetdto.ConnectionStats{}}
+	result := AssetOverview{Connections: []AssetConnection{}, Folders: []AssetEntry{}, Recent: []AssetEntry{}, Views: []AssetView{}, Daily: map[string]int64{}, Storage: []asset_dto.ConnectionStats{}}
 	err := r.db.WithContext(ctx).Transaction(func(db *gorm.DB) error {
 		if err := db.Where("user_id=?", userID).Order("created_at,id").Find(&result.Connections).Error; err != nil {
 			return err
@@ -867,7 +867,7 @@ func (r *AssetEntryRepository) Overview(ctx context.Context, userID int64) (Asse
 				result.Images = group.Images
 				result.Documents = group.Documents
 			case group.ConnectionID != nil:
-				result.Storage = append(result.Storage, assetdto.ConnectionStats{ID: *group.ConnectionID, Total: group.Total, Size: group.Size})
+				result.Storage = append(result.Storage, asset_dto.ConnectionStats{ID: *group.ConnectionID, Total: group.Total, Size: group.Size})
 			case group.Day != nil:
 				result.Daily[*group.Day] = group.Total
 			}
@@ -900,13 +900,13 @@ func (r *AssetEntryRepository) ThumbnailBackfill(ctx context.Context, after int6
 
 // 导入只修改当前用户已登记的旧 ID，浏览器原件不会被服务端删除。
 // ImportMetadata 在整批内容上传后恢复原收藏、时间和独立回收状态。
-func (r *AssetEntryRepository) ImportMetadata(ctx context.Context, userID int64, input []assetreq.ImportEntryRequest) error {
+func (r *AssetEntryRepository) ImportMetadata(ctx context.Context, userID int64, input []asset_req.ImportEntryRequest) error {
 	if len(input) == 0 || len(input) > 200 {
-		return assetdomain.ErrInvalid
+		return asset_domain.ErrInvalid
 	}
 	for _, item := range input {
-		if !assetdomain.ValidText(item.LegacyID, 100) || item.CreatedAt.IsZero() {
-			return assetdomain.ErrInvalid
+		if !asset_domain.ValidText(item.LegacyID, 100) || item.CreatedAt.IsZero() {
+			return asset_domain.ErrInvalid
 		}
 	}
 	return r.Write(ctx, userID, func(tx *Store) error {
@@ -935,11 +935,11 @@ func (r *AssetEntryRepository) ImportMetadata(ctx context.Context, userID int64,
 
 // LegacyEntry 兼容导入前的文件定位链接，返回新的稳定 ID 与目录位置。
 func (r *AssetEntryRepository) LegacyEntry(ctx context.Context, userID int64, legacyID string) (AssetEntry, error) {
-	if id, err := assetdomain.ParseID(legacyID); err == nil {
+	if id, err := asset_domain.ParseID(legacyID); err == nil {
 		return r.DetailEntry(ctx, userID, id)
 	}
-	if !assetdomain.ValidText(legacyID, 100) {
-		return AssetEntry{}, assetdomain.ErrInvalid
+	if !asset_domain.ValidText(legacyID, 100) {
+		return AssetEntry{}, asset_domain.ErrInvalid
 	}
 	var entry AssetEntry
 	if err := r.db.WithContext(ctx).Where("user_id=? AND legacy_id=?", userID, legacyID).First(&entry).Error; err != nil {
@@ -956,7 +956,7 @@ func (r *AssetEntryRepository) DetailEntry(ctx context.Context, userID, id int64
 		return entry, result.Error
 	}
 	if result.RowsAffected == 0 {
-		return entry, assetdomain.ErrNotFound
+		return entry, asset_domain.ErrNotFound
 	}
 	if entry.Kind == "folder" {
 		var count struct{ Total, Size int64 }

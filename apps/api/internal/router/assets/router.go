@@ -10,36 +10,36 @@ import (
 
 	"github.com/gin-gonic/gin"
 
-	assetdomain "github.com/devin/oh-my-workbench/api/internal/domain/assets"
+	asset_domain "github.com/devin/oh-my-workbench/api/internal/domain/assets"
 	"github.com/devin/oh-my-workbench/api/internal/platform/logging"
-	assetservice "github.com/devin/oh-my-workbench/api/internal/service/assets"
+	asset_service "github.com/devin/oh-my-workbench/api/internal/service/assets"
 	"github.com/devin/oh-my-workbench/api/internal/shared/response"
 )
 
-type Router struct{ service *assetservice.Service }
+type Router struct{ service *asset_service.Service }
 
-func NewRouter(service *assetservice.Service) *Router { return &Router{service} }
+func NewRouter(service *asset_service.Service) *Router { return &Router{service} }
 
 func fail(c *gin.Context, err error) {
-	var conflict *assetdomain.UploadNameConflict
+	var conflict *asset_domain.UploadNameConflict
 	if errors.As(err, &conflict) {
 		c.AbortWithStatusJSON(http.StatusConflict, response.ApiResult{
 			Code: http.StatusConflict, Message: conflict.Error(),
 			Data: struct {
 				Kind string `json:"kind"`
-				*assetdomain.UploadNameConflict
+				*asset_domain.UploadNameConflict
 			}{"upload_name_conflict", conflict},
 		})
 		return
 	}
 	switch {
-	case errors.Is(err, assetdomain.ErrExtension), errors.Is(err, assetdomain.ErrInvalid), errors.Is(err, assetdomain.ErrRule), errors.Is(err, assetdomain.ErrEndpoint):
+	case errors.Is(err, asset_domain.ErrExtension), errors.Is(err, asset_domain.ErrInvalid), errors.Is(err, asset_domain.ErrRule), errors.Is(err, asset_domain.ErrEndpoint):
 		response.Fail(c, 400, err.Error())
-	case errors.Is(err, assetdomain.ErrNotFound):
+	case errors.Is(err, asset_domain.ErrNotFound):
 		response.Fail(c, 404, err.Error())
-	case errors.Is(err, assetdomain.ErrConflict), errors.Is(err, assetdomain.ErrName), errors.Is(err, assetdomain.ErrLastView):
+	case errors.Is(err, asset_domain.ErrConflict), errors.Is(err, asset_domain.ErrName), errors.Is(err, asset_domain.ErrLastView):
 		response.Fail(c, 409, err.Error())
-	case errors.Is(err, assetdomain.ErrDisabled), errors.Is(err, assetdomain.ErrPreviewUnavailable), errors.Is(err, assetdomain.ErrConnectionCheck):
+	case errors.Is(err, asset_domain.ErrDisabled), errors.Is(err, asset_domain.ErrPreviewUnavailable), errors.Is(err, asset_domain.ErrConnectionCheck):
 		logging.Error(c.Request.Context(), "assets.unavailable", err)
 		response.Fail(c, 503, err.Error())
 	default:
@@ -53,7 +53,7 @@ func read(c *gin.Context, input any) bool {
 	decoder := json.NewDecoder(c.Request.Body)
 	decoder.DisallowUnknownFields()
 	if decoder.Decode(input) != nil || decoder.Decode(new(any)) != io.EOF {
-		fail(c, assetdomain.ErrInvalid)
+		fail(c, asset_domain.ErrInvalid)
 		return false
 	}
 	return true
@@ -68,7 +68,7 @@ func finish(c *gin.Context, value any, err error) {
 }
 
 func routeID(c *gin.Context) (int64, bool) {
-	id, err := assetdomain.ParseID(c.Param("id"))
+	id, err := asset_domain.ParseID(c.Param("id"))
 	if err != nil {
 		fail(c, err)
 		return 0, false
@@ -81,12 +81,12 @@ func fmtRange(size int64) string { return "bytes */" + strconv.FormatInt(size, 1
 func mutationID(c *gin.Context, value string) (int64, bool) {
 	if strings.HasSuffix(c.FullPath(), "/save") {
 		if value != "" {
-			fail(c, assetdomain.ErrInvalid)
+			fail(c, asset_domain.ErrInvalid)
 			return 0, false
 		}
 		return 0, true
 	}
-	id, e := assetdomain.ParseID(value)
+	id, e := asset_domain.ParseID(value)
 	if e != nil {
 		fail(c, e)
 		return 0, false

@@ -7,7 +7,7 @@ import (
 	"gorm.io/gorm"
 	"gorm.io/gorm/clause"
 
-	maildomain "github.com/devin/oh-my-workbench/api/internal/domain/mail"
+	mail_domain "github.com/devin/oh-my-workbench/api/internal/domain/mail"
 )
 
 type PushSubscription struct {
@@ -34,7 +34,7 @@ func (r *PushSubscriptionRepository) SaveSubscription(ctx context.Context, s Pus
 		}
 		if result.RowsAffected > 0 {
 			if old.PublicKey != s.PublicKey || old.Auth != s.Auth {
-				return maildomain.ErrInvalid
+				return mail_domain.ErrInvalid
 			}
 			if old.UserID != s.UserID {
 				if err := tx.Model(&MailPushDelivery{}).Where("subscription_id = ? AND status IN ?", old.ID, []string{"queued", "running"}).Update("status", "canceled").Error; err != nil {

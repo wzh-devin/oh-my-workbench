@@ -1,0 +1,124 @@
+package agentruntime
+
+import (
+	"context"
+	"os"
+	"path/filepath"
+	"strconv"
+	"time"
+
+	agent_domain "github.com/devin/oh-my-workbench/api/internal/domain/agent"
+	agent_dto "github.com/devin/oh-my-workbench/api/internal/domain/dto/agent"
+	runtime_v1 "github.com/devin/oh-my-workbench/api/internal/platform/agentruntime/gen"
+	"google.golang.org/grpc"
+	"google.golang.org/grpc/codes"
+	"google.golang.org/grpc/credentials/insecure"
+	"google.golang.org/grpc/status"
+)
+
+type Client struct {
+	conn *grpc.ClientConn
+	rpc  runtime_v1.ModelRuntimeClient
+}
+
+// SocketPath 与 Node 的本机私有目录约定一致；不开放 TCP 监听。
+func SocketPath() string {
+	if value := os.Getenv("AGENT_RUNTIME_SOCKET"); value != "" {
+		return value
+	}
+	return filepath.Join("/tmp", "oh-my-workbench-"+strconv.Itoa(os.Getuid()), "runtime.sock")
+}
+
+func NewClient(socket string) (*Client, error) {
+	if !filepath.IsAbs(socket) {
+		return nil, agent_domain.ErrInvalid
+	}
+	conn, err := grpc.NewClient("unix://"+socket,
+		grpc.WithTransportCredentials(insecure.NewCredentials()),
+		grpc.WithDefaultCallOptions(grpc.MaxCallRecvMsgSize(1<<20), grpc.MaxCallSendMsgSize(1<<20)),
+	)
+	if err != nil {
+		return nil, err
+	}
+	return &Client{conn: conn, rpc: runtime_v1.NewModelRuntimeClient(conn)}, nil
+}
+
+func (c *Client) Close() error { return c.conn.Close() }
+
+func (c *Client) Health(ctx context.Context) error {
+	ctx, cancel := context.WithTimeout(ctx, 3*time.Second)
+	defer cancel()
+	out, err := c.rpc.Health(ctx, &runtime_v1.HealthRequest{})
+	if err != nil {
+		return rpcError(err)
+	}
+	if out.Status != "serving" {
+		return agent_domain.ErrUnavailable
+	}
+	return nil
+}
+
+func provider(in agent_dto.ProviderSnapshot) *runtime_v1.ProviderSnapshot {
+	return &runtime_v1.ProviderSnapshot{ProviderId: in.ProviderID, ConfigRevision: in.ConfigRevision,
+		Protocol: in.Protocol, ConfigJson: in.Config, CredentialsJson: in.Credentials}
+}
+
+func probe(out *runtime_v1.ProbeResponse) agent_dto.Probe {
+	result := agent_dto.Probe{AdapterRevision: out.AdapterRevision, Checks: make([]agent_dto.ProbeCheck, 0, len(out.Checks))}
+	for _, check := range out.Checks {
+		result.Checks = append(result.Checks, agent_dto.ProbeCheck{Name: check.Name, Status: check.Status,
+			TestedAt: check.TestedAt, ErrorCode: check.ErrorCode, Message: check.Message})
+	}
+	return result
+}
+
+func (c *Client) ListModels(ctx context.Context, in agent_dto.ProviderSnapshot) ([]agent_dto.CatalogModel, error) {
+	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
+	defer cancel()
+	out, err := c.rpc.ListModels(ctx, provider(in))
+	if err != nil {
+		return nil, rpcError(err)
+	}
+	result := make([]agent_dto.CatalogModel, 0, len(out.Models))
+	for _, model := range out.Models {
+		result = append(result, agent_dto.CatalogModel{ModelID: model.ModelId, Name: model.Name, Config: model.ConfigJson})
+	}
+	return result, nil
+}
+
+func (c *Client) ProbeProvider(ctx context.Context, in agent_dto.ProviderSnapshot) (agent_dto.Probe, error) {
+	ctx, cancel := context.WithTimeout(ctx, 120*time.Second)
+	defer cancel()
+	out, err := c.rpc.ProbeProvider(ctx, provider(in))
+	if err != nil {
+		return agent_dto.Probe{}, rpcError(err)
+	}
+	return probe(out), nil
+}
+
+func (c *Client) ProbeModel(ctx context.Context, in agent_dto.ModelSnapshot) (agent_dto.Probe, error) {
+	ctx, cancel := context.WithTimeout(ctx, 120*time.Second)
+	defer cancel()
+	out, err := c.rpc.ProbeModel(ctx, &runtime_v1.ModelSnapshot{Provider: provider(in.Provider),
+		ModelConfigId: in.ModelConfigID, ModelId: in.ModelID, ConfigRevision: in.ConfigRevision,
+		ConfigJson: in.Config, Checks: in.Checks})
+	if err != nil {
+		return agent_dto.Probe{}, rpcError(err)
+	}
+	return probe(out), nil
+}
+
+func rpcError(err error) error {
+	switch status.Code(err) {
+	case codes.Unimplemented:
+		return agent_domain.ErrNotImplemented
+	case codes.InvalidArgument:
+		return agent_domain.ErrInvalid
+	case codes.Canceled:
+		return context.Canceled
+	case codes.DeadlineExceeded:
+		return context.DeadlineExceeded
+	default:
+		return agent_domain.ErrUnavailable
+	}
+}

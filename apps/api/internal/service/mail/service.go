@@ -18,9 +18,9 @@ import (
 
 	"golang.org/x/net/proxy"
 
-	maildto "github.com/devin/oh-my-workbench/api/internal/domain/dto/mail"
-	maildomain "github.com/devin/oh-my-workbench/api/internal/domain/mail"
-	mailreq "github.com/devin/oh-my-workbench/api/internal/domain/req/mail"
+	mail_dto "github.com/devin/oh-my-workbench/api/internal/domain/dto/mail"
+	mail_domain "github.com/devin/oh-my-workbench/api/internal/domain/mail"
+	mail_req "github.com/devin/oh-my-workbench/api/internal/domain/req/mail"
 	"github.com/devin/oh-my-workbench/api/internal/platform/outbound"
 	"github.com/devin/oh-my-workbench/api/internal/repository"
 )
@@ -96,13 +96,13 @@ func (s *Service) decorateAccount(a *repository.MailAccountView) {
 }
 
 // SaveAccount tests only newly supplied credentials; pausing never requires an IMAP connection.
-func (s *Service) SaveAccount(ctx context.Context, userID, id int64, input mailreq.SaveAccountRequest) (repository.MailAccountView, error) {
+func (s *Service) SaveAccount(ctx context.Context, userID, id int64, input mail_req.SaveAccountRequest) (repository.MailAccountView, error) {
 	if s.cipher == nil {
-		return repository.MailAccountView{}, maildomain.ErrDisabled
+		return repository.MailAccountView{}, mail_domain.ErrDisabled
 	}
 	input.Name = strings.TrimSpace(input.Name)
 	if input.Name == "" || utf8.RuneCountInString(input.Name) > 100 || strings.ContainsAny(input.Name, "\x00\r\n") {
-		return repository.MailAccountView{}, maildomain.ErrInvalid
+		return repository.MailAccountView{}, mail_domain.ErrInvalid
 	}
 	var a repository.MailAccount
 	var err error
@@ -110,11 +110,11 @@ func (s *Service) SaveAccount(ctx context.Context, userID, id int64, input mailr
 	if create {
 		address, e := mail.ParseAddress(strings.TrimSpace(input.Email))
 		if e != nil || address.Address != strings.TrimSpace(input.Email) || len(address.Address) > 320 || providerHosts[input.Provider] == "" {
-			return repository.MailAccountView{}, maildomain.ErrInvalid
+			return repository.MailAccountView{}, mail_domain.ErrInvalid
 		}
 		a = repository.MailAccount{MailRecord: repository.NewMailRecord(userID), Name: input.Name, Provider: input.Provider, Email: strings.ToLower(address.Address), Enabled: true, NotifyEnabled: true, Version: 1}
 		if input.Credential == "" {
-			return repository.MailAccountView{}, maildomain.ErrInvalid
+			return repository.MailAccountView{}, mail_domain.ErrInvalid
 		}
 	} else {
 		a, err = s.repository.MailAccount.Account(ctx, userID, id)
@@ -122,10 +122,10 @@ func (s *Service) SaveAccount(ctx context.Context, userID, id int64, input mailr
 			return repository.MailAccountView{}, err
 		}
 		if input.Version != a.Version {
-			return repository.MailAccountView{}, maildomain.ErrConflict
+			return repository.MailAccountView{}, mail_domain.ErrConflict
 		}
 		if input.Email != "" && !strings.EqualFold(input.Email, a.Email) || input.Provider != "" && input.Provider != a.Provider {
-			return repository.MailAccountView{}, maildomain.ErrInvalid
+			return repository.MailAccountView{}, mail_domain.ErrInvalid
 		}
 	}
 	a.Name = input.Name
@@ -137,14 +137,14 @@ func (s *Service) SaveAccount(ctx context.Context, userID, id int64, input mailr
 	}
 	if input.Credential != "" {
 		if len(input.Credential) > 512 || strings.ContainsAny(input.Credential, "\x00\r\n") {
-			return repository.MailAccountView{}, maildomain.ErrInvalid
+			return repository.MailAccountView{}, mail_domain.ErrInvalid
 		}
 		allowed, err := s.repository.MailEvents.AllowConnection(ctx, userID)
 		if err != nil {
 			return repository.MailAccountView{}, err
 		}
 		if !allowed {
-			return repository.MailAccountView{}, fmt.Errorf("%w：验证过于频繁，请稍后重试", maildomain.ErrInvalid)
+			return repository.MailAccountView{}, fmt.Errorf("%w：验证过于频繁，请稍后重试", mail_domain.ErrInvalid)
 		}
 		secret := input.Credential
 		if a.Provider == "Gmail" {
@@ -179,10 +179,10 @@ func (s *Service) SaveAccount(ctx context.Context, userID, id int64, input mailr
 			return record, nil
 		}
 	}
-	return repository.MailAccountView{}, maildomain.ErrNotFound
+	return repository.MailAccountView{}, mail_domain.ErrNotFound
 }
 
-func (s *Service) Query(ctx context.Context, userID int64, input mailreq.MessagePageRequest) (repository.MailPage, error) {
+func (s *Service) Query(ctx context.Context, userID int64, input mail_req.MessagePageRequest) (repository.MailPage, error) {
 	if input.Page < 1 {
 		input.Page = 1
 	}
@@ -190,10 +190,10 @@ func (s *Service) Query(ctx context.Context, userID int64, input mailreq.Message
 		input.PageSize = 10
 	}
 	if input.Page > 100000 || input.PageSize < 1 || input.PageSize > 100 || utf8.RuneCountInString(input.SearchText) > 200 || input.Sort != "" && input.Sort != "newest" && input.Sort != "oldest" && input.Sort != "subject" {
-		return repository.MailPage{}, maildomain.ErrInvalid
+		return repository.MailPage{}, mail_domain.ErrInvalid
 	}
 	if input.AfterID != "" {
-		if _, err := maildomain.ParseID(input.AfterID); err != nil {
+		if _, err := mail_domain.ParseID(input.AfterID); err != nil {
 			return repository.MailPage{}, err
 		}
 	}
@@ -205,14 +205,14 @@ func (s *Service) Query(ctx context.Context, userID int64, input mailreq.Message
 }
 
 // queryScope 统一用户边界和规则校验；批量接口同样不能绕过。
-func (s *Service) queryScope(ctx context.Context, userID int64, input mailreq.MessagePageRequest) (int64, repository.MailMessagePredicate, error) {
+func (s *Service) queryScope(ctx context.Context, userID int64, input mail_req.MessagePageRequest) (int64, repository.MailMessagePredicate, error) {
 	if utf8.RuneCountInString(input.SearchText) > 200 {
-		return 0, nil, maildomain.ErrInvalid
+		return 0, nil, mail_domain.ErrInvalid
 	}
 	accountID := int64(0)
 	if input.AccountID != "" && input.AccountID != "all" {
 		var err error
-		accountID, err = maildomain.ParseID(input.AccountID)
+		accountID, err = mail_domain.ParseID(input.AccountID)
 		if err != nil {
 			return 0, nil, err
 		}
@@ -228,13 +228,13 @@ func (s *Service) queryScope(ctx context.Context, userID int64, input mailreq.Me
 }
 
 // bulkMessages 仅修改工作台状态，不写回远端邮箱或删除邮件。
-func (s *Service) BulkMessages(ctx context.Context, userID int64, input mailreq.BulkMessagesRequest) (maildto.BulkResult, error) {
+func (s *Service) BulkMessages(ctx context.Context, userID int64, input mail_req.BulkMessagesRequest) (mail_dto.BulkResult, error) {
 	if input.Action != "read" && input.Action != "archive-read" {
-		return maildto.BulkResult{}, maildomain.ErrInvalid
+		return mail_dto.BulkResult{}, mail_domain.ErrInvalid
 	}
 	accountID, predicate, err := s.queryScope(ctx, userID, input.MessagePageRequest)
 	if err != nil {
-		return maildto.BulkResult{}, err
+		return mail_dto.BulkResult{}, err
 	}
 	result, err := s.repository.MailMessage.BulkMessages(ctx, userID, accountID, input, predicate)
 	if err == nil && result.Affected > 0 {
@@ -258,7 +258,7 @@ func (s *Service) OpenMessage(ctx context.Context, userID, id int64) (repository
 		return view, err
 	}
 	if view.BodyFetchedAt != nil {
-		if view.BodyFormatVersion < maildomain.BodyFormatVersion && s.cipher != nil {
+		if view.BodyFormatVersion < mail_domain.BodyFormatVersion && s.cipher != nil {
 			s.queueBodyRefresh(view.MailRecord)
 		}
 		return view, nil
@@ -272,27 +272,27 @@ func (s *Service) OpenMessage(ctx context.Context, userID, id int64) (repository
 	}
 	view.BodyText = &body.Text
 	view.BodyHTML = body.HTML
-	view.Preview = maildomain.Preview(body.Text)
+	view.Preview = mail_domain.Preview(body.Text)
 	return view, nil
 }
 
 // fetchBody 只负责远端读取；缓存更新与失败降级由调用方决定。
-func (s *Service) fetchBody(ctx context.Context, userID int64, message repository.MailMessage) (maildto.MessageBody, error) {
+func (s *Service) fetchBody(ctx context.Context, userID int64, message repository.MailMessage) (mail_dto.MessageBody, error) {
 	a, err := s.repository.MailAccount.Account(ctx, userID, message.AccountID)
 	if err != nil {
-		return maildto.MessageBody{}, err
+		return mail_dto.MessageBody{}, err
 	}
 	secret, err := s.cipher.decrypt(a)
 	if err != nil {
-		return maildto.MessageBody{}, err
+		return mail_dto.MessageBody{}, err
 	}
 	session, err := s.connectMailbox(ctx, a, secret)
 	if err != nil {
-		return maildto.MessageBody{}, err
+		return mail_dto.MessageBody{}, err
 	}
 	defer session.close()
 	if err = validateRemote(session, message); err != nil {
-		return maildto.MessageBody{}, err
+		return mail_dto.MessageBody{}, err
 	}
 	return session.body(message.RemoteUID)
 }

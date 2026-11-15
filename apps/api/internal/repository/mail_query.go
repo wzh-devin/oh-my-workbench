@@ -10,8 +10,8 @@ import (
 	"gorm.io/gorm"
 	"gorm.io/gorm/clause"
 
-	maildomain "github.com/devin/oh-my-workbench/api/internal/domain/mail"
-	mailreq "github.com/devin/oh-my-workbench/api/internal/domain/req/mail"
+	mail_domain "github.com/devin/oh-my-workbench/api/internal/domain/mail"
+	mail_req "github.com/devin/oh-my-workbench/api/internal/domain/req/mail"
 	"github.com/devin/oh-my-workbench/api/internal/shared/rules"
 )
 
@@ -48,13 +48,13 @@ func MailQueryPredicate(raw json.RawMessage) (clause.Expression, error) {
 		return nil, nil
 	}
 	if _, err := mailMailRuleEngine.Compile(raw); err != nil {
-		return nil, maildomain.ErrInvalid
+		return nil, mail_domain.ErrInvalid
 	}
 	var doc struct {
 		Root mailQueryNode `json:"root"`
 	}
 	if json.Unmarshal(raw, &doc) != nil {
-		return nil, maildomain.ErrInvalid
+		return nil, mail_domain.ErrInvalid
 	}
 	return mailNodePredicate(doc.Root)
 }
@@ -85,7 +85,7 @@ func mailNodePredicate(n mailQueryNode) (clause.Expression, error) {
 		return clause.Or(children...), nil
 	case "not":
 		if n.Child == nil {
-			return nil, maildomain.ErrInvalid
+			return nil, mail_domain.ErrInvalid
 		}
 		child, err := mailNodePredicate(*n.Child)
 		if err != nil {
@@ -95,7 +95,7 @@ func mailNodePredicate(n mailQueryNode) (clause.Expression, error) {
 	case "condition":
 		return mailConditionPredicate(n)
 	}
-	return nil, maildomain.ErrInvalid
+	return nil, mail_domain.ErrInvalid
 }
 
 func mailEscapeLike(value string) string {
@@ -105,7 +105,7 @@ func mailEscapeLike(value string) string {
 // mailConditionPredicate 只接受 fact 与常量；字段、操作符不拼接用户输入。
 func mailConditionPredicate(n mailQueryNode) (clause.Expression, error) {
 	if len(n.Args) != 2 || n.Args[0].Kind != "fact" || n.Args[1].Kind != "constant" {
-		return nil, maildomain.ErrInvalid
+		return nil, mail_domain.ErrInvalid
 	}
 	field := n.Args[0].Path
 	column := map[string]string{"read": "is_read", "starred": "is_starred", "sender": "sender", "address": "address", "subject": "subject", "accountId": "account_id", "receivedAt": "received_at"}[field]
@@ -113,7 +113,7 @@ func mailConditionPredicate(n mailQueryNode) (clause.Expression, error) {
 	if field == "read" || field == "starred" || field == "hasAttachment" {
 		var v bool
 		if json.Unmarshal(n.Args[1].Value, &v) != nil || (n.Op != "eq" && n.Op != "ne") {
-			return nil, maildomain.ErrInvalid
+			return nil, mail_domain.ErrInvalid
 		}
 		if field == "hasAttachment" {
 			if n.Op == "ne" {
@@ -125,19 +125,19 @@ func mailConditionPredicate(n mailQueryNode) (clause.Expression, error) {
 	} else {
 		var v string
 		if column == "" || json.Unmarshal(n.Args[1].Value, &v) != nil || utf8.RuneCountInString(v) > 200 {
-			return nil, maildomain.ErrInvalid
+			return nil, mail_domain.ErrInvalid
 		}
 		value = v
 		if field == "accountId" {
 			id, err := strconv.ParseInt(v, 10, 64)
 			if err != nil || id <= 0 || (n.Op != "eq" && n.Op != "ne") {
-				return nil, maildomain.ErrInvalid
+				return nil, mail_domain.ErrInvalid
 			}
 			value = id
 		} else if field == "receivedAt" {
 			parsed, err := time.Parse(time.RFC3339Nano, v)
 			if err != nil {
-				return nil, maildomain.ErrInvalid
+				return nil, mail_domain.ErrInvalid
 			}
 			value = parsed
 		} else if n.Op == "contains" {
@@ -152,7 +152,7 @@ func mailConditionPredicate(n mailQueryNode) (clause.Expression, error) {
 		return clause.Neq{Column: col, Value: value}, nil
 	case "lt", "lte", "gt", "gte":
 		if field != "receivedAt" {
-			return nil, maildomain.ErrInvalid
+			return nil, mail_domain.ErrInvalid
 		}
 		switch n.Op {
 		case "lt":
@@ -165,11 +165,11 @@ func mailConditionPredicate(n mailQueryNode) (clause.Expression, error) {
 			return clause.Gte{Column: col, Value: value}, nil
 		}
 	}
-	return nil, maildomain.ErrInvalid
+	return nil, mail_domain.ErrInvalid
 }
 
 // mailFilteredMessages 供分页和集合操作共用；正文永远不参与列表查询。
-func mailFilteredMessages(db *gorm.DB, userID, accountID int64, input mailreq.MessagePageRequest, predicate clause.Expression) *gorm.DB {
+func mailFilteredMessages(db *gorm.DB, userID, accountID int64, input mail_req.MessagePageRequest, predicate clause.Expression) *gorm.DB {
 	q := mailCurrentMessages(db, userID).Where("m.is_archived = ?", input.Archived)
 	if accountID != 0 {
 		q = q.Where("m.account_id = ?", accountID)

@@ -1,0 +1,39 @@
+package agent
+
+import "encoding/json"
+
+type ProviderSnapshot struct {
+	ProviderID     string
+	ConfigRevision int32
+	Protocol       string
+	Config         json.RawMessage
+	Credentials    json.RawMessage `json:"-"`
+}
+
+type ModelSnapshot struct {
+	Provider       ProviderSnapshot
+	ModelConfigID  string
+	ModelID        string
+	ConfigRevision int32
+	Config         json.RawMessage
+	Checks         []string
+}
+
+type CatalogModel struct {
+	ModelID string
+	Name    string
+	Config  json.RawMessage
+}
+
+type ProbeCheck struct {
+	Name      string
+	Status    string
+	TestedAt  string
+	ErrorCode string
+	Message   string
+}
+
+type Probe struct {
+	AdapterRevision string
+	Checks          []ProbeCheck
+}

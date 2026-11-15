@@ -65,3 +65,11 @@ export const PROVIDER_PRESETS = [
 ] as const
 
 export type ProviderPresetId = (typeof PROVIDER_PRESETS)[number]["id"]
+
+export const PROTOCOLS = [
+  { value: "openai", label: "OpenAI Chat Completions" },
+  { value: "openai-responses", label: "OpenAI Responses" },
+  { value: "anthropic", label: "Anthropic Messages" },
+  { value: "gemini", label: "Gemini" },
+  { value: "ollama", label: "Ollama" },
+]

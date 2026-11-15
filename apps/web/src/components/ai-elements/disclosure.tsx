@@ -1,7 +1,7 @@
 // Local Base UI adapter shared by AI Elements disclosures.
 "use client"
 
-import { Accordion as AccordionPrimitive } from "@base-ui/react/accordion"
+import { Accordion as accordion_primitive } from "@base-ui/react/accordion"
 import {
   Accordion,
   AccordionContent,
@@ -31,10 +31,10 @@ export function Disclosure({
 export function DisclosureTrigger({
   className,
   ...props
-}: ComponentProps<typeof AccordionPrimitive.Trigger>) {
+}: ComponentProps<typeof accordion_primitive.Trigger>) {
   return (
-    <AccordionPrimitive.Header render={<div className="flex min-w-0" />}>
-      <AccordionPrimitive.Trigger
+    <accordion_primitive.Header render={<div className="flex min-w-0" />}>
+      <accordion_primitive.Trigger
         type="button"
         className={cn(
           "group/disclosure-trigger flex min-w-0 items-center gap-1.5 py-1 text-left text-sm leading-4 font-normal text-muted-foreground transition-colors outline-none hover:text-foreground",
@@ -42,7 +42,7 @@ export function DisclosureTrigger({
         )}
         {...props}
       />
-    </AccordionPrimitive.Header>
+    </accordion_primitive.Header>
   )
 }
 

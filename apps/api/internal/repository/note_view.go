@@ -7,8 +7,8 @@ import (
 
 	"gorm.io/gorm"
 
-	notedomain "github.com/devin/oh-my-workbench/api/internal/domain/notes"
-	notereq "github.com/devin/oh-my-workbench/api/internal/domain/req/notes"
+	note_domain "github.com/devin/oh-my-workbench/api/internal/domain/notes"
+	note_req "github.com/devin/oh-my-workbench/api/internal/domain/req/notes"
 	"github.com/devin/oh-my-workbench/api/internal/shared/idgen"
 )
 
@@ -57,7 +57,7 @@ func (r *NoteViewRepository) FindView(ctx context.Context, user int64, id string
 	return out, notesMissing(err)
 }
 
-func (r *NoteViewRepository) SaveView(ctx context.Context, user int64, input notereq.SaveViewRequest) (NoteView, error) {
+func (r *NoteViewRepository) SaveView(ctx context.Context, user int64, input note_req.SaveViewRequest) (NoteView, error) {
 	var out NoteView
 	err := r.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
 		if err := notesUserLock(tx, user); err != nil {
@@ -70,7 +70,7 @@ func (r *NoteViewRepository) SaveView(ctx context.Context, user int64, input not
 				return err
 			}
 			if count >= 100 {
-				return notedomain.ErrInvalid
+				return note_domain.ErrInvalid
 			}
 			out = NoteView{NoteRecord: NoteRecord{ID: idgen.Next(), UserID: user, CreatedAt: now}, Version: 0}
 		} else {
@@ -78,10 +78,10 @@ func (r *NoteViewRepository) SaveView(ctx context.Context, user int64, input not
 				return notesMissing(err)
 			}
 			if out.BuiltinKey != nil && (*out.BuiltinKey == "all" || *out.BuiltinKey == "trash") {
-				return notedomain.ErrInvalid
+				return note_domain.ErrInvalid
 			}
 			if out.Version != input.Version {
-				return notedomain.ErrViewConflict
+				return note_domain.ErrViewConflict
 			}
 		}
 		var duplicate int64
@@ -89,7 +89,7 @@ func (r *NoteViewRepository) SaveView(ctx context.Context, user int64, input not
 			return err
 		}
 		if duplicate > 0 {
-			return notedomain.ErrViewName
+			return note_domain.ErrViewName
 		}
 		out.Name = input.Name
 		out.Icon = input.Icon
@@ -103,7 +103,7 @@ func (r *NoteViewRepository) SaveView(ctx context.Context, user int64, input not
 	return out, err
 }
 
-func (r *NoteViewRepository) DeleteView(ctx context.Context, user int64, target notereq.TargetRequest) error {
+func (r *NoteViewRepository) DeleteView(ctx context.Context, user int64, target note_req.TargetRequest) error {
 	return r.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
 		if err := notesUserLock(tx, user); err != nil {
 			return err
@@ -117,13 +117,13 @@ func (r *NoteViewRepository) DeleteView(ctx context.Context, user int64, target 
 			return notesMissing(err)
 		}
 		if view.BuiltinKey != nil && (*view.BuiltinKey == "all" || *view.BuiltinKey == "trash") {
-			return notedomain.ErrInvalid
+			return note_domain.ErrInvalid
 		}
 		if view.Version != target.Version {
-			return notedomain.ErrViewConflict
+			return note_domain.ErrViewConflict
 		}
 		if count <= 1 {
-			return notedomain.ErrLastView
+			return note_domain.ErrLastView
 		}
 		return tx.Model(&view).Updates(map[string]any{"deleted_at": time.Now().UTC(), "version": view.Version + 1}).Error
 	})

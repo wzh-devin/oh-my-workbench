@@ -4,7 +4,7 @@ import (
 	"context"
 	"time"
 
-	assetdomain "github.com/devin/oh-my-workbench/api/internal/domain/assets"
+	asset_domain "github.com/devin/oh-my-workbench/api/internal/domain/assets"
 )
 
 type AssetUploadPart struct {
@@ -30,10 +30,10 @@ func (r *AssetUploadPartRepository) ClaimPart(ctx context.Context, userID, id in
 			return err
 		}
 		if u.Status != "uploading" || u.ExpiresAt.Before(time.Now()) {
-			return assetdomain.ErrConflict
+			return asset_domain.ErrConflict
 		}
 		if number < 1 || number > u.PartCount {
-			return assetdomain.ErrInvalid
+			return asset_domain.ErrInvalid
 		}
 		size := u.PartSize
 		if number == u.PartCount {
@@ -43,22 +43,22 @@ func (r *AssetUploadPartRepository) ClaimPart(ctx context.Context, userID, id in
 		if found.Error == nil {
 			if part.Status == "ready" {
 				if part.SHA256 != hash {
-					return assetdomain.ErrConflict
+					return asset_domain.ErrConflict
 				}
 				result = u
 				return nil
 			}
 			if part.LeaseUntil != nil && part.LeaseUntil.After(time.Now()) {
-				return assetdomain.ErrConflict
+				return asset_domain.ErrConflict
 			}
-		} else if assetsMissing(found.Error) != assetdomain.ErrNotFound {
+		} else if assetsMissing(found.Error) != asset_domain.ErrNotFound {
 			return found.Error
 		} else {
 			part = AssetUploadPart{AssetBase: NewAssetBase(userID), UploadID: id, PartNumber: number}
 		}
 		until := time.Now().UTC().Add(3 * time.Minute)
 		part.Status = "uploading"
-		part.LeaseToken = assetdomain.FormatID(NewAssetBase(userID).ID)
+		part.LeaseToken = asset_domain.FormatID(NewAssetBase(userID).ID)
 		part.LeaseUntil = &until
 		part.SizeBytes = size
 		part.SHA256 = hash
@@ -87,7 +87,7 @@ func (r *AssetUploadPartRepository) FinishPart(ctx context.Context, u AssetUploa
 			return res.Error
 		}
 		if res.RowsAffected != 1 {
-			return assetdomain.ErrConflict
+			return asset_domain.ErrConflict
 		}
 		if version != "" {
 			if err = tx.db.Model(&AssetBlob{}).Where("id=? AND user_id=?", u.BlobID, u.UserID).Update("object_version_id", version).Error; err != nil {
@@ -95,7 +95,7 @@ func (r *AssetUploadPartRepository) FinishPart(ctx context.Context, u AssetUploa
 			}
 		}
 		if success && status != "ready" {
-			return assetdomain.ErrConflict
+			return asset_domain.ErrConflict
 		}
 		return nil
 	})
@@ -108,7 +108,7 @@ func (r *AssetUploadPartRepository) ReconcileParts(ctx context.Context, u AssetU
 			return err
 		}
 		if current.Status != "uploading" && current.Status != "paused" {
-			return assetdomain.ErrConflict
+			return asset_domain.ErrConflict
 		}
 		for _, part := range current.Parts {
 			if !valid[part.PartNumber] {

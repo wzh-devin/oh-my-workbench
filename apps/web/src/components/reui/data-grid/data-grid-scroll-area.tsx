@@ -13,7 +13,7 @@ import {
   DirectionProvider,
   useDirection,
 } from "@base-ui/react/direction-provider"
-import { ScrollArea as ScrollAreaPrimitive } from "@base-ui/react/scroll-area"
+import { ScrollArea as scroll_area_primitive } from "@base-ui/react/scroll-area"
 
 import { cn } from "cn"
 
@@ -64,7 +64,7 @@ type ObservedElements = {
 }
 
 type DataGridScrollAreaProps = Omit<
-  ScrollAreaPrimitive.Root.Props,
+  scroll_area_primitive.Root.Props,
   "children"
 > & {
   children: ReactNode
@@ -444,7 +444,7 @@ function DataGridScrollArea({
   return (
     <DirectionProvider direction={isLayoutRtl ? "rtl" : inheritedDirection}>
       <div ref={containerRef} className="relative">
-        <ScrollAreaPrimitive.Root
+        <scroll_area_primitive.Root
           data-slot="data-grid-scroll-area"
           // Styling hook: present while the sticky-header scroll mode detects
           // vertical overflow, so consumers can style scrollable vs short
@@ -455,18 +455,18 @@ function DataGridScrollArea({
           className={cn("relative", className)}
           {...props}
         >
-          <ScrollAreaPrimitive.Viewport
+          <scroll_area_primitive.Viewport
             ref={viewportRef}
             data-slot="scroll-area-viewport"
             className="size-full"
           >
-            <ScrollAreaPrimitive.Content data-slot="scroll-area-content">
+            <scroll_area_primitive.Content data-slot="scroll-area-content">
               {children}
-            </ScrollAreaPrimitive.Content>
-          </ScrollAreaPrimitive.Viewport>
+            </scroll_area_primitive.Content>
+          </scroll_area_primitive.Viewport>
 
           {showHorizontal && (
-            <ScrollAreaPrimitive.Scrollbar
+            <scroll_area_primitive.Scrollbar
               data-slot="data-grid-scrollbar"
               data-orientation="horizontal"
               orientation="horizontal"
@@ -480,27 +480,27 @@ function DataGridScrollArea({
                   : undefined
               }
             >
-              <ScrollAreaPrimitive.Thumb
+              <scroll_area_primitive.Thumb
                 data-slot="data-grid-thumb"
                 className={SCROLLBAR_THUMB_CLASSNAME}
               />
-            </ScrollAreaPrimitive.Scrollbar>
+            </scroll_area_primitive.Scrollbar>
           )}
 
           {showVertical && !usesCustomVerticalScrollbar && (
-            <ScrollAreaPrimitive.Scrollbar
+            <scroll_area_primitive.Scrollbar
               data-slot="data-grid-scrollbar"
               data-orientation="vertical"
               orientation="vertical"
               className={SCROLLBAR_CLASSNAME}
             >
-              <ScrollAreaPrimitive.Thumb
+              <scroll_area_primitive.Thumb
                 data-slot="data-grid-thumb"
                 className={SCROLLBAR_THUMB_CLASSNAME}
               />
-            </ScrollAreaPrimitive.Scrollbar>
+            </scroll_area_primitive.Scrollbar>
           )}
-        </ScrollAreaPrimitive.Root>
+        </scroll_area_primitive.Root>
 
         {usesCustomVerticalScrollbar && hasCustomVerticalOverflow && (
           <div

@@ -8,7 +8,7 @@ import (
 
 	minio "github.com/minio/minio-go/v7"
 
-	assetdomain "github.com/devin/oh-my-workbench/api/internal/domain/assets"
+	asset_domain "github.com/devin/oh-my-workbench/api/internal/domain/assets"
 )
 
 // 连接检查只返回阶段和可操作的错误，不把凭证或对象存储的原始响应暴露给界面。
@@ -40,18 +40,18 @@ func connectionCheckError(stage string, err error) error {
 			detail = "连接超时，请检查存储地址"
 		case errors.As(err, &networkError):
 			detail = "无法连接存储地址，请检查网络和端口"
-		case errors.Is(err, assetdomain.ErrNotFound):
+		case errors.Is(err, asset_domain.ErrNotFound):
 			detail = "Bucket 不存在，请检查名称"
-		case errors.Is(err, assetdomain.ErrDisabled):
+		case errors.Is(err, asset_domain.ErrDisabled):
 			detail = "无法读取已保存的凭证，请重新保存连接"
-		case errors.Is(err, assetdomain.ErrEndpoint):
-			detail = assetdomain.ErrEndpoint.Error()
-		case errors.Is(err, assetdomain.ErrInvalid):
+		case errors.Is(err, asset_domain.ErrEndpoint):
+			detail = asset_domain.ErrEndpoint.Error()
+		case errors.Is(err, asset_domain.ErrInvalid):
 			detail = "读取内容与写入内容不一致"
 		}
 	}
 	if code != "" {
 		detail += "（" + code + "）"
 	}
-	return fmt.Errorf("%w：%s：%s", assetdomain.ErrConnectionCheck, stage, detail)
+	return fmt.Errorf("%w：%s：%s", asset_domain.ErrConnectionCheck, stage, detail)
 }

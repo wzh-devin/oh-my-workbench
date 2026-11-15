@@ -3,17 +3,17 @@ package assets
 import (
 	"github.com/gin-gonic/gin"
 
-	assetreq "github.com/devin/oh-my-workbench/api/internal/domain/req/assets"
-	authrouter "github.com/devin/oh-my-workbench/api/internal/router/auth"
+	asset_req "github.com/devin/oh-my-workbench/api/internal/domain/req/assets"
+	auth_router "github.com/devin/oh-my-workbench/api/internal/router/auth"
 )
 
 func (h *Router) connections(c *gin.Context) {
-	value, err := h.service.Connections(c.Request.Context(), authrouter.CurrentUserID(c))
+	value, err := h.service.Connections(c.Request.Context(), auth_router.CurrentUserID(c))
 	finish(c, mapSlice(value, fromConnection), err)
 }
 
 func (h *Router) saveConnection(c *gin.Context) {
-	var input assetreq.SaveConnectionRequest
+	var input asset_req.SaveConnectionRequest
 	if !read(c, &input) {
 		return
 	}
@@ -21,7 +21,7 @@ func (h *Router) saveConnection(c *gin.Context) {
 	if !ok {
 		return
 	}
-	value, err := h.service.SaveConnection(c.Request.Context(), authrouter.CurrentUserID(c), id, input)
+	value, err := h.service.SaveConnection(c.Request.Context(), auth_router.CurrentUserID(c), id, input)
 	finish(c, fromConnection(value), err)
 }
 
@@ -30,6 +30,6 @@ func (h *Router) testConnection(c *gin.Context) {
 	if !ok {
 		return
 	}
-	value, err := h.service.TestConnection(c.Request.Context(), authrouter.CurrentUserID(c), id)
+	value, err := h.service.TestConnection(c.Request.Context(), auth_router.CurrentUserID(c), id)
 	finish(c, fromConnection(value), err)
 }

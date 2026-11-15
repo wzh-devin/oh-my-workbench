@@ -3,7 +3,7 @@ package repository
 import (
 	"context"
 
-	maildomain "github.com/devin/oh-my-workbench/api/internal/domain/mail"
+	mail_domain "github.com/devin/oh-my-workbench/api/internal/domain/mail"
 )
 
 // Changed is an invalidation hint; durable rows are the source of truth after reconnect.
@@ -15,12 +15,12 @@ func (r *MailEventsRepository) Changed(ctx context.Context, userID int64) {
 
 func (r *MailEventsRepository) Subscribe(ctx context.Context, userID int64) (<-chan *MailEvent, func() error, error) {
 	if r.rdb == nil {
-		return nil, nil, maildomain.ErrUnavailable
+		return nil, nil, mail_domain.ErrUnavailable
 	}
 	subscriber := r.rdb.Subscribe(ctx, mailEventChannel(userID))
 	if _, err := subscriber.Receive(ctx); err != nil {
 		_ = subscriber.Close()
-		return nil, nil, maildomain.ErrUnavailable
+		return nil, nil, mail_domain.ErrUnavailable
 	}
 	return subscriber.Channel(), subscriber.Close, nil
 }

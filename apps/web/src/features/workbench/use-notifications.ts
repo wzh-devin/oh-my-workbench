@@ -10,7 +10,7 @@ import {
 } from "./remote"
 import { notifyResourceChange } from "@/lib/requests/invalidation"
 /** 全局通知独立分页，已读偏好参与服务器计数，追加页绑定同一快照。 */
-export const useNotifications = () => {
+export const useNotifications = (open: boolean) => {
   const { data } = useWorkbench()
   const kinds = Object.entries(data.preferences.notifications)
     .filter(([, enabled]) => enabled)
@@ -26,7 +26,8 @@ export const useNotifications = () => {
     notificationPageSchema,
     emptyNotifications,
     body,
-    ""
+    "",
+    open
   )
   const [extra, setExtra] = useState({
     base: emptyNotifications,
@@ -35,7 +36,7 @@ export const useNotifications = () => {
   })
   const pending = useRef<AbortController | null>(null),
     [loadingMore, setLoadingMore] = useState(false)
-  useEffect(() => () => pending.current?.abort(), [feed.data])
+  useEffect(() => () => pending.current?.abort(), [feed.data, open])
   const records =
     extra.base === feed.data
       ? [...feed.data.records, ...extra.records]

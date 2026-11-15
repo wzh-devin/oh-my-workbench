@@ -18,9 +18,8 @@ import {
   SelectValue,
 } from "@/components/ui/select"
 import { Spinner } from "@/components/ui/spinner"
-import { PROTOCOLS } from "./preview-client"
 import { ProviderIcon } from "./provider-icon"
-import { PROVIDER_PRESETS } from "./provider-presets"
+import { PROTOCOLS, PROVIDER_PRESETS } from "./provider-presets"
 import type { useModelServices } from "./use-model-services"
 
 export function ProviderFields({
@@ -31,7 +30,6 @@ export function ProviderFields({
     ReturnType<typeof useModelServices>,
     | "providerDraft"
     | "providerReady"
-    | "providerReason"
     | "formAction"
     | "selectPreset"
     | "updateProvider"
@@ -186,7 +184,9 @@ export function ProviderFields({
               }
               placeholder="输入 API Key"
               maxLength={4096}
-              required
+              required={
+                draft.authType === "api_key" && !draft.credentialConfigured
+              }
             />
             <InputGroupAddon align="inline-end">
               <InputGroupButton
@@ -208,7 +208,6 @@ export function ProviderFields({
             variant="outline"
             className="shrink-0"
             disabled={!state.providerReady || state.formAction.pending}
-            aria-describedby={state.providerReason ? `${id}-reason` : undefined}
             onClick={() => void state.testCurrent()}
           >
             {state.formAction.pending && <Spinner aria-label="正在测试" />}

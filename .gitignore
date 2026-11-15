@@ -9,6 +9,7 @@ out/
 build/
 dist/
 *.local
+/apps/api/**/__debug_bin*
 
 # typescript
 *.tsbuildinfo

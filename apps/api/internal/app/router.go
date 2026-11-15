@@ -11,26 +11,28 @@ import (
 
 	"github.com/devin/oh-my-workbench/api/internal/platform/logging"
 	"github.com/devin/oh-my-workbench/api/internal/repository"
-	assetrouter "github.com/devin/oh-my-workbench/api/internal/router/assets"
-	authrouter "github.com/devin/oh-my-workbench/api/internal/router/auth"
-	mailrouter "github.com/devin/oh-my-workbench/api/internal/router/mail"
-	noterouter "github.com/devin/oh-my-workbench/api/internal/router/notes"
-	settingsrouter "github.com/devin/oh-my-workbench/api/internal/router/settings"
-	todorouter "github.com/devin/oh-my-workbench/api/internal/router/todos"
-	workbenchrouter "github.com/devin/oh-my-workbench/api/internal/router/workbench"
-	assetservice "github.com/devin/oh-my-workbench/api/internal/service/assets"
-	authservice "github.com/devin/oh-my-workbench/api/internal/service/auth"
-	mailservice "github.com/devin/oh-my-workbench/api/internal/service/mail"
-	noteservice "github.com/devin/oh-my-workbench/api/internal/service/notes"
-	settingsservice "github.com/devin/oh-my-workbench/api/internal/service/settings"
-	todoservice "github.com/devin/oh-my-workbench/api/internal/service/todos"
-	workbenchservice "github.com/devin/oh-my-workbench/api/internal/service/workbench"
+	agent_router "github.com/devin/oh-my-workbench/api/internal/router/agent"
+	asset_router "github.com/devin/oh-my-workbench/api/internal/router/assets"
+	auth_router "github.com/devin/oh-my-workbench/api/internal/router/auth"
+	mail_router "github.com/devin/oh-my-workbench/api/internal/router/mail"
+	note_router "github.com/devin/oh-my-workbench/api/internal/router/notes"
+	settings_router "github.com/devin/oh-my-workbench/api/internal/router/settings"
+	todo_router "github.com/devin/oh-my-workbench/api/internal/router/todos"
+	workbench_router "github.com/devin/oh-my-workbench/api/internal/router/workbench"
+	agent_service "github.com/devin/oh-my-workbench/api/internal/service/agent"
+	asset_service "github.com/devin/oh-my-workbench/api/internal/service/assets"
+	auth_service "github.com/devin/oh-my-workbench/api/internal/service/auth"
+	mail_service "github.com/devin/oh-my-workbench/api/internal/service/mail"
+	note_service "github.com/devin/oh-my-workbench/api/internal/service/notes"
+	settings_service "github.com/devin/oh-my-workbench/api/internal/service/settings"
+	todo_service "github.com/devin/oh-my-workbench/api/internal/service/todos"
+	workbench_service "github.com/devin/oh-my-workbench/api/internal/service/workbench"
 	"github.com/devin/oh-my-workbench/api/internal/shared/response"
 )
 
-func newRouter(repos *repository.Store, mailService *mailservice.Service, proxySettings *settingsservice.ProxyService, systemSettings *settingsservice.SystemService, signingKey string, assetServices ...*assetservice.Service) (*gin.Engine, error) {
-	accountService := authservice.NewService(repos, signingKey)
-	accountRouter := authrouter.NewRouter(accountService)
+func newRouter(repos *repository.Store, mailService *mail_service.Service, proxySettings *settings_service.ProxyService, systemSettings *settings_service.SystemService, signingKey string, agentService *agent_service.Service, assetServices ...*asset_service.Service) (*gin.Engine, error) {
+	accountService := auth_service.NewService(repos, signingKey)
+	accountRouter := auth_router.NewRouter(accountService)
 	r := gin.New()
 	r.Use(logging.HTTP())
 	_ = r.SetTrustedProxies([]string{"127.0.0.1", "::1"})
@@ -54,10 +56,11 @@ func newRouter(repos *repository.Store, mailService *mailservice.Service, proxyS
 		c.Next()
 	})
 	accountRouter.RegisterRoutes(api.Group("/auth"))
+	agent_router.NewRouter(agentService).RegisterRoutes(api.Group("/agent", accountRouter.RequireSession))
 	accountRouter.RegisterSecurityRoutes(api.Group("/account/security", accountRouter.RequireSession))
 	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
 	defer cancel()
-	noteService, err := noteservice.NewService(ctx, repos, accountService)
+	noteService, err := note_service.NewService(ctx, repos, accountService)
 	if err != nil {
 		return nil, err
 	}
@@ -68,19 +71,19 @@ func newRouter(repos *repository.Store, mailService *mailservice.Service, proxyS
 		}
 		c.Status(http.StatusNoContent)
 	})
-	noterouter.NewRouter(noteService).RegisterRoutes(api.Group("/notes", accountRouter.RequireSession))
-	todoRouter := todorouter.NewRouter(todoservice.NewService(repos))
+	note_router.NewRouter(noteService).RegisterRoutes(api.Group("/notes", accountRouter.RequireSession))
+	todoRouter := todo_router.NewRouter(todo_service.NewService(repos))
 	todoRouter.RegisterRoutes(api.Group("/todos", accountRouter.RequireSession))
-	workbenchrouter.NewRouter(workbenchservice.NewService(repos)).RegisterRoutes(api.Group("/workbench", accountRouter.RequireSession))
-	mailrouter.NewRouter(mailService).RegisterRoutes(api.Group("/mail", accountRouter.RequireSession))
+	workbench_router.NewRouter(workbench_service.NewService(repos)).RegisterRoutes(api.Group("/workbench", accountRouter.RequireSession))
+	mail_router.NewRouter(mailService).RegisterRoutes(api.Group("/mail", accountRouter.RequireSession))
 	if proxySettings != nil {
-		settingsrouter.NewProxyRouter(proxySettings).RegisterRoutes(api.Group("/settings/proxies", accountRouter.RequireSession))
+		settings_router.NewProxyRouter(proxySettings).RegisterRoutes(api.Group("/settings/proxies", accountRouter.RequireSession))
 	}
 	if systemSettings != nil {
-		settingsrouter.NewSystemRouter(systemSettings).RegisterRoutes(api.Group("/settings/system", accountRouter.RequireSession))
+		settings_router.NewSystemRouter(systemSettings).RegisterRoutes(api.Group("/settings/system", accountRouter.RequireSession))
 	}
 	if len(assetServices) > 0 {
-		assetrouter.NewRouter(assetServices[0]).RegisterRoutes(api.Group("/assets", accountRouter.RequireSession))
+		asset_router.NewRouter(assetServices[0]).RegisterRoutes(api.Group("/assets", accountRouter.RequireSession))
 	}
 	return r, nil
 }

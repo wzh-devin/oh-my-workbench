@@ -10,9 +10,9 @@ import (
 
 	"gorm.io/gorm"
 
-	notedomain "github.com/devin/oh-my-workbench/api/internal/domain/notes"
-	notereq "github.com/devin/oh-my-workbench/api/internal/domain/req/notes"
-	noteresp "github.com/devin/oh-my-workbench/api/internal/domain/resp/notes"
+	note_domain "github.com/devin/oh-my-workbench/api/internal/domain/notes"
+	note_req "github.com/devin/oh-my-workbench/api/internal/domain/req/notes"
+	note_resp "github.com/devin/oh-my-workbench/api/internal/domain/resp/notes"
 )
 
 type Note struct {
@@ -32,8 +32,8 @@ type Note struct {
 
 func (Note) TableName() string { return "omw_note" }
 
-func NoteInfo(n Note) noteresp.NoteResponse {
-	out := noteresp.NoteResponse{ID: strconv.FormatInt(n.ID, 10), Title: n.Title, Tags: n.Tags, RequiresUnlock: n.RequiresUnlock, Favorite: n.Favorite, Version: n.Version, CreatedAt: n.CreatedAt, UpdatedAt: n.UpdatedAt, DeletedAt: n.DeletedAt}
+func NoteInfo(n Note) note_resp.NoteResponse {
+	out := note_resp.NoteResponse{ID: strconv.FormatInt(n.ID, 10), Title: n.Title, Tags: n.Tags, RequiresUnlock: n.RequiresUnlock, Favorite: n.Favorite, Version: n.Version, CreatedAt: n.CreatedAt, UpdatedAt: n.UpdatedAt, DeletedAt: n.DeletedAt}
 	if out.Tags == nil {
 		out.Tags = []string{}
 	}
@@ -80,8 +80,8 @@ func (r *NoteRepository) Request(ctx context.Context, user int64, request string
 	return out, notesMissing(err)
 }
 
-func (r *NoteRepository) Page(ctx context.Context, user int64, q notereq.NotePageRequest) (noteresp.NotePageResponse, error) {
-	out := noteresp.NotePageResponse{Records: []noteresp.NoteResponse{}, PageNum: q.PageNum, PageSize: q.PageSize}
+func (r *NoteRepository) Page(ctx context.Context, user int64, q note_req.NotePageRequest) (note_resp.NotePageResponse, error) {
+	out := note_resp.NotePageResponse{Records: []note_resp.NoteResponse{}, PageNum: q.PageNum, PageSize: q.PageSize}
 	predicate, args, err := NotesRuleSQL(q.FilterQuery)
 	if err != nil {
 		return out, err
@@ -153,10 +153,10 @@ func (r *NoteRepository) Save(ctx context.Context, n Note, expected int, force b
 				return notesMissing(err)
 			}
 			if out.Version != expected {
-				return notedomain.ErrConflict
+				return note_domain.ErrConflict
 			}
 			if out.DeletedAt != nil {
-				return notedomain.ErrNotFound
+				return note_domain.ErrNotFound
 			}
 			if err := notesCheckpoint(tx, out, force); err != nil {
 				return err
@@ -192,7 +192,7 @@ func (r *NoteRepository) Save(ctx context.Context, n Note, expected int, force b
 }
 
 // Batch is all-or-nothing and rechecks version/unlock under the same user lock as saves.
-func (r *NoteRepository) Batch(ctx context.Context, user int64, targets []notereq.TargetRequest, action string, unlocked bool) error {
+func (r *NoteRepository) Batch(ctx context.Context, user int64, targets []note_req.TargetRequest, action string, unlocked bool) error {
 	return r.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
 		if err := notesUserLock(tx, user); err != nil {
 			return err
@@ -203,15 +203,15 @@ func (r *NoteRepository) Batch(ctx context.Context, user int64, targets []notere
 				return notesMissing(err)
 			}
 			if note.Version != target.Version {
-				return notedomain.ErrConflict
+				return note_domain.ErrConflict
 			}
 			if note.RequiresUnlock && !unlocked {
-				return notedomain.ErrLocked
+				return note_domain.ErrLocked
 			}
 			switch action {
 			case "purge":
 				if note.DeletedAt == nil {
-					return notedomain.ErrInvalid
+					return note_domain.ErrInvalid
 				}
 				if err := tx.Where("user_id=? AND note_id=?", user, note.ID).Delete(&NoteRevision{}).Error; err != nil {
 					return err
@@ -221,7 +221,7 @@ func (r *NoteRepository) Batch(ctx context.Context, user int64, targets []notere
 				}
 			case "restore", "delete":
 				if (action == "restore") != (note.DeletedAt != nil) {
-					return notedomain.ErrConflict
+					return note_domain.ErrConflict
 				}
 				var deleted any
 				if action == "delete" {
@@ -231,7 +231,7 @@ func (r *NoteRepository) Batch(ctx context.Context, user int64, targets []notere
 					return err
 				}
 			default:
-				return notedomain.ErrInvalid
+				return note_domain.ErrInvalid
 			}
 		}
 		return nil

@@ -4,7 +4,7 @@ import (
 	"context"
 	"time"
 
-	notedomain "github.com/devin/oh-my-workbench/api/internal/domain/notes"
+	note_domain "github.com/devin/oh-my-workbench/api/internal/domain/notes"
 )
 
 func (r *NoteAccessRepository) Unlocked(ctx context.Context, user int64, session string) (bool, error) {
@@ -17,7 +17,7 @@ func (r *NoteAccessRepository) Unlocked(ctx context.Context, user int64, session
 
 func (r *NoteAccessRepository) Unlock(ctx context.Context, user int64, session string) error {
 	if session == "" {
-		return notedomain.ErrInvalid
+		return note_domain.ErrInvalid
 	}
 	return r.rdb.Set(ctx, notesUnlockKey(user, session), "1", 5*time.Minute).Err()
 }
@@ -32,7 +32,7 @@ func (r *NoteAccessRepository) UnlockExpiry(ctx context.Context, user int64, ses
 		return time.Time{}, err
 	}
 	if ttl <= 0 {
-		return time.Time{}, notedomain.ErrLocked
+		return time.Time{}, note_domain.ErrLocked
 	}
 	return time.Now().UTC().Add(ttl), nil
 }

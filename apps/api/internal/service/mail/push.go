@@ -16,8 +16,8 @@ import (
 	webpush "github.com/SherClockHolmes/webpush-go"
 	"golang.org/x/net/proxy"
 
-	maildomain "github.com/devin/oh-my-workbench/api/internal/domain/mail"
-	mailreq "github.com/devin/oh-my-workbench/api/internal/domain/req/mail"
+	mail_domain "github.com/devin/oh-my-workbench/api/internal/domain/mail"
+	mail_req "github.com/devin/oh-my-workbench/api/internal/domain/req/mail"
 	"github.com/devin/oh-my-workbench/api/internal/platform/outbound"
 	"github.com/devin/oh-my-workbench/api/internal/repository"
 )
@@ -28,25 +28,25 @@ func pushHostAllowed(host string) bool {
 		strings.HasSuffix(host, ".notify.windows.com")
 }
 
-func (s *Service) SubscribePush(ctx context.Context, userID int64, input mailreq.SubscribePushRequest) error {
+func (s *Service) SubscribePush(ctx context.Context, userID int64, input mail_req.SubscribePushRequest) error {
 	subject, err := s.pushSubject(ctx)
 	if err != nil {
 		return err
 	}
 	if s.options.VAPIDPublicKey == "" || subject == "" {
-		return maildomain.ErrPushDisabled
+		return mail_domain.ErrPushDisabled
 	}
 	endpoint, err := url.Parse(input.Endpoint)
 	if err != nil || endpoint.Scheme != "https" || endpoint.User != nil || endpoint.Fragment != "" || endpoint.Port() != "" && endpoint.Port() != "443" || len(input.Endpoint) > 4096 || !pushHostAllowed(endpoint.Hostname()) {
-		return maildomain.ErrInvalid
+		return mail_domain.ErrInvalid
 	}
 	key, e1 := base64.RawURLEncoding.DecodeString(input.Keys.P256DH)
 	auth, e2 := base64.RawURLEncoding.DecodeString(input.Keys.Auth)
 	if e1 != nil || e2 != nil || len(auth) != 16 {
-		return maildomain.ErrInvalid
+		return mail_domain.ErrInvalid
 	}
 	if _, err := ecdh.P256().NewPublicKey(key); err != nil {
-		return maildomain.ErrInvalid
+		return mail_domain.ErrInvalid
 	}
 	return s.repository.PushSubscription.SaveSubscription(ctx, repository.PushSubscription{MailRecord: repository.MailRecord{UserID: userID}, Endpoint: input.Endpoint, PublicKey: input.Keys.P256DH, Auth: input.Keys.Auth})
 }
@@ -58,7 +58,7 @@ func newPushHTTPClient(dialer proxy.ContextDialer) *http.Client {
 			DialContext: func(ctx context.Context, network, address string) (net.Conn, error) {
 				host, port, err := net.SplitHostPort(address)
 				if err != nil || !pushHostAllowed(host) || port != "443" {
-					return nil, maildomain.ErrInvalid
+					return nil, mail_domain.ErrInvalid
 				}
 				addresses, err := net.DefaultResolver.LookupIPAddr(ctx, host)
 				if err != nil {
@@ -68,7 +68,7 @@ func newPushHTTPClient(dialer proxy.ContextDialer) *http.Client {
 				for _, address := range addresses {
 					ip := address.IP
 					if !ip.IsGlobalUnicast() || ip.IsPrivate() || ip.IsLoopback() || ip.IsLinkLocalUnicast() {
-						return nil, maildomain.ErrInvalid
+						return nil, mail_domain.ErrInvalid
 					}
 					connectCtx, cancel := context.WithTimeout(ctx, 10*time.Second)
 					conn, err := dialer.DialContext(connectCtx, network, net.JoinHostPort(ip.String(), port))
@@ -79,7 +79,7 @@ func newPushHTTPClient(dialer proxy.ContextDialer) *http.Client {
 					last = err
 				}
 				if last == nil {
-					last = maildomain.ErrUnavailable
+					last = mail_domain.ErrUnavailable
 				}
 				return nil, last
 			}}}

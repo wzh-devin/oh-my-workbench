@@ -1,10 +1,10 @@
-import { Accordion as AccordionPrimitive } from "@base-ui/react/accordion"
+import { Accordion as accordion_primitive } from "@base-ui/react/accordion"
 import { cn } from "cn"
 import { ChevronDownIcon, ChevronUpIcon } from "lucide-react"
 
-function Accordion({ className, ...props }: AccordionPrimitive.Root.Props) {
+function Accordion({ className, ...props }: accordion_primitive.Root.Props) {
   return (
-    <AccordionPrimitive.Root
+    <accordion_primitive.Root
       data-slot="accordion"
       className={cn("flex w-full flex-col", className)}
       {...props}
@@ -12,9 +12,12 @@ function Accordion({ className, ...props }: AccordionPrimitive.Root.Props) {
   )
 }
 
-function AccordionItem({ className, ...props }: AccordionPrimitive.Item.Props) {
+function AccordionItem({
+  className,
+  ...props
+}: accordion_primitive.Item.Props) {
   return (
-    <AccordionPrimitive.Item
+    <accordion_primitive.Item
       data-slot="accordion-item"
       className={cn("not-last:border-b", className)}
       {...props}
@@ -26,10 +29,10 @@ function AccordionTrigger({
   className,
   children,
   ...props
-}: AccordionPrimitive.Trigger.Props) {
+}: accordion_primitive.Trigger.Props) {
   return (
-    <AccordionPrimitive.Header className="flex">
-      <AccordionPrimitive.Trigger
+    <accordion_primitive.Header className="flex">
+      <accordion_primitive.Trigger
         data-slot="accordion-trigger"
         className={cn(
           "group/accordion-trigger relative flex flex-1 items-start justify-between rounded-lg border border-transparent py-2.5 text-left text-sm font-medium transition-all outline-none hover:underline focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:after:border-ring aria-disabled:pointer-events-none aria-disabled:opacity-50 **:data-[slot=accordion-trigger-icon]:ml-auto **:data-[slot=accordion-trigger-icon]:size-4 **:data-[slot=accordion-trigger-icon]:text-muted-foreground",
@@ -46,8 +49,8 @@ function AccordionTrigger({
           data-slot="accordion-trigger-icon"
           className="pointer-events-none hidden shrink-0 group-aria-expanded/accordion-trigger:inline"
         />
-      </AccordionPrimitive.Trigger>
-    </AccordionPrimitive.Header>
+      </accordion_primitive.Trigger>
+    </accordion_primitive.Header>
   )
 }
 
@@ -55,9 +58,9 @@ function AccordionContent({
   className,
   children,
   ...props
-}: AccordionPrimitive.Panel.Props) {
+}: accordion_primitive.Panel.Props) {
   return (
-    <AccordionPrimitive.Panel
+    <accordion_primitive.Panel
       data-slot="accordion-content"
       className="overflow-hidden text-sm data-open:animate-accordion-down data-closed:animate-accordion-up"
       {...props}
@@ -70,7 +73,7 @@ function AccordionContent({
       >
         {children}
       </div>
-    </AccordionPrimitive.Panel>
+    </accordion_primitive.Panel>
   )
 }
 

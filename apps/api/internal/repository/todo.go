@@ -11,10 +11,10 @@ import (
 
 	"gorm.io/gorm"
 
-	tododto "github.com/devin/oh-my-workbench/api/internal/domain/dto/todos"
-	todoreq "github.com/devin/oh-my-workbench/api/internal/domain/req/todos"
-	todoresp "github.com/devin/oh-my-workbench/api/internal/domain/resp/todos"
-	tododomain "github.com/devin/oh-my-workbench/api/internal/domain/todos"
+	todo_dto "github.com/devin/oh-my-workbench/api/internal/domain/dto/todos"
+	todo_req "github.com/devin/oh-my-workbench/api/internal/domain/req/todos"
+	todo_resp "github.com/devin/oh-my-workbench/api/internal/domain/resp/todos"
+	todo_domain "github.com/devin/oh-my-workbench/api/internal/domain/todos"
 )
 
 type Todo struct {
@@ -45,16 +45,16 @@ func todoDateText(value *time.Time) *string {
 	return &text
 }
 
-func TodoInfo(task Todo, steps []TodoStep) todoresp.TaskResponse {
-	result := todoresp.TaskResponse{ID: task.ID, ListID: task.ListID, Title: task.Title, Note: task.Note, Done: task.Done, Priority: task.Priority, DueDate: todoDateText(task.DueDate), PlannedFor: todoDateText(task.PlannedFor), CompletedAt: task.CompletedAt, CreatedAt: task.CreatedAt, UpdatedAt: task.UpdatedAt, Tags: task.Tags, Steps: []todoresp.StepResponse{}, Version: task.Version}
+func TodoInfo(task Todo, steps []TodoStep) todo_resp.TaskResponse {
+	result := todo_resp.TaskResponse{ID: task.ID, ListID: task.ListID, Title: task.Title, Note: task.Note, Done: task.Done, Priority: task.Priority, DueDate: todoDateText(task.DueDate), PlannedFor: todoDateText(task.PlannedFor), CompletedAt: task.CompletedAt, CreatedAt: task.CreatedAt, UpdatedAt: task.UpdatedAt, Tags: task.Tags, Steps: []todo_resp.StepResponse{}, Version: task.Version}
 	if result.Tags == nil {
 		result.Tags = []string{}
 	}
 	if task.SourceKind != nil && task.SourceRef != nil && task.SourceLabel != nil {
-		result.Source = &tododto.Source{Kind: *task.SourceKind, ID: *task.SourceRef, Label: *task.SourceLabel}
+		result.Source = &todo_dto.Source{Kind: *task.SourceKind, ID: *task.SourceRef, Label: *task.SourceLabel}
 	}
 	for _, step := range steps {
-		result.Steps = append(result.Steps, todoresp.StepResponse{ID: step.ID, Title: step.Title, Done: step.Done})
+		result.Steps = append(result.Steps, todo_resp.StepResponse{ID: step.ID, Title: step.Title, Done: step.Done})
 	}
 	return result
 }
@@ -68,14 +68,14 @@ func (r *TodoRepository) Write(ctx context.Context, userID int64, fn func(*Store
 			return result.Error
 		}
 		if id == 0 {
-			return tododomain.ErrNotFound
+			return todo_domain.ErrNotFound
 		}
 		return fn(New(tx, nil))
 	})
 }
 
-func (r *TodoRepository) ReadSnapshot(userID int64) (todoresp.SnapshotResponse, error) {
-	result := todoresp.SnapshotResponse{Lists: []todoresp.ListResponse{}, Tasks: []todoresp.TaskResponse{}, Views: []todoresp.ViewResponse{}, Priorities: []todoresp.PriorityResponse{}}
+func (r *TodoRepository) ReadSnapshot(userID int64) (todo_resp.SnapshotResponse, error) {
+	result := todo_resp.SnapshotResponse{Lists: []todo_resp.ListResponse{}, Tasks: []todo_resp.TaskResponse{}, Views: []todo_resp.ViewResponse{}, Priorities: []todo_resp.PriorityResponse{}}
 	var lists []TodoList
 	var tasks []Todo
 	var steps []TodoStep
@@ -116,8 +116,8 @@ func (r *TodoRepository) ReadSnapshot(userID int64) (todoresp.SnapshotResponse, 
 }
 
 // 批量读取共享只读快照，避免清单删除期间得到不一致归属或N+1查询。
-func (r *TodoRepository) Snapshot(ctx context.Context, userID int64) (todoresp.SnapshotResponse, error) {
-	var result todoresp.SnapshotResponse
+func (r *TodoRepository) Snapshot(ctx context.Context, userID int64) (todo_resp.SnapshotResponse, error) {
+	var result todo_resp.SnapshotResponse
 	err := r.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
 		var err error
 		result, err = New(tx, nil).Todo.ReadSnapshot(userID)
@@ -131,7 +131,7 @@ func (r *TodoRepository) Task(userID, id int64) (Todo, []TodoStep, error) {
 	steps := []TodoStep{}
 	err := r.db.Where("user_id = ? AND id = ?", userID, id).First(&task).Error
 	if errors.Is(err, gorm.ErrRecordNotFound) {
-		return task, steps, tododomain.ErrNotFound
+		return task, steps, todo_domain.ErrNotFound
 	}
 	if err != nil {
 		return task, steps, err
@@ -140,9 +140,9 @@ func (r *TodoRepository) Task(userID, id int64) (Todo, []TodoStep, error) {
 	return task, steps, err
 }
 
-func (r *TodoRepository) MoveTasksToInbox(userID, listID int64, at time.Time) ([]todoresp.TaskResponse, error) {
+func (r *TodoRepository) MoveTasksToInbox(userID, listID int64, at time.Time) ([]todo_resp.TaskResponse, error) {
 	var tasks []Todo
-	result := []todoresp.TaskResponse{}
+	result := []todo_resp.TaskResponse{}
 	if err := r.db.Where("user_id = ? AND list_id = ?", userID, listID).Find(&tasks).Error; err != nil {
 		return result, err
 	}
@@ -216,8 +216,8 @@ func (r *TodoRepository) DetachListTasks(userID, listID int64, at time.Time) err
 }
 
 // TaskPage 在同一只读快照内计数与分页，步骤只批量读取本页任务。
-func (r *TodoRepository) TaskPage(ctx context.Context, userID int64, input todoreq.TaskPageRequest, predicate string, args []any) (todoresp.TaskPageResponse, error) {
-	out := todoresp.TaskPageResponse{Records: []todoresp.TaskResponse{}, PageNum: input.PageNum, PageSize: input.PageSize}
+func (r *TodoRepository) TaskPage(ctx context.Context, userID int64, input todo_req.TaskPageRequest, predicate string, args []any) (todo_resp.TaskPageResponse, error) {
+	out := todo_resp.TaskPageResponse{Records: []todo_resp.TaskResponse{}, PageNum: input.PageNum, PageSize: input.PageSize}
 	err := r.db.WithContext(ctx).Transaction(func(db *gorm.DB) error {
 		q := db.Table("omw_todo t").Where("t.user_id=?", userID).Where(predicate, args...)
 		if input.ListID != "" {
@@ -237,7 +237,7 @@ func (r *TodoRepository) TaskPage(ctx context.Context, userID int64, input todor
 		orders := map[string]string{"due": "t.due_date ASC NULLS LAST," + rank + ",t.created_at DESC,t.id DESC", "priority": rank + ",t.due_date ASC NULLS LAST,t.created_at DESC,t.id DESC", "newest": "t.created_at DESC,t.id DESC"}
 		order, ok := orders[input.Sort]
 		if !ok {
-			return tododomain.ErrInvalid
+			return todo_domain.ErrInvalid
 		}
 		order = "t.done ASC,CASE WHEN t.done THEN COALESCE(t.completed_at,t.created_at) END DESC NULLS LAST," + order
 		tasks := []Todo{}
@@ -295,7 +295,7 @@ func (r *TodoRepository) Counts(ctx context.Context, userID int64, today time.Ti
 			return nil, err
 		}
 		if json.Unmarshal(raw, &out) != nil {
-			return nil, tododomain.ErrInvalid
+			return nil, todo_domain.ErrInvalid
 		}
 	}
 	var lists []struct {

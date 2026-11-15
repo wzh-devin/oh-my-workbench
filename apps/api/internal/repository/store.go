@@ -6,6 +6,8 @@ import (
 )
 
 type Store struct {
+	AgentModelProvider   AgentModelProviderRepository
+	AgentModel           AgentModelRepository
 	db                   *gorm.DB
 	rdb                  *redis.Client
 	AssetBlob            AssetBlobRepository
@@ -47,6 +49,8 @@ type Store struct {
 
 func New(db *gorm.DB, rdb *redis.Client) *Store {
 	s := &Store{db: db, rdb: rdb}
+	s.AgentModelProvider = AgentModelProviderRepository{s}
+	s.AgentModel = AgentModelRepository{s}
 	s.AssetBlob = AssetBlobRepository{s}
 	s.AssetConnection = AssetConnectionRepository{s}
 	s.AssetEntry = AssetEntryRepository{s}

@@ -6,15 +6,15 @@ import (
 
 	"github.com/gin-gonic/gin"
 
-	maildomain "github.com/devin/oh-my-workbench/api/internal/domain/mail"
-	authrouter "github.com/devin/oh-my-workbench/api/internal/router/auth"
+	mail_domain "github.com/devin/oh-my-workbench/api/internal/domain/mail"
+	auth_router "github.com/devin/oh-my-workbench/api/internal/router/auth"
 )
 
 // Events carries invalidations only; reconnect always reloads durable state instead of replaying toasts.
 func (h *Router) Events(c *gin.Context) {
-	channel, closeSubscription, err := h.service.SubscribeEvents(c.Request.Context(), authrouter.CurrentUserID(c))
+	channel, closeSubscription, err := h.service.SubscribeEvents(c.Request.Context(), auth_router.CurrentUserID(c))
 	if err != nil {
-		mailError(c, maildomain.ErrUnavailable)
+		mailError(c, mail_domain.ErrUnavailable)
 		return
 	}
 	defer closeSubscription()

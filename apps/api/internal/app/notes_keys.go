@@ -8,7 +8,7 @@ import (
 	"github.com/devin/oh-my-workbench/api/internal/config"
 	"github.com/devin/oh-my-workbench/api/internal/platform/database"
 	"github.com/devin/oh-my-workbench/api/internal/repository"
-	noteservice "github.com/devin/oh-my-workbench/api/internal/service/notes"
+	note_service "github.com/devin/oh-my-workbench/api/internal/service/notes"
 	"github.com/devin/oh-my-workbench/api/migrations"
 )
 
@@ -26,5 +26,5 @@ func PrepareNotesKeys() error {
 		return errors.New("记事本密钥预检无法完成数据库迁移，请检查数据库状态")
 	}
 	repos := repository.New(db, nil)
-	return noteservice.PrepareKeys(ctx, repos)
+	return note_service.PrepareKeys(ctx, repos)
 }

@@ -23,8 +23,8 @@ import (
 	"github.com/emersion/go-message/textproto"
 	"golang.org/x/net/html"
 
-	maildto "github.com/devin/oh-my-workbench/api/internal/domain/dto/mail"
-	maildomain "github.com/devin/oh-my-workbench/api/internal/domain/mail"
+	mail_dto "github.com/devin/oh-my-workbench/api/internal/domain/dto/mail"
+	mail_domain "github.com/devin/oh-my-workbench/api/internal/domain/mail"
 	"github.com/devin/oh-my-workbench/api/internal/platform/logging"
 	"github.com/devin/oh-my-workbench/api/internal/repository"
 )
@@ -43,18 +43,18 @@ type mailboxSession struct {
 func (s *Service) connectMailbox(ctx context.Context, a repository.MailAccount, secret string) (*mailboxSession, error) {
 	host := providerHosts[a.Provider]
 	if host == "" {
-		return nil, maildomain.ErrInvalid
+		return nil, mail_domain.ErrInvalid
 	}
 	dialer, err := s.routes.Dialer(ctx, a.UserID, strings.ToLower(a.Provider))
 	if err != nil {
-		return nil, maildomain.ErrNetwork
+		return nil, mail_domain.ErrNetwork
 	}
 	conn, err := dialMailboxTLS(ctx, dialer, net.JoinHostPort(host, "993"), &tls.Config{ServerName: host, MinVersion: tls.VersionTLS12})
 	if err != nil {
 		if ctx.Err() == nil {
 			logging.Error(ctx, "mail.tls_failed", err, "provider", a.Provider)
 		}
-		return nil, maildomain.ErrNetwork
+		return nil, mail_domain.ErrNetwork
 	}
 	changes := make(chan struct{}, 1)
 	client := imapclient.New(conn, &imapclient.Options{WordDecoder: &mime.WordDecoder{CharsetReader: charset.Reader},
@@ -69,7 +69,7 @@ func (s *Service) connectMailbox(ctx context.Context, a repository.MailAccount, 
 	session.deadline()
 	if client.WaitGreeting() != nil || client.Login(a.Email, secret).Wait() != nil {
 		session.close()
-		return nil, maildomain.ErrUnavailable
+		return nil, mail_domain.ErrUnavailable
 	}
 	return session, nil
 }
@@ -82,7 +82,7 @@ func (s *mailboxSession) selectInbox() (uint32, uint32, error) {
 	s.deadline()
 	data, err := s.client.Select("INBOX", &imap.SelectOptions{ReadOnly: true}).Wait()
 	if err != nil {
-		return 0, 0, maildomain.ErrUnavailable
+		return 0, 0, mail_domain.ErrUnavailable
 	}
 	ceiling := uint32(0)
 	if data.UIDNext > 0 {
@@ -101,7 +101,7 @@ func (s *mailboxSession) batch(start, end uint32) ([]repository.IncomingMail, ui
 	ids.AddRange(imap.UID(start), imap.UID(end))
 	search, err := s.client.UIDSearch(&imap.SearchCriteria{UID: []imap.UIDSet{ids}}, nil).Wait()
 	if err != nil {
-		return nil, 0, false, maildomain.ErrUnavailable
+		return nil, 0, false, mail_domain.ErrUnavailable
 	}
 	uids := search.AllUIDs()
 	slices.Sort(uids)
@@ -119,17 +119,17 @@ func (s *mailboxSession) batch(start, end uint32) ([]repository.IncomingMail, ui
 	command := s.client.Fetch(imap.UIDSetNum(uids...), &imap.FetchOptions{UID: true, Flags: true, InternalDate: true, RFC822Size: true, BodyStructure: &imap.FetchItemBodyStructure{Extended: true}, BodySection: []*imap.FetchItemBodySection{headerSection}})
 	buffers, err := command.Collect()
 	if err != nil {
-		return nil, 0, false, maildomain.ErrUnavailable
+		return nil, 0, false, mail_domain.ErrUnavailable
 	}
 	records := make([]repository.IncomingMail, 0, len(buffers))
 	for _, buffer := range buffers {
 		raw := buffer.FindBodySection(headerSection)
 		if raw == nil || buffer.UID == 0 {
-			return nil, 0, false, maildomain.ErrUnavailable
+			return nil, 0, false, mail_domain.ErrUnavailable
 		}
 		header, err := textproto.ReadHeader(bufio.NewReader(bytes.NewReader(raw)))
 		if err != nil {
-			return nil, 0, false, maildomain.ErrUnavailable
+			return nil, 0, false, mail_domain.ErrUnavailable
 		}
 		buffer.Envelope = envelopeFromHeader(header)
 		records = append(records, messageFromIMAP(buffer))
@@ -209,7 +209,7 @@ func parsePart(value string) ([]int, error) {
 	for _, part := range strings.Split(value, ".") {
 		n, err := strconv.Atoi(part)
 		if err != nil || n < 1 || n > 10000 || len(out) >= 32 {
-			return nil, maildomain.ErrInvalid
+			return nil, mail_domain.ErrInvalid
 		}
 		out = append(out, n)
 	}
@@ -237,7 +237,7 @@ func (s *mailboxSession) streamPart(uid uint32, partID, encoding string, consume
 	defer command.Close()
 	message := command.Next()
 	if message == nil {
-		return maildomain.ErrNotFound
+		return mail_domain.ErrNotFound
 	}
 	consumed := false
 	for item := message.Next(); item != nil; item = message.Next() {
@@ -251,20 +251,20 @@ func (s *mailboxSession) streamPart(uid uint32, partID, encoding string, consume
 		}
 	}
 	if !consumed {
-		return maildomain.ErrNotFound
+		return mail_domain.ErrNotFound
 	}
 	return command.Close()
 }
 
 // body 优先读取 MIME 的 HTML 正文，排除附件，并限制解码后体积。
-func (s *mailboxSession) body(uid uint32) (maildto.MessageBody, error) {
+func (s *mailboxSession) body(uid uint32) (mail_dto.MessageBody, error) {
 	s.deadline()
 	buffers, err := s.client.Fetch(imap.UIDSetNum(imap.UID(uid)), &imap.FetchOptions{BodyStructure: &imap.FetchItemBodyStructure{Extended: true}}).Collect()
 	if err != nil {
-		return maildto.MessageBody{}, maildomain.ErrUnavailable
+		return mail_dto.MessageBody{}, mail_domain.ErrUnavailable
 	}
 	if len(buffers) == 0 || buffers[0].BodyStructure == nil {
-		return maildto.MessageBody{}, maildomain.ErrNotFound
+		return mail_dto.MessageBody{}, mail_domain.ErrNotFound
 	}
 	var selected *imap.BodyStructureSinglePart
 	var selectedPath string
@@ -288,7 +288,7 @@ func (s *mailboxSession) body(uid uint32) (maildto.MessageBody, error) {
 		return false
 	})
 	if selected == nil {
-		return maildto.MessageBody{}, nil
+		return mail_dto.MessageBody{}, nil
 	}
 	var body string
 	err = s.streamPart(uid, selectedPath, selected.Encoding, func(reader io.Reader) error {
@@ -297,7 +297,7 @@ func (s *mailboxSession) body(uid uint32) (maildto.MessageBody, error) {
 			return err
 		}
 		if len(raw) > bodyLimit {
-			return maildomain.ErrTooLarge
+			return mail_domain.ErrTooLarge
 		}
 		if encoding := selected.Params["charset"]; encoding != "" {
 			decoded, err := charset.Reader(encoding, strings.NewReader(string(raw)))
@@ -309,7 +309,7 @@ func (s *mailboxSession) body(uid uint32) (maildto.MessageBody, error) {
 				return err
 			}
 			if len(raw) > bodyLimit {
-				return maildomain.ErrTooLarge
+				return mail_domain.ErrTooLarge
 			}
 		}
 		body = string(raw)
@@ -317,12 +317,12 @@ func (s *mailboxSession) body(uid uint32) (maildto.MessageBody, error) {
 		return nil
 	})
 	if err != nil {
-		return maildto.MessageBody{}, err
+		return mail_dto.MessageBody{}, err
 	}
 	if selected.MediaType() == "text/html" {
-		return maildto.MessageBody{Text: htmlText(body), HTML: &body}, nil
+		return mail_dto.MessageBody{Text: htmlText(body), HTML: &body}, nil
 	}
-	return maildto.MessageBody{Text: body}, nil
+	return mail_dto.MessageBody{Text: body}, nil
 }
 
 // htmlText extracts readable content without executing HTML or fetching remote images.
@@ -366,7 +366,7 @@ func validateRemote(s *mailboxSession, m repository.MailMessage) error {
 		return err
 	}
 	if validity != m.UIDValidity {
-		return fmt.Errorf("%w：远端邮件索引已变化", maildomain.ErrNotFound)
+		return fmt.Errorf("%w：远端邮件索引已变化", mail_domain.ErrNotFound)
 	}
 	return nil
 }

@@ -8,7 +8,7 @@ import (
 
 	imap "github.com/emersion/go-imap/v2"
 
-	maildomain "github.com/devin/oh-my-workbench/api/internal/domain/mail"
+	mail_domain "github.com/devin/oh-my-workbench/api/internal/domain/mail"
 	"github.com/devin/oh-my-workbench/api/internal/platform/logging"
 	"github.com/devin/oh-my-workbench/api/internal/repository"
 )
@@ -116,10 +116,10 @@ func (s *Service) listen(parent context.Context, a repository.MailAccount, token
 		if err == nil {
 			err = s.listenSession(ctx, a, token, secret)
 		}
-		if ctx.Err() != nil || errors.Is(err, maildomain.ErrLease) {
+		if ctx.Err() != nil || errors.Is(err, mail_domain.ErrLease) {
 			return
 		}
-		message := maildomain.ErrUnavailable.Error()
+		message := mail_domain.ErrUnavailable.Error()
 		// Keep the same fenced listener during backoff; a configuration change cancels its lease.
 		s.repository.MailAccount.ListenerError(ctx, a, token, message)
 		failures++
@@ -258,7 +258,7 @@ drained:
 		case <-ctx.Done():
 			return "", ctx.Err()
 		case <-session.client.Closed():
-			return "", maildomain.ErrUnavailable
+			return "", mail_domain.ErrUnavailable
 		case <-session.changes:
 			trigger = "idle"
 		case <-timer.C:

@@ -3,17 +3,17 @@ package assets
 import (
 	"strconv"
 
-	assetdto "github.com/devin/oh-my-workbench/api/internal/domain/dto/assets"
-	assetresp "github.com/devin/oh-my-workbench/api/internal/domain/resp/assets"
+	asset_dto "github.com/devin/oh-my-workbench/api/internal/domain/dto/assets"
+	asset_resp "github.com/devin/oh-my-workbench/api/internal/domain/resp/assets"
 	"github.com/devin/oh-my-workbench/api/internal/repository"
 )
 
-func fromBase(v repository.AssetBase) assetresp.BaseResponse {
-	return assetresp.BaseResponse{ID: v.ID, CreatedAt: v.CreatedAt, UpdatedAt: v.UpdatedAt}
+func fromBase(v repository.AssetBase) asset_resp.BaseResponse {
+	return asset_resp.BaseResponse{ID: v.ID, CreatedAt: v.CreatedAt, UpdatedAt: v.UpdatedAt}
 }
 
-func fromConnection(v repository.AssetConnection) assetresp.ConnectionResponse {
-	return assetresp.ConnectionResponse{
+func fromConnection(v repository.AssetConnection) asset_resp.ConnectionResponse {
+	return asset_resp.ConnectionResponse{
 		BaseResponse:    fromBase(v.AssetBase),
 		Name:            v.Name,
 		Endpoint:        v.Endpoint,
@@ -30,16 +30,16 @@ func fromConnection(v repository.AssetConnection) assetresp.ConnectionResponse {
 	}
 }
 
-func fromConnectionStats(v assetdto.ConnectionStats) assetresp.ConnectionStatsResponse {
-	return assetresp.ConnectionStatsResponse{ID: v.ID, Total: v.Total, Size: v.Size}
+func fromConnectionStats(v asset_dto.ConnectionStats) asset_resp.ConnectionStatsResponse {
+	return asset_resp.ConnectionStatsResponse{ID: v.ID, Total: v.Total, Size: v.Size}
 }
 
-func fromContentAccess(v assetdto.ContentAccess) assetresp.ContentAccessResponse {
-	return assetresp.ContentAccessResponse{URL: v.URL, ExpiresAt: v.ExpiresAt, CacheKey: v.CacheKey}
+func fromContentAccess(v asset_dto.ContentAccess) asset_resp.ContentAccessResponse {
+	return asset_resp.ContentAccessResponse{URL: v.URL, ExpiresAt: v.ExpiresAt, CacheKey: v.CacheKey}
 }
 
-func fromEntry(v repository.AssetEntry) assetresp.EntryResponse {
-	out := assetresp.EntryResponse{
+func fromEntry(v repository.AssetEntry) asset_resp.EntryResponse {
+	out := asset_resp.EntryResponse{
 		BaseResponse: fromBase(v.AssetBase),
 		ConnectionID: v.ConnectionID,
 		ParentID:     nil,
@@ -68,24 +68,24 @@ func fromEntry(v repository.AssetEntry) assetresp.EntryResponse {
 	return out
 }
 
-func fromOperation(v repository.AssetOperation) assetresp.OperationResponse {
-	return assetresp.OperationResponse{BaseResponse: fromBase(v.AssetBase), Kind: v.Kind, Status: v.Status, RequestKey: v.RequestKey, LastError: v.LastError}
+func fromOperation(v repository.AssetOperation) asset_resp.OperationResponse {
+	return asset_resp.OperationResponse{BaseResponse: fromBase(v.AssetBase), Kind: v.Kind, Status: v.Status, RequestKey: v.RequestKey, LastError: v.LastError}
 }
 
-func fromPart(v repository.AssetUploadPart) assetresp.UploadPartResponse {
-	return assetresp.UploadPartResponse{BaseResponse: fromBase(v.AssetBase), PartNumber: v.PartNumber, SizeBytes: v.SizeBytes, SHA256: v.SHA256, Status: v.Status}
+func fromPart(v repository.AssetUploadPart) asset_resp.UploadPartResponse {
+	return asset_resp.UploadPartResponse{BaseResponse: fromBase(v.AssetBase), PartNumber: v.PartNumber, SizeBytes: v.SizeBytes, SHA256: v.SHA256, Status: v.Status}
 }
 
-func fromPreview(v repository.AssetPreview) assetresp.PreviewResponse {
-	return assetresp.PreviewResponse{BaseResponse: fromBase(v.AssetBase), RendererVersion: v.RendererVersion, Status: v.Status, SizeBytes: v.SizeBytes, LastError: v.LastError}
+func fromPreview(v repository.AssetPreview) asset_resp.PreviewResponse {
+	return asset_resp.PreviewResponse{BaseResponse: fromBase(v.AssetBase), RendererVersion: v.RendererVersion, Status: v.Status, SizeBytes: v.SizeBytes, LastError: v.LastError}
 }
 
-func fromQueryResult(v repository.AssetPage) assetresp.EntryPageResponse {
-	return assetresp.EntryPageResponse{Entries: mapSlice(v.Entries, fromEntry), Total: v.Total, NextCursor: v.NextCursor, HasMore: v.HasMore}
+func fromQueryResult(v repository.AssetPage) asset_resp.EntryPageResponse {
+	return asset_resp.EntryPageResponse{Entries: mapSlice(v.Entries, fromEntry), Total: v.Total, NextCursor: v.NextCursor, HasMore: v.HasMore}
 }
 
-func fromStatistics(v assetdto.Statistics) assetresp.StatisticsResponse {
-	return assetresp.StatisticsResponse{
+func fromStatistics(v asset_dto.Statistics) asset_resp.StatisticsResponse {
+	return asset_resp.StatisticsResponse{
 		Total:     v.Total,
 		Size:      v.Size,
 		Images:    v.Images,
@@ -95,12 +95,12 @@ func fromStatistics(v assetdto.Statistics) assetresp.StatisticsResponse {
 	}
 }
 
-func fromThumbnail(v assetdto.Thumbnail) assetresp.ThumbnailResponse {
-	return assetresp.ThumbnailResponse{Status: v.Status, Version: v.Version}
+func fromThumbnail(v asset_dto.Thumbnail) asset_resp.ThumbnailResponse {
+	return asset_resp.ThumbnailResponse{Status: v.Status, Version: v.Version}
 }
 
-func fromUpload(v repository.AssetUpload) assetresp.UploadResponse {
-	out := assetresp.UploadResponse{
+func fromUpload(v repository.AssetUpload) asset_resp.UploadResponse {
+	out := asset_resp.UploadResponse{
 		BaseResponse:   fromBase(v.AssetBase),
 		ConnectionID:   v.ConnectionID,
 		ParentID:       v.ParentID,
@@ -125,8 +125,8 @@ func fromUpload(v repository.AssetUpload) assetresp.UploadResponse {
 	return out
 }
 
-func fromView(v repository.AssetView) assetresp.ViewResponse {
-	return assetresp.ViewResponse{
+func fromView(v repository.AssetView) asset_resp.ViewResponse {
+	return asset_resp.ViewResponse{
 		BaseResponse: fromBase(v.AssetBase),
 		Name:         v.Name,
 		Icon:         v.Icon,
@@ -148,7 +148,7 @@ func mapSlice[T, U any](values []T, convert func(T) U) []U {
 	return out
 }
 
-func fromThumbnailPointer(v *assetdto.Thumbnail) *assetresp.ThumbnailResponse {
+func fromThumbnailPointer(v *asset_dto.Thumbnail) *asset_resp.ThumbnailResponse {
 	if v == nil {
 		return nil
 	}

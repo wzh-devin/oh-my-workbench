@@ -5,9 +5,9 @@ import (
 	"strings"
 	"time"
 
-	todoreq "github.com/devin/oh-my-workbench/api/internal/domain/req/todos"
-	todoresp "github.com/devin/oh-my-workbench/api/internal/domain/resp/todos"
-	tododomain "github.com/devin/oh-my-workbench/api/internal/domain/todos"
+	todo_req "github.com/devin/oh-my-workbench/api/internal/domain/req/todos"
+	todo_resp "github.com/devin/oh-my-workbench/api/internal/domain/resp/todos"
+	todo_domain "github.com/devin/oh-my-workbench/api/internal/domain/todos"
 	"github.com/devin/oh-my-workbench/api/internal/repository"
 	"github.com/devin/oh-my-workbench/api/internal/shared/idgen"
 )
@@ -47,14 +47,14 @@ func (s *Service) ensureConfiguration(r *repository.Store, userID int64) error {
 	return nil
 }
 
-func (s *Service) SaveView(ctx context.Context, userID, id int64, input todoreq.ViewRequest) (todoresp.ViewResponse, error) {
-	var result todoresp.ViewResponse
-	name, err := tododomain.NormalizeName(input.Name)
+func (s *Service) SaveView(ctx context.Context, userID, id int64, input todo_req.ViewRequest) (todo_resp.ViewResponse, error) {
+	var result todo_resp.ViewResponse
+	name, err := todo_domain.NormalizeName(input.Name)
 	if err != nil {
 		return result, err
 	}
-	if !viewIcons[input.Icon] || !tododomain.ValidText(input.SearchText, 0, 200) || (input.Sort != "due" && input.Sort != "priority" && input.Sort != "newest") {
-		return result, tododomain.ErrInvalid
+	if !viewIcons[input.Icon] || !todo_domain.ValidText(input.SearchText, 0, 200) || (input.Sort != "due" && input.Sort != "priority" && input.Sort != "newest") {
+		return result, todo_domain.ErrInvalid
 	}
 	listIDs, err := validateViewRule(input.FilterQuery)
 	if err != nil {
@@ -73,7 +73,7 @@ func (s *Service) SaveView(ctx context.Context, userID, id int64, input todoreq.
 				return err
 			}
 			if input.Version != view.Version {
-				return tododomain.ErrConflict
+				return todo_domain.ErrConflict
 			}
 		} else {
 			count, err := r.TodoView.ViewCount(userID)
@@ -81,7 +81,7 @@ func (s *Service) SaveView(ctx context.Context, userID, id int64, input todoreq.
 				return err
 			}
 			if count >= 100 {
-				return tododomain.ErrViewLimit
+				return todo_domain.ErrViewLimit
 			}
 		}
 		if err := r.TodoView.ViewNameAvailable(userID, id, name); err != nil {
@@ -92,7 +92,7 @@ func (s *Service) SaveView(ctx context.Context, userID, id int64, input todoreq.
 			return err
 		}
 		if len(owned) != len(listIDs) {
-			return tododomain.ErrRule
+			return todo_domain.ErrRule
 		}
 		view.Name = name
 		view.Icon = input.Icon
@@ -117,32 +117,32 @@ func (s *Service) DeleteView(ctx context.Context, userID, id int64, version int)
 			return err
 		}
 		if view.Version != version {
-			return tododomain.ErrConflict
+			return todo_domain.ErrConflict
 		}
 		count, err := r.TodoView.ViewCount(userID)
 		if err != nil {
 			return err
 		}
 		if count <= 1 {
-			return tododomain.ErrLastView
+			return todo_domain.ErrLastView
 		}
 		return r.TodoView.DeleteView(userID, id, time.Now().UTC())
 	})
 }
 
-func (s *Service) SavePriorities(ctx context.Context, userID int64, input todoreq.PrioritiesRequest) ([]todoresp.PriorityResponse, error) {
-	result := []todoresp.PriorityResponse{}
+func (s *Service) SavePriorities(ctx context.Context, userID int64, input todo_req.PrioritiesRequest) ([]todo_resp.PriorityResponse, error) {
+	result := []todo_resp.PriorityResponse{}
 	if len(input.Priorities) != 4 {
-		return result, tododomain.ErrInvalid
+		return result, todo_domain.ErrInvalid
 	}
 	seen := map[int]bool{}
 	names := map[string]bool{}
 	for i := range input.Priorities {
 		p := &input.Priorities[i]
 		p.Name = strings.TrimSpace(p.Name)
-		color, validColor := tododomain.NormalizePriorityColor(p.Color)
-		if p.Value < 1 || p.Value > 4 || seen[p.Value] || names[p.Name] || !tododomain.ValidText(p.Name, 1, 24) || !validColor || p.Version < 1 {
-			return result, tododomain.ErrInvalid
+		color, validColor := todo_domain.NormalizePriorityColor(p.Color)
+		if p.Value < 1 || p.Value > 4 || seen[p.Value] || names[p.Name] || !todo_domain.ValidText(p.Name, 1, 24) || !validColor || p.Version < 1 {
+			return result, todo_domain.ErrInvalid
 		}
 		p.Color = color
 		seen[p.Value] = true
@@ -163,7 +163,7 @@ func (s *Service) SavePriorities(ctx context.Context, userID int64, input todore
 		for position, p := range input.Priorities {
 			saved, ok := byValue[p.Value]
 			if !ok || saved.Version != p.Version {
-				return tododomain.ErrConflict
+				return todo_domain.ErrConflict
 			}
 			saved.Name = p.Name
 			saved.Color = p.Color

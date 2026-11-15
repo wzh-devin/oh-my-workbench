@@ -6,7 +6,7 @@ import (
 	"strings"
 	"time"
 
-	assetdomain "github.com/devin/oh-my-workbench/api/internal/domain/assets"
+	asset_domain "github.com/devin/oh-my-workbench/api/internal/domain/assets"
 	"github.com/devin/oh-my-workbench/api/internal/shared/rules"
 )
 
@@ -42,13 +42,13 @@ var assetsRuleFields = map[string]string{"name": "e.name", "kind": assetsKindSQL
 
 func AssetsRuleSQL(document json.RawMessage) (string, []any, error) {
 	if _, err := assetsRuleEngine.Compile(document); err != nil {
-		return "", nil, assetdomain.ErrRule
+		return "", nil, asset_domain.ErrRule
 	}
 	var doc struct {
 		Root assetsNode `json:"root"`
 	}
 	if json.Unmarshal(document, &doc) != nil {
-		return "", nil, assetdomain.ErrRule
+		return "", nil, asset_domain.ErrRule
 	}
 	var args []any
 	var walk func(assetsNode) (string, error)
@@ -75,53 +75,53 @@ func AssetsRuleSQL(document json.RawMessage) (string, []any, error) {
 			return strings.Join(parts, join), nil
 		case "not":
 			if n.Child == nil {
-				return "", assetdomain.ErrRule
+				return "", asset_domain.ErrRule
 			}
 			v, err := walk(*n.Child)
 			return "NOT (" + v + ")", err
 		}
 		if len(n.Args) < 1 || n.Args[0].Kind != "fact" {
-			return "", assetdomain.ErrRule
+			return "", asset_domain.ErrRule
 		}
 		field := n.Args[0].Path
 		column, ok := assetsRuleFields[field]
 		if !ok {
-			return "", assetdomain.ErrRule
+			return "", asset_domain.ErrRule
 		}
 		if n.Op == "is_null" && field == "lastOpenedAt" && len(n.Args) == 1 {
 			return column + " IS NULL", nil
 		}
 		if len(n.Args) != 2 || n.Args[1].Kind != "constant" {
-			return "", assetdomain.ErrRule
+			return "", asset_domain.ErrRule
 		}
 		arg := n.Args[1]
 		var value any
 		switch field {
 		case "size":
 			var number int64
-			if json.Unmarshal(arg.Value, &number) != nil || number < 0 || number > assetdomain.MaxFileSize {
-				return "", assetdomain.ErrRule
+			if json.Unmarshal(arg.Value, &number) != nil || number < 0 || number > asset_domain.MaxFileSize {
+				return "", asset_domain.ErrRule
 			}
 			value = number
 		case "starred":
 			var b bool
 			if string(arg.Value) == "null" || json.Unmarshal(arg.Value, &b) != nil {
-				return "", assetdomain.ErrRule
+				return "", asset_domain.ErrRule
 			}
 			value = b
 		default:
 			var text string
-			if json.Unmarshal(arg.Value, &text) != nil || !assetdomain.ValidText(text, 200) {
-				return "", assetdomain.ErrRule
+			if json.Unmarshal(arg.Value, &text) != nil || !asset_domain.ValidText(text, 200) {
+				return "", asset_domain.ErrRule
 			}
 			if field == "connectionId" {
-				if _, err := assetdomain.ParseID(text); err != nil {
-					return "", assetdomain.ErrRule
+				if _, err := asset_domain.ParseID(text); err != nil {
+					return "", asset_domain.ErrRule
 				}
 			}
 			if strings.HasSuffix(field, "At") {
 				if _, err := time.Parse(time.DateOnly, text); err != nil {
-					return "", assetdomain.ErrRule
+					return "", asset_domain.ErrRule
 				}
 			}
 			value = text
@@ -133,12 +133,12 @@ func AssetsRuleSQL(document json.RawMessage) (string, []any, error) {
 					case "ne":
 						return column + " IS NOT NULL", nil
 					default:
-						return "", assetdomain.ErrRule
+						return "", asset_domain.ErrRule
 					}
 				}
-				id, err := assetdomain.ParseID(text)
+				id, err := asset_domain.ParseID(text)
 				if err != nil {
-					return "", assetdomain.ErrRule
+					return "", asset_domain.ErrRule
 				}
 				value = id
 			}
@@ -150,10 +150,10 @@ func AssetsRuleSQL(document json.RawMessage) (string, []any, error) {
 		ops := map[string]string{"eq": "=", "ne": "<>", "gt": ">", "gte": ">=", "lt": "<", "lte": "<="}
 		op, ok := ops[n.Op]
 		if !ok {
-			return "", assetdomain.ErrRule
+			return "", asset_domain.ErrRule
 		}
 		if (field == "starred" || field == "kind" || field == "connectionId" || field == "parentId" || field == "name") && n.Op != "eq" && n.Op != "ne" {
-			return "", assetdomain.ErrRule
+			return "", asset_domain.ErrRule
 		}
 		args = append(args, value)
 		// 路径取反也应包含 parent_id 为 NULL 的顶层条目。

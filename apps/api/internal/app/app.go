@@ -11,13 +11,15 @@ import (
 	"time"
 
 	"github.com/devin/oh-my-workbench/api/internal/config"
+	"github.com/devin/oh-my-workbench/api/internal/platform/agentruntime"
 	"github.com/devin/oh-my-workbench/api/internal/platform/cache"
 	"github.com/devin/oh-my-workbench/api/internal/platform/database"
 	"github.com/devin/oh-my-workbench/api/internal/platform/outbound"
 	"github.com/devin/oh-my-workbench/api/internal/repository"
-	assetservice "github.com/devin/oh-my-workbench/api/internal/service/assets"
-	mailservice "github.com/devin/oh-my-workbench/api/internal/service/mail"
-	settingsservice "github.com/devin/oh-my-workbench/api/internal/service/settings"
+	agent_service "github.com/devin/oh-my-workbench/api/internal/service/agent"
+	asset_service "github.com/devin/oh-my-workbench/api/internal/service/assets"
+	mail_service "github.com/devin/oh-my-workbench/api/internal/service/mail"
+	settings_service "github.com/devin/oh-my-workbench/api/internal/service/settings"
 	"github.com/devin/oh-my-workbench/api/migrations"
 )
 
@@ -37,18 +39,29 @@ func Run() error {
 	}
 	defer rdb.Close()
 	repos := repository.New(db, rdb)
-	systemSettings := settingsservice.NewSystemService(repos)
+	runtimeClient, err := agentruntime.NewClient(agentruntime.SocketPath())
+	if err != nil {
+		return err
+	}
+	defer runtimeClient.Close()
+	systemSettings := settings_service.NewSystemService(repos)
 	runtime, err := systemSettings.Initialize(context.Background())
 	if err != nil {
 		return err
 	}
-	proxySettings, err := settingsservice.NewProxyService(repos, runtime.CredentialEncryptionKey)
+	agentService, err := agent_service.NewService(repos, agent_service.Options{
+		Runtime: runtimeClient, CredentialEncryptionKey: runtime.CredentialEncryptionKey,
+	})
+	if err != nil {
+		return err
+	}
+	proxySettings, err := settings_service.NewProxyService(repos, runtime.CredentialEncryptionKey)
 	if err != nil {
 		return err
 	}
 	routes := outbound.NewRoutes(proxySettings.ProxyURL, nil)
 	defer routes.Close()
-	mailbox, err := mailservice.NewService(repos, mailservice.Options{
+	mailbox, err := mail_service.NewService(repos, mail_service.Options{
 		Routes:        routes,
 		EncryptionKey: runtime.MailEncryptionKey, VAPIDPublicKey: runtime.VAPIDPublicKey,
 		VAPIDPrivateKey: runtime.VAPIDPrivateKey, VAPIDSubject: runtime.PushSubject,
@@ -58,7 +71,7 @@ func Run() error {
 		return err
 	}
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
-	assetService, err := assetservice.NewService(repos, assetservice.Options{
+	assetService, err := asset_service.NewService(repos, asset_service.Options{
 		EncryptionKey: runtime.CredentialEncryptionKey, ConverterURL: runtime.ConverterURL, Routes: routes,
 		ConverterAddress: systemSettings.ConverterURL,
 	})
@@ -67,7 +80,7 @@ func Run() error {
 		return err
 	}
 	defer stop()
-	router, err := newRouter(repos, mailbox, proxySettings, systemSettings, runtime.JWTSecret, assetService)
+	router, err := newRouter(repos, mailbox, proxySettings, systemSettings, runtime.JWTSecret, agentService, assetService)
 	if err != nil {
 		return err
 	}

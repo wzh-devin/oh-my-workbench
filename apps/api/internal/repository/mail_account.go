@@ -8,7 +8,7 @@ import (
 	"gorm.io/gorm"
 	"gorm.io/gorm/clause"
 
-	maildomain "github.com/devin/oh-my-workbench/api/internal/domain/mail"
+	mail_domain "github.com/devin/oh-my-workbench/api/internal/domain/mail"
 )
 
 type MailAccountView struct {
@@ -58,14 +58,14 @@ func (r *MailAccountRepository) SaveAccount(ctx context.Context, account MailAcc
 				return err
 			}
 			if count >= 20 {
-				return maildomain.ErrInvalid
+				return mail_domain.ErrInvalid
 			}
 			var duplicate int64
 			if err := tx.Model(&MailAccount{}).Where("user_id = ? AND lower(email) = lower(?)", account.UserID, account.Email).Count(&duplicate).Error; err != nil {
 				return err
 			}
 			if duplicate != 0 {
-				return maildomain.ErrDuplicate
+				return mail_domain.ErrDuplicate
 			}
 			if err := tx.Create(&account).Error; err != nil {
 				return err
@@ -79,7 +79,7 @@ func (r *MailAccountRepository) SaveAccount(ctx context.Context, account MailAcc
 				return result.Error
 			}
 			if result.RowsAffected == 0 {
-				return maildomain.ErrConflict
+				return mail_domain.ErrConflict
 			}
 		}
 		return tx.Model(&MailSyncJob{}).Where("account_id = ? AND status IN ?", account.ID, []string{"queued", "running"}).
@@ -118,7 +118,7 @@ func (r *MailAccountRepository) RenewListener(ctx context.Context, a MailAccount
 		return result.Error
 	}
 	if result.RowsAffected == 0 {
-		return maildomain.ErrLease
+		return mail_domain.ErrLease
 	}
 	return nil
 }
@@ -131,7 +131,7 @@ func (r *MailAccountRepository) leased(ctx context.Context, id int64, token stri
 			return err
 		}
 		if !a.Enabled || a.LeaseToken == nil || *a.LeaseToken != token || a.LeaseUntil == nil || !a.LeaseUntil.After(time.Now()) {
-			return maildomain.ErrLease
+			return mail_domain.ErrLease
 		}
 		return work(tx, a)
 	})

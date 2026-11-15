@@ -118,7 +118,8 @@ export const useWorkbenchQuery = <T>(
   schema: z.ZodType<T>,
   initial: T,
   body?: unknown,
-  module = "dashboard"
+  module = "dashboard",
+  enabled = true
 ) => {
   const { userId } = useTodos(),
     bodyKey = JSON.stringify(body),
@@ -132,7 +133,7 @@ export const useWorkbenchQuery = <T>(
   })
   const reload = () => setAttempt((n) => n + 1)
   useEffect(() => {
-    if (!userId) return
+    if (!userId || !enabled) return
     const controller = new AbortController(),
       timer = setTimeout(() => {
         void workbenchRequest(
@@ -164,19 +165,22 @@ export const useWorkbenchQuery = <T>(
       clearTimeout(timer)
       controller.abort()
     }
-  }, [path, schema, key, userId, bodyKey, attempt, initial])
-  useEffect(
-    () =>
-      onResourceChange(["todos", "mail", "assets"] as ResourceModule[], () =>
-        setAttempt((n) => n + 1)
-      ),
-    []
-  )
-  useEffect(() => onPageResume(() => setAttempt((n) => n + 1)), [])
-  useEffect(
-    () => onListRefresh(module, () => setAttempt((n) => n + 1)),
-    [module]
-  )
+  }, [path, schema, key, userId, bodyKey, attempt, initial, enabled])
+  useEffect(() => {
+    if (!enabled) return
+    return onResourceChange(
+      ["todos", "mail", "assets"] as ResourceModule[],
+      () => setAttempt((n) => n + 1)
+    )
+  }, [enabled])
+  useEffect(() => {
+    if (!enabled) return
+    return onPageResume(() => setAttempt((n) => n + 1))
+  }, [enabled])
+  useEffect(() => {
+    if (!enabled) return
+    return onListRefresh(module, () => setAttempt((n) => n + 1))
+  }, [module, enabled])
   return {
     ...(result.key === key && result.userId === userId
       ? result

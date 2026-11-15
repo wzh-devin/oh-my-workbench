@@ -2,7 +2,7 @@
 
 import * as React from "react"
 import { cn } from "cn"
-import * as RechartsPrimitive from "recharts"
+import * as recharts_primitive from "recharts"
 import type { TooltipValueType } from "recharts"
 
 // Format: { THEME_NAME: CSS_SELECTOR }
@@ -48,7 +48,7 @@ function ChartContainer({
 }: React.ComponentProps<"div"> & {
   config: ChartConfig
   children: React.ComponentProps<
-    typeof RechartsPrimitive.ResponsiveContainer
+    typeof recharts_primitive.ResponsiveContainer
   >["children"]
   initialDimension?: {
     width: number
@@ -70,11 +70,11 @@ function ChartContainer({
         {...props}
       >
         <ChartStyle id={chartId} config={config} />
-        <RechartsPrimitive.ResponsiveContainer
+        <recharts_primitive.ResponsiveContainer
           initialDimension={initialDimension}
         >
           {children}
-        </RechartsPrimitive.ResponsiveContainer>
+        </recharts_primitive.ResponsiveContainer>
       </div>
     </ChartContext.Provider>
   )
@@ -113,7 +113,7 @@ ${colorConfig
   )
 }
 
-const ChartTooltip = RechartsPrimitive.Tooltip
+const ChartTooltip = recharts_primitive.Tooltip
 
 function ChartTooltipContent({
   active,
@@ -129,7 +129,7 @@ function ChartTooltipContent({
   color,
   nameKey,
   labelKey,
-}: React.ComponentProps<typeof RechartsPrimitive.Tooltip> &
+}: React.ComponentProps<typeof recharts_primitive.Tooltip> &
   React.ComponentProps<"div"> & {
     hideLabel?: boolean
     hideIndicator?: boolean
@@ -137,7 +137,7 @@ function ChartTooltipContent({
     nameKey?: string
     labelKey?: string
   } & Omit<
-    RechartsPrimitive.DefaultTooltipContentProps<
+    recharts_primitive.DefaultTooltipContentProps<
       TooltipValueType,
       TooltipNameType
     >,
@@ -269,7 +269,7 @@ function ChartTooltipContent({
   )
 }
 
-const ChartLegend = RechartsPrimitive.Legend
+const ChartLegend = recharts_primitive.Legend
 
 function ChartLegendContent({
   className,
@@ -280,7 +280,7 @@ function ChartLegendContent({
 }: React.ComponentProps<"div"> & {
   hideIcon?: boolean
   nameKey?: string
-} & RechartsPrimitive.DefaultLegendContentProps) {
+} & recharts_primitive.DefaultLegendContentProps) {
   const { config } = useChart()
 
   if (!payload?.length) {

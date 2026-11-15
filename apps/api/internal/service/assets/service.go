@@ -2,7 +2,6 @@ package assets
 
 import (
 	"context"
-	"crypto/aes"
 	"crypto/cipher"
 	"encoding/json"
 	"fmt"
@@ -15,11 +14,11 @@ import (
 
 	"golang.org/x/net/proxy"
 
-	assetdomain "github.com/devin/oh-my-workbench/api/internal/domain/assets"
-	assetreq "github.com/devin/oh-my-workbench/api/internal/domain/req/assets"
+	asset_domain "github.com/devin/oh-my-workbench/api/internal/domain/assets"
+	asset_req "github.com/devin/oh-my-workbench/api/internal/domain/req/assets"
 	"github.com/devin/oh-my-workbench/api/internal/platform/outbound"
 	"github.com/devin/oh-my-workbench/api/internal/repository"
-	s3service "github.com/devin/oh-my-workbench/api/internal/service/s3"
+	s3_service "github.com/devin/oh-my-workbench/api/internal/service/s3"
 	"github.com/devin/oh-my-workbench/api/internal/shared/credentialkey"
 )
 
@@ -41,7 +40,7 @@ type Service struct {
 	converterURL     string
 	converterAddress func(context.Context) (string, error)
 	dialer           proxy.ContextDialer
-	objects          *s3service.Service
+	objects          *s3_service.Service
 	converterClient  *http.Client
 	routes           *outbound.Routes
 	thumbnailCursor  int64 // 仅旧文件补齐协程读写；当前页入队不依赖此游标。
@@ -61,17 +60,13 @@ func NewService(repo *repository.Store, options Options) (*Service, error) {
 	if s.routes == nil {
 		s.routes = outbound.NewRoutes(nil, s.dialer)
 	}
-	s.objects = s3service.NewService(s.routes, s.dialer)
+	s.objects = s3_service.NewService(s.routes, s.dialer)
 	key, err := credentialkey.Decode(options.EncryptionKey)
 	if err != nil {
 		return nil, fmt.Errorf("工作台凭证密钥初始化失败: %w", err)
 	}
 	if len(key) != 0 {
-		block, err := aes.NewCipher(key)
-		if err != nil {
-			return nil, err
-		}
-		s.cipher, err = cipher.NewGCM(block)
+		s.cipher, err = credentialkey.NewCipher(key)
 		if err != nil {
 			return nil, err
 		}
@@ -80,7 +75,7 @@ func NewService(repo *repository.Store, options Options) (*Service, error) {
 		s.converterURL = "http://127.0.0.1:13039"
 	}
 	if s.converterURL != "" {
-		if _, err := s3service.EndpointURL(s.converterURL); err != nil {
+		if _, err := s3_service.EndpointURL(s.converterURL); err != nil {
 			return nil, fmt.Errorf("Office 转换服务地址无效: %w", err)
 		}
 	}
@@ -95,42 +90,42 @@ func (s *Service) converterBase(ctx context.Context) (string, error) {
 }
 
 func validPrefix(value string) bool {
-	if !assetdomain.ValidText(value, 200) || strings.Trim(value, "/") != value {
+	if !asset_domain.ValidText(value, 200) || strings.Trim(value, "/") != value {
 		return false
 	}
 	for _, segment := range strings.Split(value, "/") {
-		if !assetdomain.ValidName(segment) {
+		if !asset_domain.ValidName(segment) {
 			return false
 		}
 	}
 	return true
 }
 
-func (s *Service) SaveConnection(ctx context.Context, userID, id int64, input assetreq.SaveConnectionRequest) (repository.AssetConnection, error) {
+func (s *Service) SaveConnection(ctx context.Context, userID, id int64, input asset_req.SaveConnectionRequest) (repository.AssetConnection, error) {
 	input.Name = strings.TrimSpace(input.Name)
 	input.PublicEndpoint = strings.TrimSpace(input.PublicEndpoint)
 	if input.AddressingStyle == "" {
 		input.AddressingStyle = "path"
 	}
 	if input.AddressingStyle != "path" && input.AddressingStyle != "virtual" {
-		return repository.AssetConnection{}, assetdomain.ErrInvalid
+		return repository.AssetConnection{}, asset_domain.ErrInvalid
 	}
 	if input.PublicEndpoint != "" {
-		publicURL, err := s3service.EndpointURL(input.PublicEndpoint)
-		if err != nil || !s3service.ValidEndpoint(publicURL) {
-			return repository.AssetConnection{}, assetdomain.ErrEndpoint
+		publicURL, err := s3_service.EndpointURL(input.PublicEndpoint)
+		if err != nil || !s3_service.ValidEndpoint(publicURL) {
+			return repository.AssetConnection{}, asset_domain.ErrEndpoint
 		}
 		input.PublicEndpoint = publicURL.String()
 	}
-	u, err := s3service.EndpointURL(input.Endpoint)
-	if err != nil || !assetdomain.ValidText(input.Name, 100) || !bucketPattern.MatchString(input.Bucket) || strings.Contains(input.Bucket, "..") || len(input.Region) > 64 || !validPrefix(input.Prefix) {
-		return repository.AssetConnection{}, assetdomain.ErrInvalid
+	u, err := s3_service.EndpointURL(input.Endpoint)
+	if err != nil || !asset_domain.ValidText(input.Name, 100) || !bucketPattern.MatchString(input.Bucket) || strings.Contains(input.Bucket, "..") || len(input.Region) > 64 || !validPrefix(input.Prefix) {
+		return repository.AssetConnection{}, asset_domain.ErrInvalid
 	}
 	if s.cipher == nil {
-		return repository.AssetConnection{}, assetdomain.ErrDisabled
+		return repository.AssetConnection{}, asset_domain.ErrDisabled
 	}
-	if !s3service.ValidEndpoint(u) {
-		return repository.AssetConnection{}, assetdomain.ErrEndpoint
+	if !s3_service.ValidEndpoint(u) {
+		return repository.AssetConnection{}, asset_domain.ErrEndpoint
 	}
 	var saved repository.AssetConnection
 	err = s.repo.AssetEntry.Write(ctx, userID, func(r *repository.Store) error {
@@ -142,7 +137,7 @@ func (s *Service) SaveConnection(ctx context.Context, userID, id int64, input as
 				return err
 			}
 			if input.Version != c.Version {
-				return assetdomain.ErrConflict
+				return asset_domain.ErrConflict
 			}
 			if c.Endpoint != u.String() || c.Bucket != input.Bucket || c.Prefix != input.Prefix || c.Region != input.Region {
 				used, err := r.AssetConnection.ConnectionUsed(userID, id)
@@ -150,7 +145,7 @@ func (s *Service) SaveConnection(ctx context.Context, userID, id int64, input as
 					return err
 				}
 				if used {
-					return fmt.Errorf("%w：已有内容时不能改变对象定位", assetdomain.ErrConflict)
+					return fmt.Errorf("%w：已有内容时不能改变对象定位", asset_domain.ErrConflict)
 				}
 			}
 			c.Version++
@@ -165,8 +160,8 @@ func (s *Service) SaveConnection(ctx context.Context, userID, id int64, input as
 		c.Enabled = input.Enabled
 		c.UpdatedAt = time.Now().UTC()
 		if input.AccessKey != "" || input.SecretKey != "" {
-			if !assetdomain.ValidText(input.AccessKey, 256) || !assetdomain.ValidText(input.SecretKey, 512) {
-				return assetdomain.ErrInvalid
+			if !asset_domain.ValidText(input.AccessKey, 256) || !asset_domain.ValidText(input.SecretKey, 512) {
+				return asset_domain.ErrInvalid
 			}
 			c.CredentialCiphertext, err = s.encrypt(c, input.AccessKey, input.SecretKey)
 			if err != nil {
@@ -175,7 +170,7 @@ func (s *Service) SaveConnection(ctx context.Context, userID, id int64, input as
 			c.LastCheckedAt = nil
 			c.LastError = ""
 		} else if id == 0 {
-			return assetdomain.ErrInvalid
+			return asset_domain.ErrInvalid
 		}
 		if err := r.AssetConnection.SaveConnection(&c); err != nil {
 			return err
@@ -197,7 +192,7 @@ func (s *Service) Views(ctx context.Context, userID int64) ([]repository.AssetVi
 
 func (s *Service) DeleteView(ctx context.Context, userID, id int64, version int) error {
 	if version < 1 {
-		return assetdomain.ErrInvalid
+		return asset_domain.ErrInvalid
 	}
 	return s.repo.AssetView.DeleteView(ctx, userID, id, version)
 }
@@ -212,7 +207,7 @@ func (s *Service) LookupUpload(ctx context.Context, userID int64, key string) ([
 
 func (s *Service) ControlUpload(ctx context.Context, userID, id int64, status string, version int) (repository.AssetUpload, error) {
 	if status != "cleaning" && (version < 1 || !repository.AssetsContains([]string{"paused", "uploading"}, status)) {
-		return repository.AssetUpload{}, assetdomain.ErrInvalid
+		return repository.AssetUpload{}, asset_domain.ErrInvalid
 	}
 	return s.repo.AssetUpload.ControlUpload(ctx, userID, id, status, version)
 }
@@ -225,7 +220,7 @@ func (s *Service) Operation(ctx context.Context, userID, id int64) (repository.A
 	return s.repo.AssetOperation.Operation(ctx, userID, id)
 }
 
-func (s *Service) ImportMetadata(ctx context.Context, userID int64, input []assetreq.ImportEntryRequest) error {
+func (s *Service) ImportMetadata(ctx context.Context, userID int64, input []asset_req.ImportEntryRequest) error {
 	return s.repo.AssetEntry.ImportMetadata(ctx, userID, input)
 }
 
@@ -283,15 +278,15 @@ func (s *Service) Overview(ctx context.Context, userID int64) (repository.AssetO
 	return s.repo.AssetEntry.Overview(ctx, userID)
 }
 
-func (s *Service) Query(ctx context.Context, userID int64, input assetreq.EntryPageRequest) (repository.AssetPage, error) {
+func (s *Service) Query(ctx context.Context, userID int64, input asset_req.EntryPageRequest) (repository.AssetPage, error) {
 	if input.Page < 0 || input.PageSize < 1 || input.PageSize > 200 || utf8.RuneCountInString(input.Search) > 200 {
-		return repository.AssetPage{}, assetdomain.ErrInvalid
+		return repository.AssetPage{}, asset_domain.ErrInvalid
 	}
-	if !assetdomain.ValidSort(input.Sort) && input.Sort != "" {
-		return repository.AssetPage{}, assetdomain.ErrInvalid
+	if !asset_domain.ValidSort(input.Sort) && input.Sort != "" {
+		return repository.AssetPage{}, asset_domain.ErrInvalid
 	}
 	if len(input.FilterQuery) == 0 {
-		input.FilterQuery = json.RawMessage(assetdomain.AlwaysRule)
+		input.FilterQuery = json.RawMessage(asset_domain.AlwaysRule)
 	}
 	if _, _, err := repository.AssetsRuleSQL(input.FilterQuery); err != nil {
 		return repository.AssetPage{}, err
@@ -303,40 +298,40 @@ func (s *Service) Query(ctx context.Context, userID int64, input assetreq.EntryP
 	return result, err
 }
 
-func (s *Service) SaveEntry(ctx context.Context, userID, id int64, input assetreq.SaveEntryRequest) (repository.AssetEntry, error) {
-	if input.Name != nil && !assetdomain.ValidName(*input.Name) {
-		return repository.AssetEntry{}, assetdomain.ErrInvalid
+func (s *Service) SaveEntry(ctx context.Context, userID, id int64, input asset_req.SaveEntryRequest) (repository.AssetEntry, error) {
+	if input.Name != nil && !asset_domain.ValidName(*input.Name) {
+		return repository.AssetEntry{}, asset_domain.ErrInvalid
 	}
-	if input.LegacyID != nil && !assetdomain.ValidText(*input.LegacyID, 100) {
-		return repository.AssetEntry{}, assetdomain.ErrInvalid
+	if input.LegacyID != nil && !asset_domain.ValidText(*input.LegacyID, 100) {
+		return repository.AssetEntry{}, asset_domain.ErrInvalid
 	}
 	return s.repo.AssetEntry.SaveEntry(ctx, userID, id, input)
 }
 
-func (s *Service) Batch(ctx context.Context, userID int64, input assetreq.BatchRequest) (repository.AssetOperation, error) {
-	if len(input.Entries) == 0 || len(input.Entries) > 200 || !assetdomain.ValidText(input.RequestKey, 64) {
-		return repository.AssetOperation{}, assetdomain.ErrInvalid
+func (s *Service) Batch(ctx context.Context, userID int64, input asset_req.BatchRequest) (repository.AssetOperation, error) {
+	if len(input.Entries) == 0 || len(input.Entries) > 200 || !asset_domain.ValidText(input.RequestKey, 64) {
+		return repository.AssetOperation{}, asset_domain.ErrInvalid
 	}
 	seen := map[int64]bool{}
 	for _, entry := range input.Entries {
-		id, err := assetdomain.ParseID(entry.ID)
+		id, err := asset_domain.ParseID(entry.ID)
 		if err != nil || entry.Version < 1 || seen[id] {
-			return repository.AssetOperation{}, assetdomain.ErrInvalid
+			return repository.AssetOperation{}, asset_domain.ErrInvalid
 		}
 		seen[id] = true
 	}
 	switch input.Action {
 	case "move", "copy", "trash", "restore", "delete", "star":
 	default:
-		return repository.AssetOperation{}, assetdomain.ErrInvalid
+		return repository.AssetOperation{}, asset_domain.ErrInvalid
 	}
 	return s.repo.AssetEntry.Batch(ctx, userID, input)
 }
 
-func (s *Service) SaveView(ctx context.Context, userID, id int64, input assetreq.SaveViewRequest) (repository.AssetView, error) {
+func (s *Service) SaveView(ctx context.Context, userID, id int64, input asset_req.SaveViewRequest) (repository.AssetView, error) {
 	input.Name = strings.TrimSpace(input.Name)
-	if !assetdomain.ValidText(strings.TrimSpace(input.Name), 100) || !viewIcons[input.Icon] || !assetdomain.ValidSort(input.Sort) {
-		return repository.AssetView{}, assetdomain.ErrInvalid
+	if !asset_domain.ValidText(strings.TrimSpace(input.Name), 100) || !viewIcons[input.Icon] || !asset_domain.ValidSort(input.Sort) {
+		return repository.AssetView{}, asset_domain.ErrInvalid
 	}
 	if _, _, err := repository.AssetsRuleSQL(input.FilterQuery); err != nil {
 		return repository.AssetView{}, err

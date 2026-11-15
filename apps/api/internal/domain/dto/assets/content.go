@@ -4,7 +4,7 @@ import (
 	"io"
 	"time"
 
-	s3dto "github.com/devin/oh-my-workbench/api/internal/domain/dto/s3"
+	s3_dto "github.com/devin/oh-my-workbench/api/internal/domain/dto/s3"
 )
 
 type Content struct {
@@ -12,10 +12,10 @@ type Content struct {
 	Name, Type, ETag  string
 	Size              int64
 	ModifiedAt        time.Time
-	ConnectionID      int64        `json:"-"`
-	ConnectionVersion int          `json:"-"`
-	PublicEndpoint    string       `json:"-"`
-	Storage           s3dto.Config `json:"-"`
+	ConnectionID      int64         `json:"-"`
+	ConnectionVersion int           `json:"-"`
+	PublicEndpoint    string        `json:"-"`
+	Storage           s3_dto.Config `json:"-"`
 	ObjectKey         string
 	ObjectVersionID   string
 }

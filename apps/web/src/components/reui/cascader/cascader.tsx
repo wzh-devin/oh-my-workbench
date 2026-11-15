@@ -76,7 +76,7 @@ import type {
   CascaderSearchScope,
   CascaderSelectable,
 } from "@/components/reui/cascader/cascader-types"
-import { Combobox as ComboboxPrimitive } from "@base-ui/react"
+import { Combobox as combobox_primitive } from "@base-ui/react"
 import { mergeProps } from "@base-ui/react/merge-props"
 import { useRender } from "@base-ui/react/use-render"
 
@@ -1914,7 +1914,7 @@ function Cascader<T>({
   const handleComboboxValueChange = React.useCallback(
     (
       next: CascaderNode<T> | CascaderNode<T>[] | null,
-      details: ComboboxPrimitive.Root.ChangeEventDetails
+      details: combobox_primitive.Root.ChangeEventDetails
     ) => {
       if (!multiple) {
         const node = Array.isArray(next) ? (next[0] ?? null) : next
@@ -2009,7 +2009,10 @@ function Cascader<T>({
   )
 
   const handleOpenChange = React.useCallback(
-    (nextOpen: boolean, details: ComboboxPrimitive.Root.ChangeEventDetails) => {
+    (
+      nextOpen: boolean,
+      details: combobox_primitive.Root.ChangeEventDetails
+    ) => {
       if (details.isCanceled) return
 
       // Escape closes ONE popup at a time. `Combobox` builds no `FloatingTree`,
@@ -2197,7 +2200,7 @@ function Cascader<T>({
           <CascaderRenderContext.Provider
             value={renderContext as unknown as CascaderRenderContextValue}
           >
-            <ComboboxPrimitive.Root
+            <combobox_primitive.Root
               items={renderedItems}
               /* The empty frame that resets the highlight. See the comment above. */
               filteredItems={swapping ? EMPTY : comboboxItems}
@@ -2236,7 +2239,7 @@ function Cascader<T>({
               // de-duping store anything that has to re-render.
               onItemHighlighted={(
                 item: CascaderNode<T> | undefined,
-                details: ComboboxPrimitive.Root.HighlightEventDetails
+                details: combobox_primitive.Root.HighlightEventDetails
               ) => {
                 highlightedRef.current = item ?? null
                 highlightStore.set({
@@ -2249,7 +2252,7 @@ function Cascader<T>({
               }}
             >
               {children}
-            </ComboboxPrimitive.Root>
+            </combobox_primitive.Root>
           </CascaderRenderContext.Provider>
         </CascaderHighlightContext.Provider>
       </CascaderStateContext.Provider>
@@ -2266,7 +2269,7 @@ function Cascader<T>({
  * `onBlur`, the "touched" signal, lands here too. */
 export interface CascaderTriggerProps
   extends
-    ComboboxPrimitive.Trigger.Props,
+    combobox_primitive.Trigger.Props,
     Pick<React.ComponentPropsWithRef<"button">, "ref"> {
   /** Hides the trailing chevron, for a trigger that supplies its own. */
   showIcon?: boolean
@@ -2315,7 +2318,7 @@ function CascaderTrigger({
   })
 
   return (
-    <ComboboxPrimitive.Trigger
+    <combobox_primitive.Trigger
       ref={setTrigger}
       data-slot="cascader-trigger"
       /* Conditional spread: an explicit `undefined` would DELETE whatever a
@@ -2330,7 +2333,7 @@ function CascaderTrigger({
           className={`${TRIGGER_ICON_CLASS} pointer-events-none shrink-0`}
         />
       ) : null}
-    </ComboboxPrimitive.Trigger>
+    </combobox_primitive.Trigger>
   )
 }
 
@@ -2378,7 +2381,7 @@ export function useCascaderAnchor() {
 
 export interface CascaderChipsProps
   extends
-    Omit<ComboboxPrimitive.Chips.Props, "children">,
+    Omit<combobox_primitive.Chips.Props, "children">,
     Pick<React.ComponentPropsWithRef<"div">, "ref"> {
   /** Shown in place of the chips when nothing is selected. */
   placeholder?: React.ReactNode
@@ -2466,7 +2469,7 @@ function CascaderChips({
   const content = typeof children === "function" ? children(nodes) : children
 
   return (
-    <ComboboxPrimitive.Chips
+    <combobox_primitive.Chips
       data-slot="cascader-chips"
       /* An unnamed `role="toolbar"` announces as just "toolbar". */
       aria-label={labels.chipsLabel}
@@ -2498,12 +2501,12 @@ function CascaderChips({
             />
           ))
         ))}
-    </ComboboxPrimitive.Chips>
+    </combobox_primitive.Chips>
   )
 }
 
 export interface CascaderChipProps extends Omit<
-  ComboboxPrimitive.Chip.Props,
+  combobox_primitive.Chip.Props,
   "children"
 > {
   node: CascaderNode
@@ -2523,11 +2526,11 @@ export interface CascaderChipProps extends Omit<
 
 /** Base UI hands its chip handlers events carrying the veto hook. */
 type CascaderChipKeyEvent = Parameters<
-  NonNullable<ComboboxPrimitive.Chip.Props["onKeyDown"]>
+  NonNullable<combobox_primitive.Chip.Props["onKeyDown"]>
 >[0]
 
 type CascaderChipRemoveClickEvent = Parameters<
-  NonNullable<ComboboxPrimitive.ChipRemove.Props["onClick"]>
+  NonNullable<combobox_primitive.ChipRemove.Props["onClick"]>
 >[0]
 
 /** One chip. Removal goes through Base UI's `ChipRemove`, which reports the
@@ -2558,7 +2561,7 @@ function CascaderChip({
     : node.label
 
   return (
-    <ComboboxPrimitive.Chip
+    <combobox_primitive.Chip
       data-slot="cascader-chip"
       /* Keyboard half of `onRemove`: Base UI's chip removes ITSELF by position
          on Backspace/Delete, the arithmetic a condensed chip must not use. The
@@ -2581,7 +2584,7 @@ function CascaderChip({
     >
       {children ?? <span className="truncate">{label}</span>}
       {showRemove ? (
-        <ComboboxPrimitive.ChipRemove
+        <combobox_primitive.ChipRemove
           data-slot="cascader-chip-remove"
           /* Named after what the chip DISPLAYS, not the bare node label, or
              two disambiguated chips both announce "Remove Created at". */
@@ -2598,9 +2601,9 @@ function CascaderChip({
           className={CHIP_REMOVE_CLASS}
         >
           <XIcon className="pointer-events-none" />
-        </ComboboxPrimitive.ChipRemove>
+        </combobox_primitive.ChipRemove>
       ) : null}
-    </ComboboxPrimitive.Chip>
+    </combobox_primitive.Chip>
   )
 }
 
@@ -2610,12 +2613,12 @@ function CascaderChip({
 
 export interface CascaderContentProps
   extends
-    ComboboxPrimitive.Popup.Props,
+    combobox_primitive.Popup.Props,
     /** Positioner surface forwarded as-is, so an unusual anchor does not force
      * a rebuild of the content stack. No `trackAnchor`: Base UI 1.5.0 has
      * none. */
     Pick<
-      ComboboxPrimitive.Positioner.Props,
+      combobox_primitive.Positioner.Props,
       | "side"
       | "align"
       | "sideOffset"
@@ -2627,7 +2630,7 @@ export interface CascaderContentProps
       | "positionMethod"
     >,
     /** Where the portal mounts, for a shadow root or a scoped stacking context. */
-    Pick<ComboboxPrimitive.Portal.Props, "container"> {}
+    Pick<combobox_primitive.Portal.Props, "container"> {}
 
 /** Portal + Positioner + floating panel. Unlike shadcn's `ComboboxContent` it
  * does NOT clamp the popup to the anchor width (a cascader panel is routinely
@@ -2685,10 +2688,10 @@ function CascaderContent({
   return (
     // Conditional spreads throughout: `mergeProps` iterates own keys, so an
     // explicit `undefined` reads as "deleted" rather than "not supplied".
-    <ComboboxPrimitive.Portal
+    <combobox_primitive.Portal
       {...(container !== undefined ? { container } : null)}
     >
-      <ComboboxPrimitive.Positioner
+      <combobox_primitive.Positioner
         side={side}
         sideOffset={sideOffset}
         align={align}
@@ -2700,7 +2703,7 @@ function CascaderContent({
         {...(positionMethod !== undefined ? { positionMethod } : null)}
         className="isolate z-50"
       >
-        <ComboboxPrimitive.Popup
+        <combobox_primitive.Popup
           ref={setPopup}
           data-slot="cascader-content"
           /* Marks a menu surface for the docs design-system picker. An
@@ -2716,8 +2719,8 @@ function CascaderContent({
           )}
           {...props}
         />
-      </ComboboxPrimitive.Positioner>
-    </ComboboxPrimitive.Portal>
+      </combobox_primitive.Positioner>
+    </combobox_primitive.Portal>
   )
 }
 
@@ -2782,7 +2785,7 @@ function CascaderPanel({ className, ...props }: CascaderPanelProps) {
 /* -------------------------------------------------------------------------- */
 
 export interface CascaderListProps extends Omit<
-  ComboboxPrimitive.List.Props,
+  combobox_primitive.List.Props,
   "style"
 > {
   /** Applied to the OUTER shell, which owns the height, so an inline
@@ -2843,7 +2846,7 @@ function CascaderList({
         )}
       >
         <ScrollArea className={CASCADER_SCROLL_CLASS}>
-          <ComboboxPrimitive.List
+          <combobox_primitive.List
             data-slot="cascader-list"
             /* Base UI names the list nothing, so every mode shipped an unnamed
                listbox. The level's parent is the name; the root borrows one. */
@@ -2875,7 +2878,7 @@ function CascaderList({
 /*                              Empty / Loading                               */
 /* -------------------------------------------------------------------------- */
 
-export interface CascaderEmptyProps extends ComboboxPrimitive.Empty.Props {
+export interface CascaderEmptyProps extends combobox_primitive.Empty.Props {
   /** @deprecated Ignored: the loading surface no longer draws skeletons. They
    * promised a shape the level might not have and cost a second layout; the
    * progress lives on the branch row instead. Kept so call sites compile. */
@@ -2934,7 +2937,7 @@ function CascaderEmpty({
   }
 
   return (
-    <ComboboxPrimitive.Empty
+    <combobox_primitive.Empty
       data-slot="cascader-empty"
       data-state={state?.error ? "error" : state?.loading ? "loading" : "empty"}
       className={cn(EMPTY_CLASS, className)}
@@ -2948,11 +2951,11 @@ function CascaderEmpty({
       {...props}
     >
       {body}
-    </ComboboxPrimitive.Empty>
+    </combobox_primitive.Empty>
   )
 }
 
-export type CascaderStatusProps = ComboboxPrimitive.Status.Props
+export type CascaderStatusProps = combobox_primitive.Status.Props
 
 /**
  * Polite live region for the current level and result count, which drill-down
@@ -2968,13 +2971,13 @@ function CascaderStatus({
   const { announcement } = useCascaderState()
 
   return (
-    <ComboboxPrimitive.Status
+    <combobox_primitive.Status
       data-slot="cascader-status"
       className={cn("sr-only", className)}
       {...props}
     >
       {children ?? announcement}
-    </ComboboxPrimitive.Status>
+    </combobox_primitive.Status>
   )
 }
 

@@ -1,6 +1,6 @@
 import {
   CURRENT_USER,
-  TEAM_MEMBERS as TEAM_MEMBERS_ALL,
+  TEAM_MEMBERS as team_members_all,
 } from "@/lib/workspace/team"
 import { WORKFLOWS, type Workflow } from "@/lib/workspace/workflows"
 
@@ -43,9 +43,8 @@ export type TeamMember = {
 
 // Who else is in the workspace right now: three teammates, never the
 // signed-in user, who is in the account menu.
-export const TEAM_MEMBERS: TeamMember[] = TEAM_MEMBERS_ALL.filter(
-  (member) => member.id !== CURRENT_USER.id
-)
+export const TEAM_MEMBERS: TeamMember[] = team_members_all
+  .filter((member) => member.id !== CURRENT_USER.id)
   .slice(0, 3)
   .map((member) => ({
     src: member.avatarSrc,

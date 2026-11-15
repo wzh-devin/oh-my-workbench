@@ -1,6 +1,6 @@
 import { useEffect, useRef } from "react"
 import { useReducedMotion } from "motion/react"
-import { init, use as registerCharts, type ComposeOption } from "echarts/core"
+import { init, use as register_charts, type ComposeOption } from "echarts/core"
 import { PieChart, type PieSeriesOption } from "echarts/charts"
 import {
   TooltipComponent,
@@ -10,7 +10,7 @@ import { SVGRenderer } from "echarts/renderers"
 import { formatSize } from "@/features/workbench/model"
 import type { StorageStatistics } from "./preview-client"
 
-registerCharts([PieChart, TooltipComponent, SVGRenderer])
+register_charts([PieChart, TooltipComponent, SVGRenderer])
 
 /** 仅管理图表实例与容器生命周期，统计请求仍由页面负责。 */
 export default function StorageComposition({
