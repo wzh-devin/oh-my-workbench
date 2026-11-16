@@ -21,7 +21,7 @@ export type CatalogModel = {
   configJson: Buffer
 }
 
-export type Probe = {
+export type TestResult = {
   adapterRevision: string
   checks: {
     name: string

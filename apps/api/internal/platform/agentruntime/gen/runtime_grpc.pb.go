@@ -19,10 +19,10 @@ import (
 const _ = grpc.SupportPackageIsVersion9
 
 const (
-	ModelRuntime_Health_FullMethodName        = "/workbench.agent.v1.ModelRuntime/Health"
-	ModelRuntime_ListModels_FullMethodName    = "/workbench.agent.v1.ModelRuntime/ListModels"
-	ModelRuntime_ProbeProvider_FullMethodName = "/workbench.agent.v1.ModelRuntime/ProbeProvider"
-	ModelRuntime_ProbeModel_FullMethodName    = "/workbench.agent.v1.ModelRuntime/ProbeModel"
+	ModelRuntime_Health_FullMethodName       = "/workbench.agent.v1.ModelRuntime/Health"
+	ModelRuntime_ListModels_FullMethodName   = "/workbench.agent.v1.ModelRuntime/ListModels"
+	ModelRuntime_TestProvider_FullMethodName = "/workbench.agent.v1.ModelRuntime/TestProvider"
+	ModelRuntime_TestModel_FullMethodName    = "/workbench.agent.v1.ModelRuntime/TestModel"
 )
 
 // ModelRuntimeClient is the client API for ModelRuntime service.
@@ -31,8 +31,8 @@ const (
 type ModelRuntimeClient interface {
 	Health(ctx context.Context, in *HealthRequest, opts ...grpc.CallOption) (*HealthResponse, error)
 	ListModels(ctx context.Context, in *ProviderSnapshot, opts ...grpc.CallOption) (*CatalogResponse, error)
-	ProbeProvider(ctx context.Context, in *ProviderSnapshot, opts ...grpc.CallOption) (*ProbeResponse, error)
-	ProbeModel(ctx context.Context, in *ModelSnapshot, opts ...grpc.CallOption) (*ProbeResponse, error)
+	TestProvider(ctx context.Context, in *ProviderSnapshot, opts ...grpc.CallOption) (*TestResponse, error)
+	TestModel(ctx context.Context, in *ModelSnapshot, opts ...grpc.CallOption) (*TestResponse, error)
 }
 
 type modelRuntimeClient struct {
@@ -63,20 +63,20 @@ func (c *modelRuntimeClient) ListModels(ctx context.Context, in *ProviderSnapsho
 	return out, nil
 }
 
-func (c *modelRuntimeClient) ProbeProvider(ctx context.Context, in *ProviderSnapshot, opts ...grpc.CallOption) (*ProbeResponse, error) {
+func (c *modelRuntimeClient) TestProvider(ctx context.Context, in *ProviderSnapshot, opts ...grpc.CallOption) (*TestResponse, error) {
 	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
-	out := new(ProbeResponse)
-	err := c.cc.Invoke(ctx, ModelRuntime_ProbeProvider_FullMethodName, in, out, cOpts...)
+	out := new(TestResponse)
+	err := c.cc.Invoke(ctx, ModelRuntime_TestProvider_FullMethodName, in, out, cOpts...)
 	if err != nil {
 		return nil, err
 	}
 	return out, nil
 }
 
-func (c *modelRuntimeClient) ProbeModel(ctx context.Context, in *ModelSnapshot, opts ...grpc.CallOption) (*ProbeResponse, error) {
+func (c *modelRuntimeClient) TestModel(ctx context.Context, in *ModelSnapshot, opts ...grpc.CallOption) (*TestResponse, error) {
 	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
-	out := new(ProbeResponse)
-	err := c.cc.Invoke(ctx, ModelRuntime_ProbeModel_FullMethodName, in, out, cOpts...)
+	out := new(TestResponse)
+	err := c.cc.Invoke(ctx, ModelRuntime_TestModel_FullMethodName, in, out, cOpts...)
 	if err != nil {
 		return nil, err
 	}
@@ -89,8 +89,8 @@ func (c *modelRuntimeClient) ProbeModel(ctx context.Context, in *ModelSnapshot, 
 type ModelRuntimeServer interface {
 	Health(context.Context, *HealthRequest) (*HealthResponse, error)
 	ListModels(context.Context, *ProviderSnapshot) (*CatalogResponse, error)
-	ProbeProvider(context.Context, *ProviderSnapshot) (*ProbeResponse, error)
-	ProbeModel(context.Context, *ModelSnapshot) (*ProbeResponse, error)
+	TestProvider(context.Context, *ProviderSnapshot) (*TestResponse, error)
+	TestModel(context.Context, *ModelSnapshot) (*TestResponse, error)
 	mustEmbedUnimplementedModelRuntimeServer()
 }
 
@@ -107,11 +107,11 @@ func (UnimplementedModelRuntimeServer) Health(context.Context, *HealthRequest) (
 func (UnimplementedModelRuntimeServer) ListModels(context.Context, *ProviderSnapshot) (*CatalogResponse, error) {
 	return nil, status.Error(codes.Unimplemented, "method ListModels not implemented")
 }
-func (UnimplementedModelRuntimeServer) ProbeProvider(context.Context, *ProviderSnapshot) (*ProbeResponse, error) {
-	return nil, status.Error(codes.Unimplemented, "method ProbeProvider not implemented")
+func (UnimplementedModelRuntimeServer) TestProvider(context.Context, *ProviderSnapshot) (*TestResponse, error) {
+	return nil, status.Error(codes.Unimplemented, "method TestProvider not implemented")
 }
-func (UnimplementedModelRuntimeServer) ProbeModel(context.Context, *ModelSnapshot) (*ProbeResponse, error) {
-	return nil, status.Error(codes.Unimplemented, "method ProbeModel not implemented")
+func (UnimplementedModelRuntimeServer) TestModel(context.Context, *ModelSnapshot) (*TestResponse, error) {
+	return nil, status.Error(codes.Unimplemented, "method TestModel not implemented")
 }
 func (UnimplementedModelRuntimeServer) mustEmbedUnimplementedModelRuntimeServer() {}
 func (UnimplementedModelRuntimeServer) testEmbeddedByValue()                      {}
@@ -170,38 +170,38 @@ func _ModelRuntime_ListModels_Handler(srv interface{}, ctx context.Context, dec 
 	return interceptor(ctx, in, info, handler)
 }
 
-func _ModelRuntime_ProbeProvider_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+func _ModelRuntime_TestProvider_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
 	in := new(ProviderSnapshot)
 	if err := dec(in); err != nil {
 		return nil, err
 	}
 	if interceptor == nil {
-		return srv.(ModelRuntimeServer).ProbeProvider(ctx, in)
+		return srv.(ModelRuntimeServer).TestProvider(ctx, in)
 	}
 	info := &grpc.UnaryServerInfo{
 		Server:     srv,
-		FullMethod: ModelRuntime_ProbeProvider_FullMethodName,
+		FullMethod: ModelRuntime_TestProvider_FullMethodName,
 	}
 	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
-		return srv.(ModelRuntimeServer).ProbeProvider(ctx, req.(*ProviderSnapshot))
+		return srv.(ModelRuntimeServer).TestProvider(ctx, req.(*ProviderSnapshot))
 	}
 	return interceptor(ctx, in, info, handler)
 }
 
-func _ModelRuntime_ProbeModel_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+func _ModelRuntime_TestModel_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
 	in := new(ModelSnapshot)
 	if err := dec(in); err != nil {
 		return nil, err
 	}
 	if interceptor == nil {
-		return srv.(ModelRuntimeServer).ProbeModel(ctx, in)
+		return srv.(ModelRuntimeServer).TestModel(ctx, in)
 	}
 	info := &grpc.UnaryServerInfo{
 		Server:     srv,
-		FullMethod: ModelRuntime_ProbeModel_FullMethodName,
+		FullMethod: ModelRuntime_TestModel_FullMethodName,
 	}
 	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
-		return srv.(ModelRuntimeServer).ProbeModel(ctx, req.(*ModelSnapshot))
+		return srv.(ModelRuntimeServer).TestModel(ctx, req.(*ModelSnapshot))
 	}
 	return interceptor(ctx, in, info, handler)
 }
@@ -222,12 +222,12 @@ var ModelRuntime_ServiceDesc = grpc.ServiceDesc{
 			Handler:    _ModelRuntime_ListModels_Handler,
 		},
 		{
-			MethodName: "ProbeProvider",
-			Handler:    _ModelRuntime_ProbeProvider_Handler,
+			MethodName: "TestProvider",
+			Handler:    _ModelRuntime_TestProvider_Handler,
 		},
 		{
-			MethodName: "ProbeModel",
-			Handler:    _ModelRuntime_ProbeModel_Handler,
+			MethodName: "TestModel",
+			Handler:    _ModelRuntime_TestModel_Handler,
 		},
 	},
 	Streams:  []grpc.StreamDesc{},

@@ -25,7 +25,7 @@ type CatalogModel struct {
 	Config  json.RawMessage
 }
 
-type ProbeCheck struct {
+type TestCheck struct {
 	Name      string
 	Status    string
 	TestedAt  string
@@ -33,7 +33,7 @@ type ProbeCheck struct {
 	Message   string
 }
 
-type Probe struct {
+type TestResult struct {
 	AdapterRevision string
-	Checks          []ProbeCheck
+	Checks          []TestCheck
 }

@@ -7,9 +7,9 @@ import type { HealthRequest as _workbench_agent_v1_HealthRequest, HealthRequest_
 import type { HealthResponse as _workbench_agent_v1_HealthResponse, HealthResponse__Output as _workbench_agent_v1_HealthResponse__Output } from './workbench/agent/v1/HealthResponse.ts';
 import type { ModelRuntimeClient as _workbench_agent_v1_ModelRuntimeClient, ModelRuntimeDefinition as _workbench_agent_v1_ModelRuntimeDefinition } from './workbench/agent/v1/ModelRuntime.ts';
 import type { ModelSnapshot as _workbench_agent_v1_ModelSnapshot, ModelSnapshot__Output as _workbench_agent_v1_ModelSnapshot__Output } from './workbench/agent/v1/ModelSnapshot.ts';
-import type { ProbeCheck as _workbench_agent_v1_ProbeCheck, ProbeCheck__Output as _workbench_agent_v1_ProbeCheck__Output } from './workbench/agent/v1/ProbeCheck.ts';
-import type { ProbeResponse as _workbench_agent_v1_ProbeResponse, ProbeResponse__Output as _workbench_agent_v1_ProbeResponse__Output } from './workbench/agent/v1/ProbeResponse.ts';
 import type { ProviderSnapshot as _workbench_agent_v1_ProviderSnapshot, ProviderSnapshot__Output as _workbench_agent_v1_ProviderSnapshot__Output } from './workbench/agent/v1/ProviderSnapshot.ts';
+import type { TestCheck as _workbench_agent_v1_TestCheck, TestCheck__Output as _workbench_agent_v1_TestCheck__Output } from './workbench/agent/v1/TestCheck.ts';
+import type { TestResponse as _workbench_agent_v1_TestResponse, TestResponse__Output as _workbench_agent_v1_TestResponse__Output } from './workbench/agent/v1/TestResponse.ts';
 
 type SubtypeConstructor<Constructor extends new (...args: any) => any, Subtype> = {
   new(...args: ConstructorParameters<Constructor>): Subtype;
@@ -25,9 +25,9 @@ export interface ProtoGrpcType {
         HealthResponse: MessageTypeDefinition<_workbench_agent_v1_HealthResponse, _workbench_agent_v1_HealthResponse__Output>
         ModelRuntime: SubtypeConstructor<typeof grpc.Client, _workbench_agent_v1_ModelRuntimeClient> & { service: _workbench_agent_v1_ModelRuntimeDefinition }
         ModelSnapshot: MessageTypeDefinition<_workbench_agent_v1_ModelSnapshot, _workbench_agent_v1_ModelSnapshot__Output>
-        ProbeCheck: MessageTypeDefinition<_workbench_agent_v1_ProbeCheck, _workbench_agent_v1_ProbeCheck__Output>
-        ProbeResponse: MessageTypeDefinition<_workbench_agent_v1_ProbeResponse, _workbench_agent_v1_ProbeResponse__Output>
         ProviderSnapshot: MessageTypeDefinition<_workbench_agent_v1_ProviderSnapshot, _workbench_agent_v1_ProviderSnapshot__Output>
+        TestCheck: MessageTypeDefinition<_workbench_agent_v1_TestCheck, _workbench_agent_v1_TestCheck__Output>
+        TestResponse: MessageTypeDefinition<_workbench_agent_v1_TestResponse, _workbench_agent_v1_TestResponse__Output>
       }
     }
   }

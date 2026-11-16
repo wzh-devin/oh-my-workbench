@@ -63,10 +63,10 @@ func provider(in agent_dto.ProviderSnapshot) *runtime_v1.ProviderSnapshot {
 		Protocol: in.Protocol, ConfigJson: in.Config, CredentialsJson: in.Credentials}
 }
 
-func probe(out *runtime_v1.ProbeResponse) agent_dto.Probe {
-	result := agent_dto.Probe{AdapterRevision: out.AdapterRevision, Checks: make([]agent_dto.ProbeCheck, 0, len(out.Checks))}
+func testResult(out *runtime_v1.TestResponse) agent_dto.TestResult {
+	result := agent_dto.TestResult{AdapterRevision: out.AdapterRevision, Checks: make([]agent_dto.TestCheck, 0, len(out.Checks))}
 	for _, check := range out.Checks {
-		result.Checks = append(result.Checks, agent_dto.ProbeCheck{Name: check.Name, Status: check.Status,
+		result.Checks = append(result.Checks, agent_dto.TestCheck{Name: check.Name, Status: check.Status,
 			TestedAt: check.TestedAt, ErrorCode: check.ErrorCode, Message: check.Message})
 	}
 	return result
@@ -86,26 +86,26 @@ func (c *Client) ListModels(ctx context.Context, in agent_dto.ProviderSnapshot) 
 	return result, nil
 }
 
-func (c *Client) ProbeProvider(ctx context.Context, in agent_dto.ProviderSnapshot) (agent_dto.Probe, error) {
+func (c *Client) TestProvider(ctx context.Context, in agent_dto.ProviderSnapshot) (agent_dto.TestResult, error) {
 	ctx, cancel := context.WithTimeout(ctx, 120*time.Second)
 	defer cancel()
-	out, err := c.rpc.ProbeProvider(ctx, provider(in))
+	out, err := c.rpc.TestProvider(ctx, provider(in))
 	if err != nil {
-		return agent_dto.Probe{}, rpcError(err)
+		return agent_dto.TestResult{}, rpcError(err)
 	}
-	return probe(out), nil
+	return testResult(out), nil
 }
 
-func (c *Client) ProbeModel(ctx context.Context, in agent_dto.ModelSnapshot) (agent_dto.Probe, error) {
+func (c *Client) TestModel(ctx context.Context, in agent_dto.ModelSnapshot) (agent_dto.TestResult, error) {
 	ctx, cancel := context.WithTimeout(ctx, 120*time.Second)
 	defer cancel()
-	out, err := c.rpc.ProbeModel(ctx, &runtime_v1.ModelSnapshot{Provider: provider(in.Provider),
+	out, err := c.rpc.TestModel(ctx, &runtime_v1.ModelSnapshot{Provider: provider(in.Provider),
 		ModelConfigId: in.ModelConfigID, ModelId: in.ModelID, ConfigRevision: in.ConfigRevision,
 		ConfigJson: in.Config, Checks: in.Checks})
 	if err != nil {
-		return agent_dto.Probe{}, rpcError(err)
+		return agent_dto.TestResult{}, rpcError(err)
 	}
-	return probe(out), nil
+	return testResult(out), nil
 }
 
 func rpcError(err error) error {

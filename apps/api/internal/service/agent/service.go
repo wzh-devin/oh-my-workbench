@@ -18,8 +18,8 @@ import (
 // Runtime 隔离传输细节；模型目录和实际调用只由 Node 模型服务负责。
 type Runtime interface {
 	ListModels(context.Context, agent_dto.ProviderSnapshot) ([]agent_dto.CatalogModel, error)
-	ProbeProvider(context.Context, agent_dto.ProviderSnapshot) (agent_dto.Probe, error)
-	ProbeModel(context.Context, agent_dto.ModelSnapshot) (agent_dto.Probe, error)
+	TestProvider(context.Context, agent_dto.ProviderSnapshot) (agent_dto.TestResult, error)
+	TestModel(context.Context, agent_dto.ModelSnapshot) (agent_dto.TestResult, error)
 }
 
 type Service struct {
@@ -50,25 +50,18 @@ func NewService(repos *repository.Store, options Options) (*Service, error) {
 }
 
 func (s *Service) applyCredential(providerID int64, current []byte, input *agent_req.CredentialRequest) ([]byte, bool, error) {
+	if err := validateCredential(input); err != nil {
+		return nil, false, err
+	}
 	if input == nil {
 		return current, false, nil
 	}
 	switch input.Operation {
 	case "keep":
-		if input.APIKey != "" {
-			return nil, false, agent_domain.ErrInvalid
-		}
 		return current, false, nil
 	case "clear":
-		if input.APIKey != "" {
-			return nil, false, agent_domain.ErrInvalid
-		}
 		return nil, len(current) > 0, nil
 	case "replace":
-		if strings.TrimSpace(input.APIKey) == "" || len(input.APIKey) > 16384 || strings.IndexFunc(input.APIKey, unicode.IsSpace) >= 0 ||
-			strings.IndexFunc(input.APIKey, unicode.IsControl) >= 0 {
-			return nil, false, agent_domain.ErrInvalid
-		}
 		plain, err := json.Marshal(struct {
 			APIKey string `json:"apiKey"`
 		}{input.APIKey})
@@ -92,4 +85,61 @@ func (s *Service) applyCredential(providerID int64, current []byte, input *agent
 	default:
 		return nil, false, agent_domain.ErrInvalid
 	}
+}
+
+// validateCredential 由保存和测试共用，保持凭据操作和密钥格式规则一致。
+func validateCredential(input *agent_req.CredentialRequest) error {
+	if input == nil {
+		return nil
+	}
+
+	switch input.Operation {
+	case "keep", "clear":
+		if input.APIKey == "" {
+			return nil
+		}
+	case "replace":
+		key := input.APIKey
+		if key != "" && len(key) <= 16384 &&
+			strings.IndexFunc(key, unicode.IsSpace) < 0 &&
+			strings.IndexFunc(key, unicode.IsControl) < 0 {
+			return nil
+		}
+	}
+
+	return agent_domain.ErrInvalid
+}
+
+// providerCredentials 准备本次调用的明文凭据，不修改已保存的配置。
+func (s *Service) providerCredentials(
+	record repository.AgentModelProvider,
+	input *agent_req.CredentialRequest,
+) (json.RawMessage, error) {
+	if err := validateCredential(input); err != nil {
+		return nil, err
+	}
+
+	if input != nil {
+		switch input.Operation {
+		case "replace":
+			return json.Marshal(struct {
+				APIKey string `json:"apiKey"`
+			}{input.APIKey})
+		case "clear":
+			return nil, nil
+		}
+	}
+
+	if len(record.CredentialCiphertext) == 0 {
+		return nil, nil
+	}
+	plain, err := credentialkey.Decrypt(
+		s.cipher,
+		record.CredentialCiphertext,
+		agent_domain.CredentialAAD(record.ID),
+	)
+	if err != nil {
+		return nil, agent_domain.ErrUnavailable
+	}
+	return plain, nil
 }

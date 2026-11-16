@@ -31,7 +31,7 @@ const model = z.object({
 })
 const modelDetail = model.extend({ config, validation: config })
 const catalog = z.object({ modelId: z.string(), name: z.string(), config })
-const probe = z.object({
+const testResult = z.object({
   adapterRevision: z.string(),
   verificationToken: z.string().optional(),
   checks: z.array(
@@ -191,7 +191,7 @@ export const modelApi = {
     record: Provider | undefined,
     signal: AbortSignal
   ) =>
-    request("/providers/test", probe, signal, {
+    request("/providers/test", testResult, signal, {
       config,
       credential,
       ...(record ? { id: record.id, version: record.version } : {}),
@@ -202,7 +202,7 @@ export const modelApi = {
     record: Model | undefined,
     signal: AbortSignal
   ) =>
-    request("/models/test", probe, signal, {
+    request("/models/test", testResult, signal, {
       providerId: input.providerId,
       modelId: input.modelId,
       config,

@@ -1,7 +1,7 @@
 // Original file: ../../contracts/agent-runtime/v1/runtime.proto
 
 
-export interface ProbeCheck {
+export interface TestCheck {
   'name'?: (string);
   'status'?: (string);
   'testedAt'?: (string);
@@ -9,7 +9,7 @@ export interface ProbeCheck {
   'message'?: (string);
 }
 
-export interface ProbeCheck__Output {
+export interface TestCheck__Output {
   'name': (string);
   'status': (string);
   'testedAt': (string);

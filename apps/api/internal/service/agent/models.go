@@ -258,8 +258,8 @@ func (s *Service) DeleteModels(ctx context.Context, input agent_req.DeleteBatchR
 	return err
 }
 
-func (s *Service) TestModel(ctx context.Context, input agent_req.TestModelRequest) (agent_resp.ProbeResponse, error) {
-	return agent_resp.ProbeResponse{}, agent_domain.ErrNotImplemented
+func (s *Service) TestModel(ctx context.Context, input agent_req.TestModelRequest) (agent_resp.TestResponse, error) {
+	return agent_resp.TestResponse{}, agent_domain.ErrNotImplemented
 }
 
 type modelCheck struct {

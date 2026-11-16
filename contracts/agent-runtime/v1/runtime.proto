@@ -6,8 +6,8 @@ option go_package = "github.com/devin/oh-my-workbench/api/internal/platform/agen
 service ModelRuntime {
   rpc Health(HealthRequest) returns (HealthResponse);
   rpc ListModels(ProviderSnapshot) returns (CatalogResponse);
-  rpc ProbeProvider(ProviderSnapshot) returns (ProbeResponse);
-  rpc ProbeModel(ModelSnapshot) returns (ProbeResponse);
+  rpc TestProvider(ProviderSnapshot) returns (TestResponse);
+  rpc TestModel(ModelSnapshot) returns (TestResponse);
 }
 
 message HealthRequest {}
@@ -39,14 +39,14 @@ message CatalogModel {
 }
 message CatalogResponse { repeated CatalogModel models = 1; }
 
-message ProbeCheck {
+message TestCheck {
   string name = 1;
   string status = 2;
   string tested_at = 3;
   string error_code = 4;
   string message = 5;
 }
-message ProbeResponse {
+message TestResponse {
   string adapter_revision = 1;
-  repeated ProbeCheck checks = 2;
+  repeated TestCheck checks = 2;
 }

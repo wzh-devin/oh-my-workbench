@@ -367,7 +367,7 @@ func (x *CatalogResponse) GetModels() []*CatalogModel {
 	return nil
 }
 
-type ProbeCheck struct {
+type TestCheck struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	Name          string                 `protobuf:"bytes,1,opt,name=name,proto3" json:"name,omitempty"`
 	Status        string                 `protobuf:"bytes,2,opt,name=status,proto3" json:"status,omitempty"`
@@ -378,20 +378,20 @@ type ProbeCheck struct {
 	sizeCache     protoimpl.SizeCache
 }
 
-func (x *ProbeCheck) Reset() {
-	*x = ProbeCheck{}
+func (x *TestCheck) Reset() {
+	*x = TestCheck{}
 	mi := &file_runtime_proto_msgTypes[6]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
 
-func (x *ProbeCheck) String() string {
+func (x *TestCheck) String() string {
 	return protoimpl.X.MessageStringOf(x)
 }
 
-func (*ProbeCheck) ProtoMessage() {}
+func (*TestCheck) ProtoMessage() {}
 
-func (x *ProbeCheck) ProtoReflect() protoreflect.Message {
+func (x *TestCheck) ProtoReflect() protoreflect.Message {
 	mi := &file_runtime_proto_msgTypes[6]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
@@ -403,68 +403,68 @@ func (x *ProbeCheck) ProtoReflect() protoreflect.Message {
 	return mi.MessageOf(x)
 }
 
-// Deprecated: Use ProbeCheck.ProtoReflect.Descriptor instead.
-func (*ProbeCheck) Descriptor() ([]byte, []int) {
+// Deprecated: Use TestCheck.ProtoReflect.Descriptor instead.
+func (*TestCheck) Descriptor() ([]byte, []int) {
 	return file_runtime_proto_rawDescGZIP(), []int{6}
 }
 
-func (x *ProbeCheck) GetName() string {
+func (x *TestCheck) GetName() string {
 	if x != nil {
 		return x.Name
 	}
 	return ""
 }
 
-func (x *ProbeCheck) GetStatus() string {
+func (x *TestCheck) GetStatus() string {
 	if x != nil {
 		return x.Status
 	}
 	return ""
 }
 
-func (x *ProbeCheck) GetTestedAt() string {
+func (x *TestCheck) GetTestedAt() string {
 	if x != nil {
 		return x.TestedAt
 	}
 	return ""
 }
 
-func (x *ProbeCheck) GetErrorCode() string {
+func (x *TestCheck) GetErrorCode() string {
 	if x != nil {
 		return x.ErrorCode
 	}
 	return ""
 }
 
-func (x *ProbeCheck) GetMessage() string {
+func (x *TestCheck) GetMessage() string {
 	if x != nil {
 		return x.Message
 	}
 	return ""
 }
 
-type ProbeResponse struct {
+type TestResponse struct {
 	state           protoimpl.MessageState `protogen:"open.v1"`
 	AdapterRevision string                 `protobuf:"bytes,1,opt,name=adapter_revision,json=adapterRevision,proto3" json:"adapter_revision,omitempty"`
-	Checks          []*ProbeCheck          `protobuf:"bytes,2,rep,name=checks,proto3" json:"checks,omitempty"`
+	Checks          []*TestCheck           `protobuf:"bytes,2,rep,name=checks,proto3" json:"checks,omitempty"`
 	unknownFields   protoimpl.UnknownFields
 	sizeCache       protoimpl.SizeCache
 }
 
-func (x *ProbeResponse) Reset() {
-	*x = ProbeResponse{}
+func (x *TestResponse) Reset() {
+	*x = TestResponse{}
 	mi := &file_runtime_proto_msgTypes[7]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
 
-func (x *ProbeResponse) String() string {
+func (x *TestResponse) String() string {
 	return protoimpl.X.MessageStringOf(x)
 }
 
-func (*ProbeResponse) ProtoMessage() {}
+func (*TestResponse) ProtoMessage() {}
 
-func (x *ProbeResponse) ProtoReflect() protoreflect.Message {
+func (x *TestResponse) ProtoReflect() protoreflect.Message {
 	mi := &file_runtime_proto_msgTypes[7]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
@@ -476,19 +476,19 @@ func (x *ProbeResponse) ProtoReflect() protoreflect.Message {
 	return mi.MessageOf(x)
 }
 
-// Deprecated: Use ProbeResponse.ProtoReflect.Descriptor instead.
-func (*ProbeResponse) Descriptor() ([]byte, []int) {
+// Deprecated: Use TestResponse.ProtoReflect.Descriptor instead.
+func (*TestResponse) Descriptor() ([]byte, []int) {
 	return file_runtime_proto_rawDescGZIP(), []int{7}
 }
 
-func (x *ProbeResponse) GetAdapterRevision() string {
+func (x *TestResponse) GetAdapterRevision() string {
 	if x != nil {
 		return x.AdapterRevision
 	}
 	return ""
 }
 
-func (x *ProbeResponse) GetChecks() []*ProbeCheck {
+func (x *TestResponse) GetChecks() []*TestCheck {
 	if x != nil {
 		return x.Checks
 	}
@@ -525,25 +525,23 @@ const file_runtime_proto_rawDesc = "" +
 	"\vconfig_json\x18\x03 \x01(\fR\n" +
 	"configJson\"K\n" +
 	"\x0fCatalogResponse\x128\n" +
-	"\x06models\x18\x01 \x03(\v2 .workbench.agent.v1.CatalogModelR\x06models\"\x8e\x01\n" +
-	"\n" +
-	"ProbeCheck\x12\x12\n" +
+	"\x06models\x18\x01 \x03(\v2 .workbench.agent.v1.CatalogModelR\x06models\"\x8d\x01\n" +
+	"\tTestCheck\x12\x12\n" +
 	"\x04name\x18\x01 \x01(\tR\x04name\x12\x16\n" +
 	"\x06status\x18\x02 \x01(\tR\x06status\x12\x1b\n" +
 	"\ttested_at\x18\x03 \x01(\tR\btestedAt\x12\x1d\n" +
 	"\n" +
 	"error_code\x18\x04 \x01(\tR\terrorCode\x12\x18\n" +
-	"\amessage\x18\x05 \x01(\tR\amessage\"r\n" +
-	"\rProbeResponse\x12)\n" +
-	"\x10adapter_revision\x18\x01 \x01(\tR\x0fadapterRevision\x126\n" +
-	"\x06checks\x18\x02 \x03(\v2\x1e.workbench.agent.v1.ProbeCheckR\x06checks2\xe6\x02\n" +
+	"\amessage\x18\x05 \x01(\tR\amessage\"p\n" +
+	"\fTestResponse\x12)\n" +
+	"\x10adapter_revision\x18\x01 \x01(\tR\x0fadapterRevision\x125\n" +
+	"\x06checks\x18\x02 \x03(\v2\x1d.workbench.agent.v1.TestCheckR\x06checks2\xe2\x02\n" +
 	"\fModelRuntime\x12O\n" +
 	"\x06Health\x12!.workbench.agent.v1.HealthRequest\x1a\".workbench.agent.v1.HealthResponse\x12W\n" +
 	"\n" +
-	"ListModels\x12$.workbench.agent.v1.ProviderSnapshot\x1a#.workbench.agent.v1.CatalogResponse\x12X\n" +
-	"\rProbeProvider\x12$.workbench.agent.v1.ProviderSnapshot\x1a!.workbench.agent.v1.ProbeResponse\x12R\n" +
-	"\n" +
-	"ProbeModel\x12!.workbench.agent.v1.ModelSnapshot\x1a!.workbench.agent.v1.ProbeResponseBSZQgithub.com/devin/oh-my-workbench/api/internal/platform/agentruntime/gen;runtimev1b\x06proto3"
+	"ListModels\x12$.workbench.agent.v1.ProviderSnapshot\x1a#.workbench.agent.v1.CatalogResponse\x12V\n" +
+	"\fTestProvider\x12$.workbench.agent.v1.ProviderSnapshot\x1a .workbench.agent.v1.TestResponse\x12P\n" +
+	"\tTestModel\x12!.workbench.agent.v1.ModelSnapshot\x1a .workbench.agent.v1.TestResponseBSZQgithub.com/devin/oh-my-workbench/api/internal/platform/agentruntime/gen;runtimev1b\x06proto3"
 
 var (
 	file_runtime_proto_rawDescOnce sync.Once
@@ -565,21 +563,21 @@ var file_runtime_proto_goTypes = []any{
 	(*ModelSnapshot)(nil),    // 3: workbench.agent.v1.ModelSnapshot
 	(*CatalogModel)(nil),     // 4: workbench.agent.v1.CatalogModel
 	(*CatalogResponse)(nil),  // 5: workbench.agent.v1.CatalogResponse
-	(*ProbeCheck)(nil),       // 6: workbench.agent.v1.ProbeCheck
-	(*ProbeResponse)(nil),    // 7: workbench.agent.v1.ProbeResponse
+	(*TestCheck)(nil),        // 6: workbench.agent.v1.TestCheck
+	(*TestResponse)(nil),     // 7: workbench.agent.v1.TestResponse
 }
 var file_runtime_proto_depIdxs = []int32{
 	2, // 0: workbench.agent.v1.ModelSnapshot.provider:type_name -> workbench.agent.v1.ProviderSnapshot
 	4, // 1: workbench.agent.v1.CatalogResponse.models:type_name -> workbench.agent.v1.CatalogModel
-	6, // 2: workbench.agent.v1.ProbeResponse.checks:type_name -> workbench.agent.v1.ProbeCheck
+	6, // 2: workbench.agent.v1.TestResponse.checks:type_name -> workbench.agent.v1.TestCheck
 	0, // 3: workbench.agent.v1.ModelRuntime.Health:input_type -> workbench.agent.v1.HealthRequest
 	2, // 4: workbench.agent.v1.ModelRuntime.ListModels:input_type -> workbench.agent.v1.ProviderSnapshot
-	2, // 5: workbench.agent.v1.ModelRuntime.ProbeProvider:input_type -> workbench.agent.v1.ProviderSnapshot
-	3, // 6: workbench.agent.v1.ModelRuntime.ProbeModel:input_type -> workbench.agent.v1.ModelSnapshot
+	2, // 5: workbench.agent.v1.ModelRuntime.TestProvider:input_type -> workbench.agent.v1.ProviderSnapshot
+	3, // 6: workbench.agent.v1.ModelRuntime.TestModel:input_type -> workbench.agent.v1.ModelSnapshot
 	1, // 7: workbench.agent.v1.ModelRuntime.Health:output_type -> workbench.agent.v1.HealthResponse
 	5, // 8: workbench.agent.v1.ModelRuntime.ListModels:output_type -> workbench.agent.v1.CatalogResponse
-	7, // 9: workbench.agent.v1.ModelRuntime.ProbeProvider:output_type -> workbench.agent.v1.ProbeResponse
-	7, // 10: workbench.agent.v1.ModelRuntime.ProbeModel:output_type -> workbench.agent.v1.ProbeResponse
+	7, // 9: workbench.agent.v1.ModelRuntime.TestProvider:output_type -> workbench.agent.v1.TestResponse
+	7, // 10: workbench.agent.v1.ModelRuntime.TestModel:output_type -> workbench.agent.v1.TestResponse
 	7, // [7:11] is the sub-list for method output_type
 	3, // [3:7] is the sub-list for method input_type
 	3, // [3:3] is the sub-list for extension type_name

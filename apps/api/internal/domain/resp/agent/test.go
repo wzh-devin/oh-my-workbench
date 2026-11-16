@@ -1,6 +1,6 @@
 package agent
 
-type ProbeCheckResponse struct {
+type TestCheckResponse struct {
 	Name      string `json:"name"`
 	Status    string `json:"status"`
 	TestedAt  string `json:"testedAt"`
@@ -8,8 +8,8 @@ type ProbeCheckResponse struct {
 	Message   string `json:"message,omitempty"`
 }
 
-type ProbeResponse struct {
+type TestResponse struct {
 	AdapterRevision   string               `json:"adapterRevision"`
-	Checks            []ProbeCheckResponse `json:"checks"`
+	Checks            []TestCheckResponse `json:"checks"`
 	VerificationToken string               `json:"verificationToken,omitempty"`
 }

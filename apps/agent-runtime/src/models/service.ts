@@ -1,10 +1,16 @@
+import { parseConnection } from "./connection.ts"
+import { TestFailure, toTestFailure } from "./errors.ts"
+import { getProtocolAdapter } from "./protocols/registry.ts"
 import { NotImplementedError } from "./types.ts"
 import type {
   CatalogModel,
   ModelSnapshot,
-  Probe,
+  TestResult,
   ProviderSnapshot,
 } from "./types.ts"
+
+// 超时时间配置
+const maxTestTimeoutMs = 110_000
 
 export class ModelService {
   async listModels(
@@ -12,22 +18,72 @@ export class ModelService {
     signal: AbortSignal
   ): Promise<CatalogModel[]> {
     signal.throwIfAborted()
-    // TODO(business): 从供应商接口或项目目录读取候选模型，不使用 pi 目录。
     throw new NotImplementedError()
   }
 
-  async probeProvider(
+  async testProvider(
     _input: ProviderSnapshot,
     signal: AbortSignal
-  ): Promise<Probe> {
+  ): Promise<TestResult> {
     signal.throwIfAborted()
-    // TODO(business): 校验配置并执行有限的连接/认证检查。
-    throw new NotImplementedError()
+    let reversion = "unsupported:1"
+    let deadline: AbortController | undefined
+    let timer: ReturnType<typeof setTimeout> | undefined
+    let failure: TestFailure | undefined
+
+    try {
+      const adapter = getProtocolAdapter(_input.protocol)
+      reversion = adapter.revision
+
+      const connection = parseConnection(_input)
+      deadline = new AbortController()
+      timer = setTimeout(
+        () => {
+          return deadline?.abort()
+        },
+        Math.min(connection.timeoutMs, maxTestTimeoutMs)
+      )
+      timer.unref()
+
+      const requestSignal = AbortSignal.any([signal, deadline.signal])
+      await adapter.testProvider(connection, requestSignal)
+      requestSignal.throwIfAborted()
+    } catch (error) {
+      signal.throwIfAborted()
+      if (deadline?.signal.aborted) {
+        failure = new TestFailure("TIMEOUT")
+      } else {
+        failure = toTestFailure(error)
+        if (!failure) throw error
+      }
+    } finally {
+      if (timer !== undefined) clearTimeout(timer)
+    }
+
+    signal.throwIfAborted()
+    return {
+      adapterRevision: reversion,
+      checks: [
+        {
+          name: "connection",
+          status: failure ? "failed" : "passed",
+          testedAt: new Date().toISOString(),
+          ...(failure
+            ? {
+                errorCode: failure.code,
+                message: failure.message,
+              }
+            : {}),
+        },
+      ],
+    }
   }
 
-  async probeModel(_input: ModelSnapshot, signal: AbortSignal): Promise<Probe> {
+  async testModel(
+    _input: ModelSnapshot,
+    signal: AbortSignal
+  ): Promise<TestResult> {
     signal.throwIfAborted()
-    // TODO(business): 用项目协议适配器实际调用指定 modelId，将 signal 传给 fetch。
     throw new NotImplementedError()
   }
 }

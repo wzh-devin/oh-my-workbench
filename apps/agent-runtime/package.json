@@ -10,7 +10,8 @@
   },
   "dependencies": {
     "@grpc/grpc-js": "^1.14.7",
-    "@grpc/proto-loader": "^0.8.1"
+    "@grpc/proto-loader": "^0.8.1",
+    "axios": "^1.21.1"
   },
   "devDependencies": {
     "@types/node": "^26.6.6"

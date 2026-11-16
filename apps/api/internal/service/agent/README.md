@@ -37,7 +37,7 @@ payload 字段见 `modelProof`；时间为 Unix 秒，checks.testedAt 为 RFC333
 
 ## 后续入口
 
-先完成 Node `src/models/service.ts` 的实际协议调用，再实现 Go `TestProvider`、`ListCatalog`、`TestModel` 的快照、解密、RPC 编排和签发。目录必须来自项目维护的数据或供应商接口；不能用目录命中或连接成功替代指定 modelId 的实际生成验证。
+Node 的服务商测试框架已分层：RPC 调用 `src/models/service.ts` 中的 ModelService，Service 直接编排业务，再调用 `protocols/<协议>/adapter.ts` 中的协议策略。公共 HTTP、配置解析和策略注册已提供。用户已实现 Node testProvider 与五协议连接检查，并通过实际源码的本地 HTTP 和真实 Go↔Node RPC 测试。下一步实现 Go `TestProvider` 的快照、解密、RPC 编排及版本核验；`ListCatalog`、`TestModel` 和模型验证签发继续后续实现。目录必须来自项目维护的数据或供应商接口；不能用目录命中或连接成功替代指定 modelId 的实际生成验证。
 
 ## 响应映射
 

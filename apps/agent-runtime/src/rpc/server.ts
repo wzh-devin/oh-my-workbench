@@ -71,12 +71,10 @@ export function createServer(models: ModelService): grpc.Server {
     ListModels: unary(async (input, signal) => ({
       models: await models.listModels(input, signal),
     })),
-    ProbeProvider: unary((input, signal) =>
-      models.probeProvider(input, signal)
-    ),
-    ProbeModel: unary((input, signal) => {
+    TestProvider: unary((input, signal) => models.testProvider(input, signal)),
+    TestModel: unary((input, signal) => {
       if (!input.provider) throw new Error("missing provider snapshot")
-      return models.probeModel({ ...input, provider: input.provider }, signal)
+      return models.testModel({ ...input, provider: input.provider }, signal)
     }),
   }
   const server = new grpc.Server({
