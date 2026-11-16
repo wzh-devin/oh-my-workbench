@@ -61,10 +61,22 @@ func (r *AgentModelRepository) Lock(ctx context.Context, id int64) (AgentModel, 
 	return record, agentStorageError(err)
 }
 
-func (r *AgentModelRepository) HasProvider(ctx context.Context, providerID int64) (bool, error) {
-	var record AgentModel
-	result := r.db.WithContext(ctx).Select("id").Where("provider_id = ?", providerID).Limit(1).Find(&record)
-	return result.RowsAffected > 0, agentStorageError(result.Error)
+// DeleteByProviders 由 Service 在锁定全部服务商后调用；返回实际删除的模型 ID，供同一事务清理默认引用。
+func (r *AgentModelRepository) DeleteByProviders(ctx context.Context, providerIDs []int64) ([]int64, error) {
+	if len(providerIDs) == 0 {
+		return nil, nil
+	}
+	var records []AgentModel
+	err := r.db.WithContext(ctx).Clauses(clause.Returning{Columns: []clause.Column{{Name: "id"}}}).
+		Where("provider_id IN ?", providerIDs).Delete(&records).Error
+	if err != nil {
+		return nil, agentStorageError(err)
+	}
+	ids := make([]int64, len(records))
+	for i, record := range records {
+		ids[i] = record.ID
+	}
+	return ids, nil
 }
 
 func (r *AgentModelRepository) Create(ctx context.Context, record *AgentModel) error {
@@ -91,6 +103,18 @@ func (r *AgentModelRepository) Update(ctx context.Context, record AgentModel, ve
 
 func (r *AgentModelRepository) Delete(ctx context.Context, id int64, version int) error {
 	result := r.db.WithContext(ctx).Where("id = ? AND version = ?", id, version).Delete(&AgentModel{})
+	if result.Error != nil {
+		return agentStorageError(result.Error)
+	}
+	if result.RowsAffected != 1 {
+		return agent_domain.ErrConflict
+	}
+	return nil
+}
+
+// RecordValidation 更新已保存配置的验证结果，不修改配置或编辑版本。
+func (r *AgentModelRepository) RecordValidation(ctx context.Context, id int64, version int, validation json.RawMessage) error {
+	result := r.db.WithContext(ctx).Model(&AgentModel{}).Where("id = ? AND version = ?", id, version).Update("validation", validation)
 	if result.Error != nil {
 		return agentStorageError(result.Error)
 	}

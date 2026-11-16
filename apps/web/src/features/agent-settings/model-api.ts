@@ -43,6 +43,11 @@ const testResult = z.object({
     })
   ),
 })
+const preferences = z.object({
+  defaultModelId: id.nullable(),
+  version: z.number().int().nonnegative(),
+})
+export type ModelPreferences = z.infer<typeof preferences>
 export type Provider = z.infer<typeof provider>
 export type ProviderDetail = z.infer<typeof providerDetail>
 export type Model = z.infer<typeof model>
@@ -65,6 +70,19 @@ type ModelInput = {
   modelId: string
   name: string
   enabled: boolean
+}
+
+export type WorkspaceProviderInput = ProviderInput & {
+  id?: string
+  version?: number
+  credential: Credential
+}
+export type WorkspaceModelInput = Omit<ModelInput, "providerId"> & {
+  id?: string
+  version?: number
+  config?: Config
+  checks: string[]
+  verify?: boolean
 }
 
 /** 所有模型数据来自 API；边界验证信封与字符串 ID，凭据仅随显式操作发送。 */
@@ -92,13 +110,15 @@ async function request<T>(
   const payload: unknown = await response.json().catch(() => null)
   if (!response.ok) {
     if (response.status === 501) throw new Error("此功能尚未开放")
-    if (response.status === 409)
-      throw new Error("配置已变化或存在关联，请重新加载后重试")
     const error = z
       .object({ message: z.string().min(1).max(200) })
       .safeParse(payload)
     throw new Error(
-      error.success ? error.data.message : "模型服务暂不可用，请重试"
+      error.success
+        ? error.data.message
+        : response.status === 409
+          ? "模型配置已变化或重复，请重新加载后重试"
+          : "模型服务暂不可用，请重试"
     )
   }
   const parsed = z
@@ -109,6 +129,37 @@ async function request<T>(
 }
 
 export const modelApi = {
+  workspaceCatalog: (provider: WorkspaceProviderInput, signal: AbortSignal) =>
+    request("/providers/catalog", z.array(catalog), signal, provider),
+  testWorkspaceModel: (
+    provider: WorkspaceProviderInput,
+    model: WorkspaceModelInput,
+    signal: AbortSignal
+  ) =>
+    request("/providers/test-model", testResult, signal, { provider, model }),
+  saveWorkspace: (
+    provider: WorkspaceProviderInput,
+    models: WorkspaceModelInput[],
+    removed: { id: string; version: number }[],
+    signal: AbortSignal
+  ) =>
+    request(
+      "/providers/workspace",
+      z.object({ provider: providerDetail, models: z.array(modelDetail) }),
+      signal,
+      { provider, models, removed }
+    ),
+  preferences: (signal: AbortSignal) =>
+    request("/preferences", preferences, signal),
+  savePreferences: (
+    defaultModelId: string,
+    version: number,
+    signal: AbortSignal
+  ) =>
+    request("/preferences/save", preferences, signal, {
+      defaultModelId,
+      version,
+    }),
   providers: async (signal: AbortSignal) => {
     const records = await request("/providers", z.array(provider), signal)
     // 列表摘要没有 URL/连接检查，读取已有详情接口以保留页面原有内容。
@@ -200,13 +251,14 @@ export const modelApi = {
     input: ModelInput,
     config: Config,
     record: Model | undefined,
-    signal: AbortSignal
+    signal: AbortSignal,
+    checks: string[] = ["generation"]
   ) =>
     request("/models/test", testResult, signal, {
       providerId: input.providerId,
       modelId: input.modelId,
       config,
-      checks: ["generation"],
+      checks,
       ...(record ? { id: record.id, version: record.version } : {}),
     }),
 }

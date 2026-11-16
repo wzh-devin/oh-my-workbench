@@ -1,3 +1,4 @@
+import { TestFailure } from "../models/errors.ts"
 import * as grpc from "@grpc/grpc-js"
 import { loadSync } from "@grpc/proto-loader"
 import { fileURLToPath } from "node:url"
@@ -50,7 +51,12 @@ function unary<I, O>(
             code:
               error instanceof NotImplementedError
                 ? grpc.status.UNIMPLEMENTED
-                : grpc.status.INTERNAL,
+                : error instanceof TestFailure
+                  ? error.code === "INVALID_CONFIG" ||
+                    error.code === "UNSUPPORTED_PROTOCOL"
+                    ? grpc.status.INVALID_ARGUMENT
+                    : grpc.status.UNAVAILABLE
+                  : grpc.status.INTERNAL,
             details:
               error instanceof NotImplementedError
                 ? "模型业务尚未实现"

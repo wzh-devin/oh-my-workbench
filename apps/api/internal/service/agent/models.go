@@ -253,13 +253,13 @@ func (s *Service) DeleteModels(ctx context.Context, input agent_req.DeleteBatchR
 				return err
 			}
 		}
-		return nil
+		ids := make([]int64, len(items))
+		for i, item := range items {
+			ids[i] = item.ID
+		}
+		return tx.SystemSetting.ClearAgentDefaultModel(ctx, ids)
 	})
 	return err
-}
-
-func (s *Service) TestModel(ctx context.Context, input agent_req.TestModelRequest) (agent_resp.TestResponse, error) {
-	return agent_resp.TestResponse{}, agent_domain.ErrNotImplemented
 }
 
 type modelCheck struct {
@@ -338,6 +338,8 @@ func modelStatus(provider repository.AgentModelProvider, model repository.AgentM
 }
 
 type modelProof struct {
+	ModelConfigID    string                `json:"modelConfigId,omitempty"`
+	ModelVersion     int                   `json:"modelVersion,omitempty"`
 	ProviderID       string                `json:"providerId"`
 	ProviderRevision int                   `json:"providerRevision"`
 	ModelID          string                `json:"modelId"`
@@ -393,6 +395,9 @@ func (s *Service) verifyModel(token string, provider repository.AgentModelProvid
 	}
 	if proof.ExpiresAt <= now.Unix() || proof.ProviderID != strconv.FormatInt(provider.ID, 10) ||
 		proof.ProviderRevision != provider.ConfigRevision || proof.ModelID != model.ModelID {
+		return nil, agent_domain.ErrConflict
+	}
+	if proof.ModelConfigID != "" && (proof.ModelConfigID != strconv.FormatInt(model.ID, 10) || proof.ModelVersion != model.Version) {
 		return nil, agent_domain.ErrConflict
 	}
 	raw, adapterRevision, err := modelExecution(provider, model)

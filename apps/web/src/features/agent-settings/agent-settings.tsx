@@ -50,15 +50,18 @@ export function AgentSettings() {
         </div>
       </InnerPanel>
       <section
+        data-agent-model-settings={section === "models" || undefined}
         data-agent-settings
         aria-label={item.label}
-        className="mx-auto flex w-full max-w-3xl flex-col gap-6 py-4"
+        className={`mx-auto flex w-full max-w-3xl flex-col py-4 ${section === "models" ? "gap-4" : "gap-6"}`}
       >
-        <div className="flex flex-wrap items-center gap-2">
-          <h1 className="text-base font-semibold tracking-tight">
-            {item.label}
-          </h1>
-        </div>
+        {section !== "models" && (
+          <div className="flex flex-wrap items-center gap-2">
+            <h1 className="text-base font-semibold tracking-tight">
+              {item.label}
+            </h1>
+          </div>
+        )}
         {section === "models" && <ModelServices />}
         {section === "plugins" && <PluginMarketplace />}
         {section === "storage" && <StorageUsage />}

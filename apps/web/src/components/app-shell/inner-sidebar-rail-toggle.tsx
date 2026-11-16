@@ -20,6 +20,7 @@ export function InnerSidebarRailToggle({ absent }: { absent?: boolean }) {
         render={
           <button
             type="button"
+            data-inner-sidebar-rail-toggle
             aria-label={label}
             onClick={toggle}
             className="group/rail fixed top-1/2 z-30 hidden h-12 w-7 -translate-y-1/2 cursor-pointer items-center pl-2 transition-[left] duration-200 ease-linear outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-1 motion-reduce:transition-none lg:flex"

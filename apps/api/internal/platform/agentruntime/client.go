@@ -63,13 +63,19 @@ func provider(in agent_dto.ProviderSnapshot) *runtime_v1.ProviderSnapshot {
 		Protocol: in.Protocol, ConfigJson: in.Config, CredentialsJson: in.Credentials}
 }
 
-func testResult(out *runtime_v1.TestResponse) agent_dto.TestResult {
+func testResult(out *runtime_v1.TestResponse, expected ...string) (agent_dto.TestResult, error) {
+	if out == nil {
+		return agent_dto.TestResult{}, agent_domain.ErrUnavailable
+	}
 	result := agent_dto.TestResult{AdapterRevision: out.AdapterRevision, Checks: make([]agent_dto.TestCheck, 0, len(out.Checks))}
 	for _, check := range out.Checks {
+		if check == nil {
+			return agent_dto.TestResult{}, agent_domain.ErrUnavailable
+		}
 		result.Checks = append(result.Checks, agent_dto.TestCheck{Name: check.Name, Status: check.Status,
 			TestedAt: check.TestedAt, ErrorCode: check.ErrorCode, Message: check.Message})
 	}
-	return result
+	return result, result.Validate(expected...)
 }
 
 func (c *Client) ListModels(ctx context.Context, in agent_dto.ProviderSnapshot) ([]agent_dto.CatalogModel, error) {
@@ -79,8 +85,16 @@ func (c *Client) ListModels(ctx context.Context, in agent_dto.ProviderSnapshot) 
 	if err != nil {
 		return nil, rpcError(err)
 	}
+	if out == nil || len(out.Models) > 2000 {
+		return nil, agent_domain.ErrUnavailable
+	}
 	result := make([]agent_dto.CatalogModel, 0, len(out.Models))
+	seen := make(map[string]bool)
 	for _, model := range out.Models {
+		if model == nil || seen[model.ModelId] || agent_domain.ValidateModel(model.ModelId, model.Name, model.ConfigJson) != nil {
+			return nil, agent_domain.ErrUnavailable
+		}
+		seen[model.ModelId] = true
 		result = append(result, agent_dto.CatalogModel{ModelID: model.ModelId, Name: model.Name, Config: model.ConfigJson})
 	}
 	return result, nil
@@ -93,7 +107,7 @@ func (c *Client) TestProvider(ctx context.Context, in agent_dto.ProviderSnapshot
 	if err != nil {
 		return agent_dto.TestResult{}, rpcError(err)
 	}
-	return testResult(out), nil
+	return testResult(out, "connection")
 }
 
 func (c *Client) TestModel(ctx context.Context, in agent_dto.ModelSnapshot) (agent_dto.TestResult, error) {
@@ -105,7 +119,13 @@ func (c *Client) TestModel(ctx context.Context, in agent_dto.ModelSnapshot) (age
 	if err != nil {
 		return agent_dto.TestResult{}, rpcError(err)
 	}
-	return testResult(out), nil
+	checks := []string{"generation"}
+	for _, check := range in.Checks {
+		if check != "generation" {
+			checks = append(checks, check)
+		}
+	}
+	return testResult(out, checks...)
 }
 
 func rpcError(err error) error {

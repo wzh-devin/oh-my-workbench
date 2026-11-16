@@ -141,6 +141,7 @@ func (s *Service) DeleteProviders(ctx context.Context, input agent_req.DeleteBat
 		return err
 	}
 	err = s.repository.AgentModelProvider.Write(ctx, func(tx *repository.Store) error {
+		providerIDs := make([]int64, 0, len(items))
 		for _, item := range items {
 			record, err := tx.AgentModelProvider.Lock(ctx, item.ID)
 			if err != nil {
@@ -149,12 +150,17 @@ func (s *Service) DeleteProviders(ctx context.Context, input agent_req.DeleteBat
 			if record.Version != item.Version {
 				return agent_domain.ErrConflict
 			}
-			exists, err := tx.AgentModel.HasProvider(ctx, item.ID)
-			if err != nil {
+			providerIDs = append(providerIDs, item.ID)
+		}
+		// 服务商拥有其模型；先锁定并复核全部服务商，再删除模型，最后清理偏好。
+		// 模型新增/迁移同样先锁服务商，因此并发写入不会留下孤儿模型。
+		modelIDs, err := tx.AgentModel.DeleteByProviders(ctx, providerIDs)
+		if err != nil {
+			return err
+		}
+		if len(modelIDs) > 0 {
+			if err := tx.SystemSetting.ClearAgentDefaultModel(ctx, modelIDs); err != nil {
 				return err
-			}
-			if exists {
-				return agent_domain.ErrConflict
 			}
 		}
 		for _, item := range items {
@@ -249,6 +255,60 @@ func (s *Service) TestProvider(ctx context.Context, input agent_req.TestProvider
 		}
 	}
 
+	if err := result.Validate("connection"); err != nil {
+		return response, err
+	}
+	// 只有测试的配置和凭据与已保存记录相同，才能更新列表的连接状态。
+	if input.ID != nil {
+		savedConfig, err := agent_domain.ProviderExecutionConfig(record.Config)
+		if err != nil {
+			return response, err
+		}
+		testedConfig, err := agent_domain.ProviderExecutionConfig(config)
+		if err != nil {
+			return response, err
+		}
+		savedCredentials, err := s.providerCredentials(record, nil)
+		if err != nil {
+			return response, err
+		}
+		if len(savedCredentials) == 0 {
+			savedCredentials = json.RawMessage(`{}`)
+		}
+		if bytes.Equal(savedConfig, testedConfig) && bytes.Equal(savedCredentials, snapshot.Credentials) {
+			testedAt, err := time.Parse(time.RFC3339Nano, result.Checks[0].TestedAt)
+			if err != nil {
+				return response, agent_domain.ErrUnavailable
+			}
+			err = s.repository.AgentModelProvider.Write(ctx, func(tx *repository.Store) error {
+				current, err := tx.AgentModelProvider.Lock(ctx, record.ID)
+				if err != nil {
+					return err
+				}
+				if current.Version != record.Version {
+					return agent_domain.ErrConflict
+				}
+				var previous struct {
+					Checks map[string]modelCheck `json:"checks"`
+				}
+				if json.Unmarshal(current.Validation, &previous) == nil && previous.Checks["connection"].TestedAt.After(testedAt) {
+					return agent_domain.ErrConflict
+				}
+				validation, err := json.Marshal(struct {
+					ProviderRevision int                   `json:"providerRevision"`
+					AdapterRevision  string                `json:"adapterRevision"`
+					Checks           map[string]modelCheck `json:"checks"`
+				}{record.ConfigRevision, result.AdapterRevision, map[string]modelCheck{"connection": {Status: result.Checks[0].Status, TestedAt: testedAt}}})
+				if err != nil {
+					return err
+				}
+				return tx.AgentModelProvider.RecordValidation(ctx, record.ID, record.Version, validation)
+			})
+			if err != nil {
+				return response, err
+			}
+		}
+	}
 	response.AdapterRevision = result.AdapterRevision
 	response.Checks = make(
 		[]agent_resp.TestCheckResponse,
@@ -268,5 +328,48 @@ func (s *Service) TestProvider(ctx context.Context, input agent_req.TestProvider
 }
 
 func (s *Service) ListCatalog(ctx context.Context, providerID int64) ([]agent_resp.CatalogModelResponse, error) {
-	return nil, agent_domain.ErrNotImplemented
+	if providerID <= 0 {
+		return nil, agent_domain.ErrInvalid
+	}
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	if s.repository == nil || s.runtime == nil {
+		return nil, agent_domain.ErrUnavailable
+	}
+	record, err := s.repository.AgentModelProvider.Get(ctx, providerID)
+	if err != nil {
+		return nil, err
+	}
+	snapshot, err := s.savedProviderSnapshot(record)
+	if err != nil {
+		return nil, err
+	}
+	models, err := s.runtime.ListModels(ctx, snapshot)
+	if cancelErr := ctx.Err(); cancelErr != nil {
+		return nil, cancelErr
+	}
+	if err != nil {
+		return nil, err
+	}
+	current, err := s.repository.AgentModelProvider.Get(ctx, providerID)
+	if err != nil {
+		return nil, err
+	}
+	if current.ConfigRevision != record.ConfigRevision {
+		return nil, agent_domain.ErrConflict
+	}
+	if len(models) > 2000 {
+		return nil, agent_domain.ErrUnavailable
+	}
+	result := make([]agent_resp.CatalogModelResponse, 0, len(models))
+	seen := make(map[string]bool)
+	for _, model := range models {
+		if seen[model.ModelID] || agent_domain.ValidateModel(model.ModelID, model.Name, model.Config) != nil {
+			return nil, agent_domain.ErrUnavailable
+		}
+		seen[model.ModelID] = true
+		result = append(result, agent_resp.CatalogModelResponse{ModelID: model.ModelID, Name: model.Name, Config: model.Config})
+	}
+	return result, nil
 }

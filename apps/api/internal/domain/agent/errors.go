@@ -1,11 +1,24 @@
 package agent
 
-import "errors"
+import (
+	"errors"
+	"fmt"
+)
 
 var (
-	ErrNotImplemented = errors.New("模型配置业务尚未实现")
-	ErrInvalid        = errors.New("模型配置请求无效")
-	ErrNotFound       = errors.New("模型配置不存在")
-	ErrConflict       = errors.New("模型配置已变化或存在关联，请刷新后重试")
-	ErrUnavailable    = errors.New("模型运行服务暂不可用，请稍后重试")
+	ErrProviderNameExists = errors.New("服务商名称已存在，请使用其他名称")
+	ErrModelValidation    = errors.New("部分模型未通过文本生成验证，请展开模型详情测试后重试")
+	ErrNotImplemented     = errors.New("模型配置业务尚未实现")
+	ErrInvalid            = errors.New("模型配置请求无效")
+	ErrNotFound           = errors.New("模型配置不存在")
+	ErrConflict           = errors.New("模型配置已变化或重复，请重新加载后重试")
+	ErrUnavailable        = errors.New("模型运行服务暂不可用，请稍后重试")
 )
+
+// ModelValidationError 只包含用户输入的模型标识，不透出上游错误或凭据。
+type ModelValidationError struct{ ModelID string }
+
+func (e ModelValidationError) Error() string {
+	return fmt.Sprintf("模型「%.80s」未通过文本生成验证，请展开详情测试后重试", e.ModelID)
+}
+func (e ModelValidationError) Unwrap() error { return ErrModelValidation }

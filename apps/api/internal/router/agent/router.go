@@ -35,9 +35,14 @@ func (h *Router) RegisterRoutes(group *gin.RouterGroup) {
 		}
 		c.Next()
 	})
+	group.GET("/preferences", h.getPreferences)
+	group.POST("/preferences/save", h.savePreferences)
 	group.GET("/providers", h.listProviders)
 	group.GET("/providers/:id", h.getProvider)
 	group.POST("/providers/save", h.saveProvider)
+	group.POST("/providers/workspace", h.saveWorkspace)
+	group.POST("/providers/catalog", h.listWorkspaceCatalog)
+	group.POST("/providers/test-model", h.testWorkspaceModel)
 	group.POST("/providers/update", h.updateProvider)
 	group.POST("/providers/deleteBatch", h.deleteProviders)
 	group.POST("/providers/test", h.testProvider)
@@ -52,6 +57,10 @@ func (h *Router) RegisterRoutes(group *gin.RouterGroup) {
 
 func fail(c *gin.Context, err error) {
 	switch {
+	case errors.Is(err, agent_domain.ErrProviderNameExists):
+		response.Fail(c, 409, agent_domain.ErrProviderNameExists.Error())
+	case errors.Is(err, agent_domain.ErrModelValidation):
+		response.Fail(c, 422, err.Error())
 	case errors.Is(err, agent_domain.ErrInvalid), errors.Is(err, jsonconfig.ErrInvalid):
 		response.Fail(c, 400, agent_domain.ErrInvalid.Error())
 	case errors.Is(err, agent_domain.ErrNotFound):

@@ -78,6 +78,9 @@ func agentStorageError(err error) error {
 	}
 	var pgError *pgconn.PgError
 	if errors.As(err, &pgError) && pgError.Code == "23505" {
+		if pgError.ConstraintName == "omw_agent_model_provider_name_key" {
+			return agent_domain.ErrProviderNameExists
+		}
 		return agent_domain.ErrConflict
 	}
 	return err
@@ -92,6 +95,13 @@ func (r *AgentModelProviderRepository) Lock(ctx context.Context, id int64) (Agen
 
 func (r *AgentModelProviderRepository) Create(ctx context.Context, record *AgentModelProvider) error {
 	return agentStorageError(r.db.WithContext(ctx).Create(record).Error)
+}
+
+// NameExists 使用与唯一索引相同的规范化表达式，只读取一个命中；最终并发约束仍由索引负责。
+func (r *AgentModelProviderRepository) NameExists(ctx context.Context, name string, excludeID int64) (bool, error) {
+	var record AgentModelProvider
+	result := r.db.WithContext(ctx).Select("id").Where("lower(btrim(name)) = lower(btrim(?)) AND id <> ?", name, excludeID).Limit(1).Find(&record)
+	return result.RowsAffected != 0, result.Error
 }
 
 func (r *AgentModelProviderRepository) Update(ctx context.Context, record AgentModelProvider, version int) error {
@@ -115,6 +125,18 @@ func (r *AgentModelProviderRepository) Update(ctx context.Context, record AgentM
 func (r *AgentModelProviderRepository) Delete(ctx context.Context, id int64, version int) error {
 	result := r.db.WithContext(ctx).Where("id = ? AND version = ?", id, version).
 		Delete(&AgentModelProvider{})
+	if result.Error != nil {
+		return agentStorageError(result.Error)
+	}
+	if result.RowsAffected != 1 {
+		return agent_domain.ErrConflict
+	}
+	return nil
+}
+
+// RecordValidation 仅记录当前配置的检查结果，不更改用户配置或编辑版本。
+func (r *AgentModelProviderRepository) RecordValidation(ctx context.Context, id int64, version int, validation json.RawMessage) error {
+	result := r.db.WithContext(ctx).Model(&AgentModelProvider{}).Where("id = ? AND version = ?", id, version).Update("validation", validation)
 	if result.Error != nil {
 		return agentStorageError(result.Error)
 	}

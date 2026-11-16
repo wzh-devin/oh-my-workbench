@@ -1,5 +1,12 @@
 import { useRef, useState } from "react"
-import { EyeIcon, EyeOffIcon, KeyRoundIcon, LinkIcon } from "lucide-react"
+import {
+  EyeIcon,
+  EyeOffIcon,
+  KeyRoundIcon,
+  LinkIcon,
+  ServerIcon,
+  NetworkIcon,
+} from "lucide-react"
 import { AnimatePresence, motion, useReducedMotion } from "motion/react"
 import { Button } from "@/components/ui/button"
 import { Field, FieldLabel } from "@/components/ui/field"
@@ -17,17 +24,19 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select"
+import { Separator } from "@/components/ui/separator"
 import { Spinner } from "@/components/ui/spinner"
 import { ProviderIcon } from "./provider-icon"
 import { PROTOCOLS, PROVIDER_PRESETS } from "./provider-presets"
-import type { useModelServices } from "./use-model-services"
+import type { useProviderEditor } from "./use-provider-editor"
 
 export function ProviderFields({
   state,
   id,
+  layout = "stacked",
 }: {
   state: Pick<
-    ReturnType<typeof useModelServices>,
+    ReturnType<typeof useProviderEditor>,
     | "providerDraft"
     | "providerReady"
     | "formAction"
@@ -36,17 +45,53 @@ export function ProviderFields({
     | "testCurrent"
   >
   id: string
+  layout?: "stacked" | "properties"
 }) {
   const [showKey, setShowKey] = useState(false)
   const keyInput = useRef<HTMLInputElement>(null)
   const focusKey = useRef(false)
   const reducedMotion = useReducedMotion()
   const draft = state.providerDraft
+  const properties = layout === "properties"
+  const fieldClassName = properties
+    ? "grid grid-cols-1 items-center gap-2 sm:grid-cols-[7rem_minmax(0,1fr)] sm:gap-4"
+    : undefined
+  const labelClassName = properties ? "text-muted-foreground" : undefined
+
+  const nameField = (
+    <Field>
+      <FieldLabel htmlFor={`${id}-name`}>名称</FieldLabel>
+      <InputGroup>
+        {!properties && (
+          <InputGroupAddon>
+            <ProviderIcon presetId={draft.presetId} />
+          </InputGroupAddon>
+        )}
+        <InputGroupInput
+          id={`${id}-name`}
+          value={draft.name}
+          onChange={(event) => state.updateProvider("name", event.target.value)}
+          placeholder="输入服务商名称"
+          maxLength={100}
+          required
+        />
+      </InputGroup>
+    </Field>
+  )
 
   return (
     <>
-      <Field>
-        <FieldLabel htmlFor={`${id}-preset`}>服务商</FieldLabel>
+      {properties && (
+        <>
+          {nameField}
+          <Separator />
+        </>
+      )}
+      <Field className={fieldClassName}>
+        <FieldLabel htmlFor={`${id}-preset`} className={labelClassName}>
+          {properties && <ServerIcon aria-hidden="true" className="size-4" />}
+          服务商
+        </FieldLabel>
         <Select
           items={PROVIDER_PRESETS.map((preset) => ({
             value: preset.id,
@@ -85,24 +130,7 @@ export function ProviderFields({
           </SelectContent>
         </Select>
       </Field>
-      <Field>
-        <FieldLabel htmlFor={`${id}-name`}>名称</FieldLabel>
-        <InputGroup>
-          <InputGroupAddon>
-            <ProviderIcon presetId={draft.presetId} />
-          </InputGroupAddon>
-          <InputGroupInput
-            id={`${id}-name`}
-            value={draft.name}
-            onChange={(event) =>
-              state.updateProvider("name", event.target.value)
-            }
-            placeholder="输入服务商名称"
-            maxLength={100}
-            required
-          />
-        </InputGroup>
-      </Field>
+      {!properties && nameField}
       <AnimatePresence initial={false}>
         {draft.presetId === "custom" && (
           <motion.div
@@ -116,8 +144,13 @@ export function ProviderFields({
                 : { duration: 0.2, ease: [0.22, 1, 0.36, 1] }
             }
           >
-            <Field>
-              <FieldLabel htmlFor={`${id}-protocol`}>接口协议</FieldLabel>
+            <Field className={fieldClassName}>
+              <FieldLabel htmlFor={`${id}-protocol`} className={labelClassName}>
+                {properties && (
+                  <NetworkIcon aria-hidden="true" className="size-4" />
+                )}
+                接口协议
+              </FieldLabel>
               <Select
                 items={PROTOCOLS}
                 value={draft.protocol}
@@ -147,12 +180,17 @@ export function ProviderFields({
           </motion.div>
         )}
       </AnimatePresence>
-      <Field>
-        <FieldLabel htmlFor={`${id}-url`}>Base URL</FieldLabel>
+      <Field className={fieldClassName}>
+        <FieldLabel htmlFor={`${id}-url`} className={labelClassName}>
+          {properties && <LinkIcon aria-hidden="true" className="size-4" />}Base
+          URL
+        </FieldLabel>
         <InputGroup>
-          <InputGroupAddon>
-            <LinkIcon aria-hidden="true" className="size-5" />
-          </InputGroupAddon>
+          {!properties && (
+            <InputGroupAddon>
+              <LinkIcon aria-hidden="true" className="size-5" />
+            </InputGroupAddon>
+          )}
           <InputGroupInput
             id={`${id}-url`}
             type="url"
@@ -166,13 +204,18 @@ export function ProviderFields({
           />
         </InputGroup>
       </Field>
-      <Field>
-        <FieldLabel htmlFor={`${id}-key`}>API Key</FieldLabel>
+      <Field className={fieldClassName}>
+        <FieldLabel htmlFor={`${id}-key`} className={labelClassName}>
+          {properties && <KeyRoundIcon aria-hidden="true" className="size-4" />}
+          API Key
+        </FieldLabel>
         <div className="flex min-w-0 items-center gap-2">
           <InputGroup className="min-w-0 flex-1">
-            <InputGroupAddon>
-              <KeyRoundIcon aria-hidden="true" className="size-5" />
-            </InputGroupAddon>
+            {!properties && (
+              <InputGroupAddon>
+                <KeyRoundIcon aria-hidden="true" className="size-5" />
+              </InputGroupAddon>
+            )}
             <InputGroupInput
               ref={keyInput}
               id={`${id}-key`}
@@ -182,7 +225,11 @@ export function ProviderFields({
               onChange={(event) =>
                 state.updateProvider("apiKey", event.target.value)
               }
-              placeholder="输入 API Key"
+              placeholder={
+                properties && draft.credentialConfigured
+                  ? "留空保留现有密钥"
+                  : "输入 API Key"
+              }
               maxLength={4096}
               required={
                 draft.authType === "api_key" && !draft.credentialConfigured

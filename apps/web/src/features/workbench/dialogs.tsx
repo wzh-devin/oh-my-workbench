@@ -37,32 +37,50 @@ export function DeleteConfirm({
   title,
   description,
   onConfirm,
+  error,
+  onReload,
+  reloading = false,
 }: {
   open: boolean
   onOpenChange: (open: boolean) => void
   title: string
   description: string
   onConfirm: () => boolean | Promise<boolean>
+  error?: string
+  onReload?: () => void
+  reloading?: boolean
 }) {
   const [pending, setPending] = useState(false)
   return (
     <AlertDialog
       open={open}
       onOpenChange={(value) => {
-        if (!pending) onOpenChange(value)
+        if (!pending && !reloading) onOpenChange(value)
       }}
     >
-      <AlertDialogContent>
+      <AlertDialogContent aria-busy={pending || reloading}>
         <AlertDialogHeader>
           <AlertDialogTitle>{title}</AlertDialogTitle>
           <AlertDialogDescription>{description}</AlertDialogDescription>
         </AlertDialogHeader>
         <AlertDialogFooter>
-          <AlertDialogCancel disabled={pending}>取消</AlertDialogCancel>
+          {error && onReload && (
+            <Button
+              type="button"
+              variant="outline"
+              disabled={pending || reloading}
+              onClick={onReload}
+            >
+              重新加载
+            </Button>
+          )}
+          <AlertDialogCancel disabled={pending || reloading}>
+            取消
+          </AlertDialogCancel>
           <AlertDialogAction
             type="button"
             variant="destructive"
-            disabled={pending}
+            disabled={pending || reloading}
             onClick={async (event) => {
               event.preventDefault()
               if (pending) return
