@@ -1,0 +1,69 @@
+package agent
+
+// 模型可用性状态枚举。
+const (
+	ModelStatusReady = "ready"
+)
+
+// Run 生命周期状态枚举。
+const (
+	RunStatusPending     = "pending"
+	RunStatusRunning     = "running"
+	RunStatusCompleted   = "completed"
+	RunStatusFailed      = "failed"
+	RunStatusCancelled   = "cancelled"
+	RunStatusInterrupted = "interrupted"
+)
+
+// 消息角色枚举。
+const (
+	MessageRoleUser      = "user"
+	MessageRoleAssistant = "assistant"
+)
+
+// 消息状态枚举。
+const (
+	MessageStatusPending     = "pending"
+	MessageStatusCompleted   = "completed"
+	MessageStatusFailed      = "failed"
+	MessageStatusCancelled   = "cancelled"
+	MessageStatusInterrupted = "interrupted"
+)
+
+// 消息片段类型枚举。
+const (
+	PartTypeText          = "text"
+	PartTypeTextFile      = "text_file"
+	PartTypePageReference = "page_reference"
+)
+
+// Node Runtime 流式事件类型枚举。
+const (
+	RuntimeEventStarted    = "started"
+	RuntimeEventTextDelta  = "text_delta"
+	RuntimeEventMessageEnd = "message_end"
+	RuntimeEventUsage      = "usage"
+	RuntimeEventCompleted  = "completed"
+	RuntimeEventFailed     = "failed"
+	RuntimeEventCancelled  = "cancelled"
+)
+
+// Run 失败与中断错误码枚举。
+const (
+	RunErrorCodeInterrupted = "RUNTIME_INTERRUPTED"
+)
+
+// IsRunActive 判断 Run 是否仍处于未终结的活动状态。
+func IsRunActive(status string) bool {
+	return status == RunStatusPending || status == RunStatusRunning
+}
+
+// SSE事件枚举
+const (
+	SSEEventRunStarted     = "run.started"
+	SSEEventMessageDelta   = "message.delta"
+	SSEEventRunCompleted   = "run.completed"
+	SSEEventRunFailed      = "run.failed"
+	SSEEventRunCancelled   = "run.cancelled"
+	SSEEventRunInterrupted = "run.interrupted"
+)

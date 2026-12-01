@@ -3,6 +3,7 @@ import {
   useContext,
   useEffect,
   useReducer,
+  useRef,
   useState,
   type ReactNode,
 } from "react"
@@ -13,6 +14,7 @@ import {
   createSession,
   initialWorkspace,
   isAgentMessageRunning,
+  localSessionLimitReached,
   type AgentReference,
 } from "./agent-state"
 import { DEMO_STEP_MS, getDemoTime } from "./agent-demo"
@@ -22,8 +24,11 @@ import {
   type AgentPreviewTab,
 } from "./agent-preview-state"
 import type { AgentRepositoryChanges } from "./agent-resources-data"
+import { chatApi, type SessionSummary } from "./chat-api"
+import { useLiveChat } from "./use-live-chat"
 
-/** 页面和侧栏共享当次展示状态，刷新后恢复预置会话。 */
+const pendingKey = "workbench.agent.create-request"
+
 const useWorkspaceState = () => {
   const [state, dispatch] = useReducer(
     agentReducer,
@@ -31,6 +36,13 @@ const useWorkspaceState = () => {
     initialWorkspace
   )
   const [panelOpen, setPanelOpen] = useState(false)
+  const [creating, setCreating] = useState(false)
+  const requestId = useRef("")
+  const pending = useRef<{
+    controller: AbortController
+    result: Promise<string | null>
+  } | null>(null)
+  useEffect(() => () => pending.current?.controller.abort(), [])
   const [preview, updatePreview] = useReducer(previewReducer, initialPreview)
   const activePreview = preview.tabs.find((tab) => tab.id === preview.activeId)
   const previewReference =
@@ -56,6 +68,16 @@ const useWorkspaceState = () => {
     })
   const active =
     state.sessions.find((session) => session.id === state.activeId) ?? null
+  const live = useLiveChat(active?.saved ? active.id : null)
+  useEffect(() => {
+    if (
+      active?.saved &&
+      live.sessionId === active.id &&
+      live.title &&
+      live.title !== active.title
+    )
+      dispatch({ type: "rename", id: active.id, value: live.title })
+  }, [active?.id, active?.saved, active?.title, live.sessionId, live.title])
   const running = state.sessions.some((session) =>
     session.messages.some(isAgentMessageRunning)
   )
@@ -71,28 +93,57 @@ const useWorkspaceState = () => {
     return () => window.clearInterval(timer)
   }, [running])
 
-  /** 达到上限时保留现有会话，不通过自动清理删除用户内容。 */
-  const newSession = () => {
-    const blank = state.sessions.find(
-      (session) =>
-        !session.messages.length &&
-        !session.draft &&
-        !session.references.length &&
-        !session.document
-    )
-    if (blank) {
-      dispatch({ type: "select", id: blank.id })
-      clearPreview()
-      return blank.id
-    }
-    if (state.sessions.length >= 20) {
-      toast.error("最多保留 20 个会话，请先删除不需要的会话")
-      return null
-    }
-    const session = createSession(crypto.randomUUID())
-    dispatch({ type: "create", session })
+  function openSession(
+    record: SessionSummary,
+    source: "created" | "opened" = "opened"
+  ) {
+    dispatch({
+      type: "create",
+      session: {
+        ...createSession(record.id),
+        title: record.title,
+        saved: source,
+      },
+    })
     clearPreview()
-    return session.id
+  }
+
+  function newSession(): Promise<string | null> {
+    if (pending.current) return pending.current.result
+    if (!requestId.current) {
+      try {
+        requestId.current =
+          sessionStorage.getItem(pendingKey) || crypto.randomUUID()
+        sessionStorage.setItem(pendingKey, requestId.current)
+      } catch {
+        requestId.current ||= crypto.randomUUID()
+      }
+    }
+    const controller = new AbortController()
+    setCreating(true)
+    const result = chatApi
+      .create(requestId.current, controller.signal)
+      .then((record) => {
+        if (controller.signal.aborted) return null
+        openSession(record, "created")
+        requestId.current = ""
+        try {
+          sessionStorage.removeItem(pendingKey)
+        } catch {
+          // 浏览器存储不可用时，本页仍可通过内存中的请求键重试。
+        }
+        return record.id
+      })
+      .catch((error: Error) => {
+        if (!controller.signal.aborted) toast.error(error.message)
+        return null
+      })
+      .finally(() => {
+        pending.current = null
+        if (!controller.signal.aborted) setCreating(false)
+      })
+    pending.current = { controller, result }
+    return result
   }
 
   const branchFromMessage = (messageId: string) => {
@@ -102,7 +153,7 @@ const useWorkspaceState = () => {
       )
     )
       return null
-    if (state.sessions.length >= 20) {
+    if (localSessionLimitReached(state)) {
       toast.error("最多保留 20 个会话，请先删除不需要的会话")
       return null
     }
@@ -120,10 +171,12 @@ const useWorkspaceState = () => {
   }
 
   /** 只附加显式引用的当前视图链接，不自动读取业务页面正文。 */
-  const openPanel = (reference: AgentReference) => {
-    const id = active?.id ?? newSession()
+  const openPanel = async (reference: AgentReference) => {
+    const id = active?.id ?? (await newSession())
     if (!id) return
-    if ((active?.references.length ?? 0) >= 8)
+    if (!active || active.saved) {
+      toast.info("当前聊天只支持文本消息")
+    } else if ((active?.references.length ?? 0) >= 8)
       toast.error("最多添加 8 个引用，请先移除不需要的引用")
     else dispatch({ type: "attach", id, reference })
     setPanelOpen(true)
@@ -132,9 +185,12 @@ const useWorkspaceState = () => {
   return {
     state,
     active,
+    live,
     activeRun,
     dispatch,
     newSession,
+    openSession,
+    creating,
     branchFromMessage,
     panelOpen,
     setPanelOpen,

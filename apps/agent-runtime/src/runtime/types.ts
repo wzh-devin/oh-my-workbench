@@ -1,0 +1,149 @@
+import type { ModelSnapshot } from "../providers/types.ts"
+
+export const RUN_EVENT_SCHEMA_VERSION = 1
+
+/** 上下文消息角色。 */
+export const RUN_CONTEXT_ROLE = {
+  USER: "user",
+  ASSISTANT: "assistant",
+} as const
+
+/** 上下文消息片段类型（后续扩展附件、页面引用直接在此新增）。 */
+export const RUN_CONTEXT_PART_TYPE = {
+  TEXT: "text",
+} as const
+
+/** Runtime 对外发布的事件类型（包含生命周期事件与流式增量事件）。 */
+export const RUN_EVENT_TYPE = {
+  STARTED: "started",
+  TEXT_DELTA: "text_delta",
+  MESSAGE_END: "message_end",
+  USAGE: "usage",
+  COMPLETED: "completed",
+  FAILED: "failed",
+  CANCELLED: "cancelled",
+} as const
+
+/** Agent Loop 返回的终态结果枚举（仅包含最终结局，不含过程事件）。 */
+export const RUN_RESULT_STATUS = {
+  COMPLETED: "completed",
+  FAILED: "failed",
+  CANCELLED: "cancelled",
+} as const
+
+/** 对外暴露的标准化失败错误码。 */
+export const RUN_FAILURE_CODE = {
+  EXECUTION_FAILED: "EXECUTION_FAILED",
+  UPSTREAM_ERROR: "UPSTREAM_ERROR",
+} as const
+
+/** Run 入口校验与调度层的错误分类。 */
+export const RUN_ERROR_KIND = {
+  INVALID: "invalid",
+  BUSY: "busy",
+  UNAVAILABLE: "unavailable",
+} as const
+
+/** 触发内部 AbortController 中止的原因标识。 */
+export const RUN_ABORT_REASON = {
+  CANCELLED: "cancelled",
+  TRANSPORT: "transport",
+  DEADLINE: "deadline",
+} as const
+
+export type RunErrorKind = (typeof RUN_ERROR_KIND)[keyof typeof RUN_ERROR_KIND]
+
+const errorMessages: Record<RunErrorKind, string> = {
+  [RUN_ERROR_KIND.INVALID]: "运行请求无效",
+  [RUN_ERROR_KIND.BUSY]: "会话已有正在执行的任务",
+  [RUN_ERROR_KIND.UNAVAILABLE]: "模型运行服务暂不可用",
+}
+
+/** 业务调度层可预期错误（入口参数无效、并发占用、服务停机等）。 */
+export class RunError extends Error {
+  readonly kind: RunErrorKind
+
+  constructor(kind: RunErrorKind) {
+    super(errorMessages[kind])
+    this.name = "RunError"
+    this.kind = kind
+  }
+}
+
+/** 传输层写入事件失败时抛出的内部异常，用于触发上游及时中止。 */
+export class RunTransportError extends Error {
+  constructor() {
+    super("运行事件无法发送")
+    this.name = "RunTransportError"
+  }
+}
+
+export type RunContextPart = {
+  type: string
+  text: string
+}
+
+export type RunContextMessage = {
+  messageId: string
+  role: string
+  parts: RunContextPart[]
+}
+
+export type RunInput = {
+  runId: string
+  sessionId: string
+  userMessageId: string
+  assistantMessageId: string
+  model: ModelSnapshot
+  context: RunContextMessage[]
+  promptVersion?: string
+  deadlineUnixMs: number
+}
+
+export type RunUsage = {
+  inputTokens: number
+  outputTokens: number
+  cacheReadTokens: number
+  cacheWriteTokens: number
+}
+
+/** Agent Loop 运行中产出的增量/阶段事件载荷。 */
+export type RunPayload =
+  | { type: typeof RUN_EVENT_TYPE.TEXT_DELTA; partIndex: number; text: string }
+  | { type: typeof RUN_EVENT_TYPE.MESSAGE_END }
+  | { type: typeof RUN_EVENT_TYPE.USAGE; usage: RunUsage }
+
+/** 单次 Run 结束时对外发布的终态事件载荷。 */
+export type TerminalRunEvent =
+  | { type: typeof RUN_EVENT_TYPE.COMPLETED; finishReason: string }
+  | { type: typeof RUN_EVENT_TYPE.FAILED; code: string; message: string }
+  | { type: typeof RUN_EVENT_TYPE.CANCELLED }
+
+/** Runtime 向传输层发布的完整有序事件（含生命周期事件与流式增量）。 */
+export type RunEvent = {
+  schemaVersion: number
+  runId: string
+  runtimeSeq: number
+} & ({ type: typeof RUN_EVENT_TYPE.STARTED } | RunPayload | TerminalRunEvent)
+
+/** Agent Loop 执行器返回的最终结果。 */
+export type RunResult =
+  | { status: typeof RUN_RESULT_STATUS.COMPLETED; finishReason: string }
+  | { status: typeof RUN_RESULT_STATUS.FAILED; code: string; message: string }
+  | { status: typeof RUN_RESULT_STATUS.CANCELLED }
+
+export type RunLoopExecutor = (
+  input: RunInput,
+  signal: AbortSignal,
+  emit: (payload: RunPayload) => Promise<void>
+) => Promise<RunResult>
+
+export type AgentRuntime = {
+  executeRun(
+    input: RunInput,
+    transportSignal: AbortSignal,
+    publish: (event: RunEvent) => Promise<void>
+  ): Promise<void>
+  cancelRun(runId: string): boolean
+  dispose(): void
+}

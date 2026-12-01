@@ -10,7 +10,7 @@ import tseslint from "typescript-eslint"
 export default defineConfig([
   globalIgnores([
     "**/dist/**",
-    "apps/agent-runtime/src/rpc/gen/**",
+    "apps/agent-runtime/src/transport/grpc/gen/**",
     "**/coverage/**",
     ".next/**",
     "apps/web/src/components/ui/**",

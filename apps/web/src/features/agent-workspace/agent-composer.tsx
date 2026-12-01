@@ -1,6 +1,9 @@
 import { useId, useRef, useState, type Ref } from "react"
 import { LinkIcon } from "lucide-react"
+import { Link } from "react-router"
 import { toast } from "sonner"
+import { Button, buttonVariants } from "@/components/ui/button"
+import { Skeleton } from "@/components/ui/skeleton"
 import {
   DropdownMenuGroup,
   DropdownMenuSeparator,
@@ -31,7 +34,7 @@ import { AGENT_PAGES, type AgentReference } from "./agent-state"
 import { DEMO_MODELS, getDemoTime } from "./agent-demo"
 
 /** 仅展示本地模型选择交互，不请求目录、校验供应商或声明模型可用。 */
-function ModelPicker() {
+function DemoModelPicker() {
   const { active, dispatch } = useAgentWorkspace()
   const choice =
     DEMO_MODELS.find((model) => model.value === active?.model) ?? DEMO_MODELS[0]
@@ -63,6 +66,46 @@ function ModelPicker() {
   )
 }
 
+function LiveModelPicker() {
+  const { active, dispatch, live } = useAgentWorkspace()
+  if (!active) return null
+  if (live.modelsLoading)
+    return <Skeleton className="h-8 w-32 motion-reduce:animate-none" />
+  if (!live.models.length) return null
+  const selected =
+    live.models.find((model) => model.id === active.model) ?? live.models[0]
+  const options = live.models.map((model) => ({
+    value: model.id,
+    label: model.name,
+  }))
+  return (
+    <PromptInputSelect
+      value={selected.id}
+      onValueChange={(value) => {
+        if (typeof value === "string" && value)
+          dispatch({ type: "model", id: active.id, value })
+      }}
+      items={options}
+    >
+      <PromptInputSelectTrigger
+        aria-label="会话模型"
+        className="max-w-48 min-w-0 shrink"
+      >
+        <PromptInputSelectValue placeholder="选择模型">
+          {selected.name}
+        </PromptInputSelectValue>
+      </PromptInputSelectTrigger>
+      <PromptInputSelectContent align="start">
+        {live.models.map((model) => (
+          <PromptInputSelectItem key={model.id} value={model.id}>
+            {model.name}
+          </PromptInputSelectItem>
+        ))}
+      </PromptInputSelectContent>
+    </PromptInputSelect>
+  )
+}
+
 const choiceScenario = (model: string) =>
   model === "demo-code" ? "code" : "work"
 
@@ -74,7 +117,7 @@ export function AgentComposer({
   onPreview: (reference: AgentReference) => void
   inputRef?: Ref<HTMLTextAreaElement>
 }) {
-  const { active, activeRun, dispatch } = useAgentWorkspace()
+  const { active, activeRun, dispatch, live } = useAgentWorkspace()
   const inputId = useId()
   const pendingImports = useRef(0)
   const [reading, setReading] = useState(0)
@@ -123,9 +166,20 @@ export function AgentComposer({
     )
   }
 
-  /** 提交只启动本地交互演示，不访问模型配置或运行接口。 */
   const submit = ({ text }: PromptInputMessage) => {
     if (!text.trim()) return
+    if (active.saved) {
+      if (live.sending || live.activeRun) return
+      const modelId =
+        live.models.find((model) => model.id === active.model)?.id ??
+        live.models[0]?.id
+      if (!modelId) return
+      dispatch({ type: "draft", id: active.id, value: "" })
+      void live.send(modelId, text).then((accepted) => {
+        if (!accepted) dispatch({ type: "draft", id: active.id, value: text })
+      })
+      return
+    }
     if (activeRun || reading > 0) {
       toast.info(activeRun ? "请先停止当前任务" : "文件正在读取，请稍候")
       return
@@ -150,7 +204,7 @@ export function AgentComposer({
       <PromptInput
         onSubmit={submit}
         resetOnSubmit={false}
-        onFilesAdded={importFiles}
+        onFilesAdded={active.saved ? undefined : importFiles}
         accept=".md,.txt,.json,.ts,.tsx,.js,.jsx,.py,.go,.csv,.css,.html,.yaml,.yml"
         maxFileSize={128 * 1024}
         maxFiles={Math.max(0, 8 - active.references.length)}
@@ -162,7 +216,7 @@ export function AgentComposer({
           )
         }
       >
-        {active.references.length > 0 && (
+        {!active.saved && active.references.length > 0 && (
           <PromptInputHeader className="animate-in duration-200 ease-[cubic-bezier(0.22,1,0.36,1)] fade-in-0 motion-reduce:duration-150">
             <AgentAttachments
               references={active.references}
@@ -189,52 +243,83 @@ export function AgentComposer({
               })
             }
             placeholder={
-              active.messages.length
-                ? "补充要求，或继续下一步…"
-                : "描述任务，添加页面或文件作为参考…"
+              active.saved
+                ? "输入消息…"
+                : active.messages.length
+                  ? "补充要求，或继续下一步…"
+                  : "描述任务，添加页面或文件作为参考…"
             }
           />
         </PromptInputBody>
         <PromptInputFooter>
           <PromptInputTools>
-            <PromptInputActionMenu>
-              <PromptInputActionMenuTrigger aria-label="添加引用" />
-              <PromptInputActionMenuContent side="top">
-                <DropdownMenuGroup>
-                  <PromptInputActionAddAttachments
-                    label="添加文本文件"
-                    disabled={active.references.length + reading >= 8}
-                  />
-                  <DropdownMenuSeparator />
-                  {Object.values(AGENT_PAGES).map((page) => (
-                    <PromptInputActionMenuItem
-                      key={page.href}
+            {!active.saved && (
+              <PromptInputActionMenu>
+                <PromptInputActionMenuTrigger aria-label="添加引用" />
+                <PromptInputActionMenuContent side="top">
+                  <DropdownMenuGroup>
+                    <PromptInputActionAddAttachments
+                      label="添加文本文件"
                       disabled={active.references.length + reading >= 8}
-                      onClick={() =>
-                        dispatch({
-                          type: "attach",
-                          id: active.id,
-                          reference: {
-                            id: crypto.randomUUID(),
-                            kind: "page",
-                            ...page,
-                          },
-                        })
-                      }
-                    >
-                      <LinkIcon aria-hidden="true" />
-                      引用{page.name}视图
-                    </PromptInputActionMenuItem>
-                  ))}
-                </DropdownMenuGroup>
-              </PromptInputActionMenuContent>
-            </PromptInputActionMenu>
-            <ModelPicker />
+                    />
+                    <DropdownMenuSeparator />
+                    {Object.values(AGENT_PAGES).map((page) => (
+                      <PromptInputActionMenuItem
+                        key={page.href}
+                        disabled={active.references.length + reading >= 8}
+                        onClick={() =>
+                          dispatch({
+                            type: "attach",
+                            id: active.id,
+                            reference: {
+                              id: crypto.randomUUID(),
+                              kind: "page",
+                              ...page,
+                            },
+                          })
+                        }
+                      >
+                        <LinkIcon aria-hidden="true" />
+                        引用{page.name}视图
+                      </PromptInputActionMenuItem>
+                    ))}
+                  </DropdownMenuGroup>
+                </PromptInputActionMenuContent>
+              </PromptInputActionMenu>
+            )}
+            {active.saved ? <LiveModelPicker /> : <DemoModelPicker />}
           </PromptInputTools>
           <PromptInputSubmit
-            aria-label={activeRun ? "停止生成" : "发送消息"}
-            status={activeRun ? "streaming" : "ready"}
+            aria-label={
+              active.saved
+                ? live.activeRun
+                  ? "停止生成"
+                  : "发送消息"
+                : activeRun
+                  ? "停止生成"
+                  : "发送消息"
+            }
+            disabled={Boolean(
+              active.saved &&
+              (live.loading ||
+                live.modelsLoading ||
+                !live.models.length ||
+                (live.sending && !live.activeRun))
+            )}
+            status={
+              active.saved
+                ? live.activeRun
+                  ? "streaming"
+                  : "ready"
+                : activeRun
+                  ? "streaming"
+                  : "ready"
+            }
             onStop={() => {
+              if (active.saved) {
+                void live.cancel()
+                return
+              }
               if (activeRun)
                 dispatch({
                   type: "demo",
@@ -257,6 +342,36 @@ export function AgentComposer({
           {fileError}
         </p>
       )}
+      {active.saved && live.modelsError && (
+        <div
+          role="alert"
+          className="flex items-center gap-2 text-sm text-destructive"
+        >
+          <span>{live.modelsError}</span>
+          <Button
+            type="button"
+            variant="ghost"
+            size="sm"
+            onClick={live.retryModels}
+          >
+            重试
+          </Button>
+        </div>
+      )}
+      {active.saved &&
+        !live.modelsLoading &&
+        !live.modelsError &&
+        !live.models.length && (
+          <div className="flex items-center gap-2 text-sm text-muted-foreground">
+            <span>暂无可用模型</span>
+            <Link
+              to="/agent/settings/models"
+              className={buttonVariants({ variant: "ghost", size: "sm" })}
+            >
+              配置模型
+            </Link>
+          </div>
+        )}
     </div>
   )
 }

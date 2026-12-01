@@ -50,3 +50,84 @@ message TestResponse {
   string adapter_revision = 1;
   repeated TestCheck checks = 2;
 }
+
+service RunRuntime {
+  rpc ExecuteRun(ExecuteRunRequest) returns (stream RuntimeEvent);
+  rpc CancelRun(CancelRunRequest) returns (CancelRunResponse);
+}
+
+message ExecuteRunRequest {
+  string run_id = 1;
+  string session_id = 2;
+  string user_message_id = 3;
+  string assistant_message_id = 4;
+  ModelSnapshot model = 5;
+  repeated ContextMessage context = 6;
+  string prompt_version = 7;
+  int64 deadline_unix_ms = 8;
+}
+
+message ContextMessage {
+  string message_id = 1;
+  string role = 2;
+  repeated ContextPart parts = 3;
+}
+
+message ContextPart {
+  string type = 1;
+  string text = 2;
+  string name = 3;
+  string href = 4;
+}
+
+message RuntimeEvent {
+  int32 schema_version = 1;
+  string run_id = 2;
+  int64 runtime_seq = 3;
+
+  oneof payload {
+    RunStarted started = 4;
+    RunTextDelta text_delta = 5;
+    RunMessageEnd message_end = 6;
+    RunUsage usage = 7;
+    RunCompleted completed = 8;
+    RunFailed failed = 9;
+    RunCancelled cancelled = 10;
+  }
+}
+
+message RunStarted {}
+
+message RunTextDelta {
+  int32 part_index = 1;
+  string text = 2;
+}
+
+message RunMessageEnd {}
+
+message RunUsage {
+  int64 input_tokens = 1;
+  int64 output_tokens = 2;
+  int64 cache_read_tokens = 3;
+  int64 cache_write_tokens = 4;
+}
+
+message RunCompleted {
+  string finish_reason = 1;
+}
+
+message RunFailed {
+  string code = 1;
+  string message = 2;
+}
+
+message RunCancelled {}
+
+message CancelRunRequest {
+  string run_id = 1;
+}
+
+message CancelRunResponse {
+  // true 表示已接受取消请求；实际结束由 cancelled 事件确认。
+  bool accepted = 1;
+}

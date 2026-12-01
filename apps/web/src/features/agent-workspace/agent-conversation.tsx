@@ -7,6 +7,10 @@ import {
 } from "lucide-react"
 import { toast } from "sonner"
 import { cn } from "cn"
+import { Button } from "@/components/ui/button"
+import { Skeleton } from "@/components/ui/skeleton"
+import { Spinner } from "@/components/ui/spinner"
+import { Badge } from "@/components/reui/badge"
 import {
   Conversation,
   ConversationContent,
@@ -26,7 +30,11 @@ import { AgentDemoRun } from "./agent-demo-run"
 import { AgentDocumentAttachment } from "./agent-document-attachment"
 import { AgentAttachments } from "./agent-attachments"
 import { useAgentWorkspace } from "./agent-provider"
-import { AGENT_PAGES, type AgentReference } from "./agent-state"
+import {
+  AGENT_PAGES,
+  type AgentMessage,
+  type AgentReference,
+} from "./agent-state"
 
 const STARTERS = [
   {
@@ -66,10 +74,20 @@ export function AgentConversation({
   onOpenDocument: () => void
   compact?: boolean
 }) {
-  const { active, dispatch } = useAgentWorkspace()
+  const { active, dispatch, live } = useAgentWorkspace()
   const input = useRef<HTMLTextAreaElement>(null)
   const surface = useRef<HTMLDivElement>(null)
-  const count = active?.messages.length ?? 0
+  const messages: (AgentMessage & { status?: string })[] =
+    active?.saved && live.sessionId === active.id
+      ? live.messages.map((message) => ({
+          id: message.id,
+          role: message.role,
+          text: message.parts.map((part) => part.text ?? "").join("\n"),
+          references: [],
+          status: message.status,
+        }))
+      : (active?.messages ?? [])
+  const count = messages.length
   const started = count > 0
   const previousPhase = useRef(started)
 
@@ -103,6 +121,11 @@ export function AgentConversation({
     )
 
   const start = (starter: (typeof STARTERS)[number]) => {
+    if (active.saved) {
+      dispatch({ type: "draft", id: active.id, value: starter.prompt })
+      input.current?.focus()
+      return
+    }
     const missing = starter.pages.filter(
       (page) =>
         !active.references.some(
@@ -143,7 +166,18 @@ export function AgentConversation({
         aria-label="对话记录"
       >
         <ConversationContent className="mx-auto w-full max-w-3xl gap-6 sm:p-6">
-          {active.messages.map((message) =>
+          {active.saved && live.nextCursor && (
+            <Button
+              type="button"
+              variant="ghost"
+              size="sm"
+              disabled={live.loadingOlder}
+              onClick={() => void live.loadOlder()}
+            >
+              {live.loadingOlder ? "正在加载…" : "加载更早消息"}
+            </Button>
+          )}
+          {messages.map((message) =>
             message.role === "user" ? (
               <Message from="user" key={message.id}>
                 <MessageContent>
@@ -168,11 +202,27 @@ export function AgentConversation({
                 ) : (
                   <>
                     <MessageContent>
-                      <MessageResponse mode="static">
-                        {message.text}
-                      </MessageResponse>
+                      {message.status === "pending" ||
+                      message.status === "running" ? (
+                        <span role="status" aria-label="正在生成回复">
+                          <Spinner />
+                        </span>
+                      ) : (
+                        <MessageResponse mode="static">
+                          {message.text}
+                        </MessageResponse>
+                      )}
                     </MessageContent>
-                    {active.document && (
+                    {active.saved && message.status === "failed" && (
+                      <Badge variant="destructive-light">失败</Badge>
+                    )}
+                    {active.saved && message.status === "interrupted" && (
+                      <Badge variant="warning-light">已中断</Badge>
+                    )}
+                    {active.saved && message.status === "cancelled" && (
+                      <Badge variant="info-light">已停止</Badge>
+                    )}
+                    {!active.saved && active.document && (
                       <ul
                         className="flex min-w-0 list-disc flex-col gap-1 pl-5"
                         aria-label="生成的文档"
@@ -183,10 +233,12 @@ export function AgentConversation({
                         />
                       </ul>
                     )}
-                    <AgentMessageActions
-                      message={message}
-                      text={message.text}
-                    />
+                    {!active.saved && (
+                      <AgentMessageActions
+                        message={message}
+                        text={message.text}
+                      />
+                    )}
                   </>
                 )}
               </Message>
@@ -201,23 +253,51 @@ export function AgentConversation({
           !count && "my-auto lg:pb-16"
         )}
       >
+        {active.saved && live.loading && (
+          <div
+            role="status"
+            aria-label="正在加载消息"
+            className="flex flex-col gap-3"
+          >
+            <Skeleton className="h-12 w-3/4 motion-reduce:animate-none" />
+            <Skeleton className="h-16 w-full motion-reduce:animate-none" />
+          </div>
+        )}
+        {active.saved && live.error && (
+          <div
+            role="alert"
+            className="flex items-center gap-2 text-sm text-destructive"
+          >
+            <span>{live.error}</span>
+            <Button
+              type="button"
+              variant="ghost"
+              size="sm"
+              onClick={live.retry}
+            >
+              重试
+            </Button>
+          </div>
+        )}
         {!count && !compact && (
           <h1 className="text-2xl font-semibold tracking-tight">
             有什么需要处理？
           </h1>
         )}
         <div className="flex min-w-0 flex-col gap-2">
-          <AgentApproval
-            key={`approval-${active.id}`}
-            onResolve={() => input.current?.focus()}
-          />
+          {!active.saved && (
+            <AgentApproval
+              key={`approval-${active.id}`}
+              onResolve={() => input.current?.focus()}
+            />
+          )}
           <AgentComposer
             key={active.id}
             inputRef={input}
             onPreview={onPreview}
           />
         </div>
-        {!count && !compact && (
+        {!active.saved && !count && !compact && (
           <div className="flex flex-wrap gap-2" aria-label="快捷任务">
             {STARTERS.map((starter) => (
               <Suggestion

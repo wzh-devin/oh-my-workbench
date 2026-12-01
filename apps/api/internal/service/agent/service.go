@@ -5,6 +5,8 @@ import (
 	"context"
 	"crypto/cipher"
 	"encoding/json"
+	"errors"
+	"strconv"
 	"strings"
 	"unicode"
 
@@ -142,4 +144,41 @@ func (s *Service) providerCredentials(
 		return nil, agent_domain.ErrUnavailable
 	}
 	return plain, nil
+}
+
+// ResolveChatModel 校验模型与服务商处于可用状态，并构造单次聊天执行所需的带凭据快照。
+func (s *Service) ResolveChatModel(ctx context.Context, modelID int64) (agent_dto.ModelSnapshot, error) {
+	model, err := s.repository.AgentModel.Get(ctx, modelID)
+	if errors.Is(err, agent_domain.ErrNotFound) {
+		return agent_dto.ModelSnapshot{}, agent_domain.ErrChatModelUnavailable
+	}
+	if err != nil {
+		return agent_dto.ModelSnapshot{}, err
+	}
+	provider, err := s.repository.AgentModelProvider.Get(ctx, model.ProviderID)
+	if errors.Is(err, agent_domain.ErrNotFound) {
+		return agent_dto.ModelSnapshot{}, agent_domain.ErrChatModelUnavailable
+	}
+	if err != nil {
+		return agent_dto.ModelSnapshot{}, err
+	}
+	if modelStatus(provider, model) != agent_domain.ModelStatusReady {
+		return agent_dto.ModelSnapshot{}, agent_domain.ErrChatModelUnavailable
+	}
+	config, _, err := modelExecution(provider, model)
+	if err != nil {
+		return agent_dto.ModelSnapshot{}, agent_domain.ErrChatModelUnavailable
+	}
+	snapshot, err := s.savedProviderSnapshot(provider)
+	if err != nil {
+		return agent_dto.ModelSnapshot{}, err
+	}
+	return agent_dto.ModelSnapshot{
+		Provider:       snapshot,
+		ModelConfigID:  strconv.FormatInt(model.ID, 10),
+		ModelID:        model.ModelID,
+		ConfigRevision: int32(model.ConfigRevision),
+		Config:         config,
+		Checks:         []string{"generation"},
+	}, nil
 }

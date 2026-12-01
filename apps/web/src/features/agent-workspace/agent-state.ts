@@ -53,6 +53,7 @@ const referenceSchema = z.discriminatedUnion("kind", [
 export const sessionSchema = z.object({
   id: z.string().max(100),
   title: z.string().max(80),
+  saved: z.enum(["created", "opened"]).optional(),
   draft: z.string().max(8000),
   model: z.string().max(500),
   references: z.array(referenceSchema).max(8),
@@ -98,13 +99,16 @@ export const sessionSchema = z.object({
 })
 
 export const workspaceSchema = z.object({
-  sessions: z.array(sessionSchema).max(20),
+  sessions: z.array(sessionSchema),
   activeId: z.string().max(100),
 })
 export type AgentReference = z.infer<typeof referenceSchema>
 export type AgentSession = z.infer<typeof sessionSchema>
 export type AgentMessage = AgentSession["messages"][number]
 export type AgentState = z.infer<typeof workspaceSchema>
+
+export const localSessionLimitReached = (state: AgentState) =>
+  state.sessions.filter((session) => !session.saved).length >= 20
 
 /** 分支历史只用于阅读，不参与计时、审批或新一轮执行。 */
 export const isAgentMessageRunning = (message: AgentMessage) =>
@@ -185,7 +189,6 @@ export const initialWorkspace = (): AgentState => ({
       ...createDemoSession(id, scenario, phase),
       title,
     })),
-    createSession("agent-new-task"),
   ],
 })
 
@@ -206,6 +209,7 @@ type AgentAction =
     }
   | { type: "select" | "delete"; id: string }
   | { type: "draft" | "model" | "document"; id: string; value: string }
+  | { type: "rename"; id: string; value: string }
   | { type: "attach"; id: string; reference: AgentReference }
   | { type: "detach"; id: string; referenceId: string }
   | {
@@ -300,7 +304,11 @@ export const agentReducer = (
       : state
   }
   if (action.type === "create") {
-    if (state.sessions.length >= 20) return state
+    const existing = state.sessions.find(
+      (item) => item.id === action.session.id
+    )
+    if (existing) return { ...state, activeId: existing.id }
+    if (!action.session.saved && localSessionLimitReached(state)) return state
     return {
       sessions: [action.session, ...state.sessions],
       activeId: action.session.id,
@@ -316,7 +324,7 @@ export const agentReducer = (
     if (
       !source ||
       index < 0 ||
-      state.sessions.length >= 20 ||
+      localSessionLimitReached(state) ||
       state.sessions.some((session) => session.id === action.newId)
     )
       return state
@@ -401,6 +409,8 @@ export const agentReducer = (
           return { ...session, draft: action.value.slice(0, 8000) }
         case "model":
           return { ...session, model: action.value }
+        case "rename":
+          return { ...session, title: action.value.slice(0, 80) }
         case "document":
           return session.document
             ? {
@@ -435,6 +445,7 @@ export const agentReducer = (
             ),
           }
         case "send": {
+          if (session.saved) return session
           const text = session.draft.trim()
           if (!text || session.messages.length > 58) return session
           if (session.messages.some(isAgentMessageRunning)) return session

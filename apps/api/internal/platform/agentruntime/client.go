@@ -17,8 +17,9 @@ import (
 )
 
 type Client struct {
-	conn *grpc.ClientConn
-	rpc  runtime_v1.ModelRuntimeClient
+	conn   *grpc.ClientConn
+	rpc    runtime_v1.ModelRuntimeClient
+	runRPC runtime_v1.RunRuntimeClient
 }
 
 // SocketPath 与 Node 的本机私有目录约定一致；不开放 TCP 监听。
@@ -40,7 +41,7 @@ func NewClient(socket string) (*Client, error) {
 	if err != nil {
 		return nil, err
 	}
-	return &Client{conn: conn, rpc: runtime_v1.NewModelRuntimeClient(conn)}, nil
+	return &Client{conn: conn, rpc: runtime_v1.NewModelRuntimeClient(conn), runRPC: runtime_v1.NewRunRuntimeClient(conn)}, nil
 }
 
 func (c *Client) Close() error { return c.conn.Close() }

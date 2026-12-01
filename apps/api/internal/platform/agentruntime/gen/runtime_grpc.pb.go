@@ -233,3 +233,147 @@ var ModelRuntime_ServiceDesc = grpc.ServiceDesc{
 	Streams:  []grpc.StreamDesc{},
 	Metadata: "runtime.proto",
 }
+
+const (
+	RunRuntime_ExecuteRun_FullMethodName = "/workbench.agent.v1.RunRuntime/ExecuteRun"
+	RunRuntime_CancelRun_FullMethodName  = "/workbench.agent.v1.RunRuntime/CancelRun"
+)
+
+// RunRuntimeClient is the client API for RunRuntime service.
+//
+// For semantics around ctx use and closing/ending streaming RPCs, please refer to https://pkg.go.dev/google.golang.org/grpc/?tab=doc#ClientConn.NewStream.
+type RunRuntimeClient interface {
+	ExecuteRun(ctx context.Context, in *ExecuteRunRequest, opts ...grpc.CallOption) (grpc.ServerStreamingClient[RuntimeEvent], error)
+	CancelRun(ctx context.Context, in *CancelRunRequest, opts ...grpc.CallOption) (*CancelRunResponse, error)
+}
+
+type runRuntimeClient struct {
+	cc grpc.ClientConnInterface
+}
+
+func NewRunRuntimeClient(cc grpc.ClientConnInterface) RunRuntimeClient {
+	return &runRuntimeClient{cc}
+}
+
+func (c *runRuntimeClient) ExecuteRun(ctx context.Context, in *ExecuteRunRequest, opts ...grpc.CallOption) (grpc.ServerStreamingClient[RuntimeEvent], error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	stream, err := c.cc.NewStream(ctx, &RunRuntime_ServiceDesc.Streams[0], RunRuntime_ExecuteRun_FullMethodName, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	x := &grpc.GenericClientStream[ExecuteRunRequest, RuntimeEvent]{ClientStream: stream}
+	if err := x.ClientStream.SendMsg(in); err != nil {
+		return nil, err
+	}
+	if err := x.ClientStream.CloseSend(); err != nil {
+		return nil, err
+	}
+	return x, nil
+}
+
+// This type alias is provided for backwards compatibility with existing code that references the prior non-generic stream type by name.
+type RunRuntime_ExecuteRunClient = grpc.ServerStreamingClient[RuntimeEvent]
+
+func (c *runRuntimeClient) CancelRun(ctx context.Context, in *CancelRunRequest, opts ...grpc.CallOption) (*CancelRunResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(CancelRunResponse)
+	err := c.cc.Invoke(ctx, RunRuntime_CancelRun_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+// RunRuntimeServer is the server API for RunRuntime service.
+// All implementations must embed UnimplementedRunRuntimeServer
+// for forward compatibility.
+type RunRuntimeServer interface {
+	ExecuteRun(*ExecuteRunRequest, grpc.ServerStreamingServer[RuntimeEvent]) error
+	CancelRun(context.Context, *CancelRunRequest) (*CancelRunResponse, error)
+	mustEmbedUnimplementedRunRuntimeServer()
+}
+
+// UnimplementedRunRuntimeServer must be embedded to have
+// forward compatible implementations.
+//
+// NOTE: this should be embedded by value instead of pointer to avoid a nil
+// pointer dereference when methods are called.
+type UnimplementedRunRuntimeServer struct{}
+
+func (UnimplementedRunRuntimeServer) ExecuteRun(*ExecuteRunRequest, grpc.ServerStreamingServer[RuntimeEvent]) error {
+	return status.Error(codes.Unimplemented, "method ExecuteRun not implemented")
+}
+func (UnimplementedRunRuntimeServer) CancelRun(context.Context, *CancelRunRequest) (*CancelRunResponse, error) {
+	return nil, status.Error(codes.Unimplemented, "method CancelRun not implemented")
+}
+func (UnimplementedRunRuntimeServer) mustEmbedUnimplementedRunRuntimeServer() {}
+func (UnimplementedRunRuntimeServer) testEmbeddedByValue()                    {}
+
+// UnsafeRunRuntimeServer may be embedded to opt out of forward compatibility for this service.
+// Use of this interface is not recommended, as added methods to RunRuntimeServer will
+// result in compilation errors.
+type UnsafeRunRuntimeServer interface {
+	mustEmbedUnimplementedRunRuntimeServer()
+}
+
+func RegisterRunRuntimeServer(s grpc.ServiceRegistrar, srv RunRuntimeServer) {
+	// If the following call panics, it indicates UnimplementedRunRuntimeServer was
+	// embedded by pointer and is nil.  This will cause panics if an
+	// unimplemented method is ever invoked, so we test this at initialization
+	// time to prevent it from happening at runtime later due to I/O.
+	if t, ok := srv.(interface{ testEmbeddedByValue() }); ok {
+		t.testEmbeddedByValue()
+	}
+	s.RegisterService(&RunRuntime_ServiceDesc, srv)
+}
+
+func _RunRuntime_ExecuteRun_Handler(srv interface{}, stream grpc.ServerStream) error {
+	m := new(ExecuteRunRequest)
+	if err := stream.RecvMsg(m); err != nil {
+		return err
+	}
+	return srv.(RunRuntimeServer).ExecuteRun(m, &grpc.GenericServerStream[ExecuteRunRequest, RuntimeEvent]{ServerStream: stream})
+}
+
+// This type alias is provided for backwards compatibility with existing code that references the prior non-generic stream type by name.
+type RunRuntime_ExecuteRunServer = grpc.ServerStreamingServer[RuntimeEvent]
+
+func _RunRuntime_CancelRun_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(CancelRunRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(RunRuntimeServer).CancelRun(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: RunRuntime_CancelRun_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(RunRuntimeServer).CancelRun(ctx, req.(*CancelRunRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+// RunRuntime_ServiceDesc is the grpc.ServiceDesc for RunRuntime service.
+// It's only intended for direct use with grpc.RegisterService,
+// and not to be introspected or modified (even as a copy)
+var RunRuntime_ServiceDesc = grpc.ServiceDesc{
+	ServiceName: "workbench.agent.v1.RunRuntime",
+	HandlerType: (*RunRuntimeServer)(nil),
+	Methods: []grpc.MethodDesc{
+		{
+			MethodName: "CancelRun",
+			Handler:    _RunRuntime_CancelRun_Handler,
+		},
+	},
+	Streams: []grpc.StreamDesc{
+		{
+			StreamName:    "ExecuteRun",
+			Handler:       _RunRuntime_ExecuteRun_Handler,
+			ServerStreams: true,
+		},
+	},
+	Metadata: "runtime.proto",
+}

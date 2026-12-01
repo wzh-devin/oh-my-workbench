@@ -5,7 +5,7 @@ import gemini from "./provider-icons/gemini.svg"
 import openrouter from "./provider-icons/openrouter.svg"
 import ollama from "./provider-icons/ollama.svg"
 
-/** 官方 Base URL；图标来源见 provider-icons/README.md。 */
+/** 官方 Base URL；图标来源见 docs/apps/web/src/features/agent-settings/provider-icons/README.md。 */
 export const PROVIDER_PRESETS = [
   // https://developers.openai.com/api/reference/overview
   {

@@ -495,6 +495,833 @@ func (x *TestResponse) GetChecks() []*TestCheck {
 	return nil
 }
 
+type ExecuteRunRequest struct {
+	state              protoimpl.MessageState `protogen:"open.v1"`
+	RunId              string                 `protobuf:"bytes,1,opt,name=run_id,json=runId,proto3" json:"run_id,omitempty"`
+	SessionId          string                 `protobuf:"bytes,2,opt,name=session_id,json=sessionId,proto3" json:"session_id,omitempty"`
+	UserMessageId      string                 `protobuf:"bytes,3,opt,name=user_message_id,json=userMessageId,proto3" json:"user_message_id,omitempty"`
+	AssistantMessageId string                 `protobuf:"bytes,4,opt,name=assistant_message_id,json=assistantMessageId,proto3" json:"assistant_message_id,omitempty"`
+	Model              *ModelSnapshot         `protobuf:"bytes,5,opt,name=model,proto3" json:"model,omitempty"`
+	Context            []*ContextMessage      `protobuf:"bytes,6,rep,name=context,proto3" json:"context,omitempty"`
+	PromptVersion      string                 `protobuf:"bytes,7,opt,name=prompt_version,json=promptVersion,proto3" json:"prompt_version,omitempty"`
+	DeadlineUnixMs     int64                  `protobuf:"varint,8,opt,name=deadline_unix_ms,json=deadlineUnixMs,proto3" json:"deadline_unix_ms,omitempty"`
+	unknownFields      protoimpl.UnknownFields
+	sizeCache          protoimpl.SizeCache
+}
+
+func (x *ExecuteRunRequest) Reset() {
+	*x = ExecuteRunRequest{}
+	mi := &file_runtime_proto_msgTypes[8]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ExecuteRunRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ExecuteRunRequest) ProtoMessage() {}
+
+func (x *ExecuteRunRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_runtime_proto_msgTypes[8]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ExecuteRunRequest.ProtoReflect.Descriptor instead.
+func (*ExecuteRunRequest) Descriptor() ([]byte, []int) {
+	return file_runtime_proto_rawDescGZIP(), []int{8}
+}
+
+func (x *ExecuteRunRequest) GetRunId() string {
+	if x != nil {
+		return x.RunId
+	}
+	return ""
+}
+
+func (x *ExecuteRunRequest) GetSessionId() string {
+	if x != nil {
+		return x.SessionId
+	}
+	return ""
+}
+
+func (x *ExecuteRunRequest) GetUserMessageId() string {
+	if x != nil {
+		return x.UserMessageId
+	}
+	return ""
+}
+
+func (x *ExecuteRunRequest) GetAssistantMessageId() string {
+	if x != nil {
+		return x.AssistantMessageId
+	}
+	return ""
+}
+
+func (x *ExecuteRunRequest) GetModel() *ModelSnapshot {
+	if x != nil {
+		return x.Model
+	}
+	return nil
+}
+
+func (x *ExecuteRunRequest) GetContext() []*ContextMessage {
+	if x != nil {
+		return x.Context
+	}
+	return nil
+}
+
+func (x *ExecuteRunRequest) GetPromptVersion() string {
+	if x != nil {
+		return x.PromptVersion
+	}
+	return ""
+}
+
+func (x *ExecuteRunRequest) GetDeadlineUnixMs() int64 {
+	if x != nil {
+		return x.DeadlineUnixMs
+	}
+	return 0
+}
+
+type ContextMessage struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	MessageId     string                 `protobuf:"bytes,1,opt,name=message_id,json=messageId,proto3" json:"message_id,omitempty"`
+	Role          string                 `protobuf:"bytes,2,opt,name=role,proto3" json:"role,omitempty"`
+	Parts         []*ContextPart         `protobuf:"bytes,3,rep,name=parts,proto3" json:"parts,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ContextMessage) Reset() {
+	*x = ContextMessage{}
+	mi := &file_runtime_proto_msgTypes[9]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ContextMessage) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ContextMessage) ProtoMessage() {}
+
+func (x *ContextMessage) ProtoReflect() protoreflect.Message {
+	mi := &file_runtime_proto_msgTypes[9]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ContextMessage.ProtoReflect.Descriptor instead.
+func (*ContextMessage) Descriptor() ([]byte, []int) {
+	return file_runtime_proto_rawDescGZIP(), []int{9}
+}
+
+func (x *ContextMessage) GetMessageId() string {
+	if x != nil {
+		return x.MessageId
+	}
+	return ""
+}
+
+func (x *ContextMessage) GetRole() string {
+	if x != nil {
+		return x.Role
+	}
+	return ""
+}
+
+func (x *ContextMessage) GetParts() []*ContextPart {
+	if x != nil {
+		return x.Parts
+	}
+	return nil
+}
+
+type ContextPart struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Type          string                 `protobuf:"bytes,1,opt,name=type,proto3" json:"type,omitempty"`
+	Text          string                 `protobuf:"bytes,2,opt,name=text,proto3" json:"text,omitempty"`
+	Name          string                 `protobuf:"bytes,3,opt,name=name,proto3" json:"name,omitempty"`
+	Href          string                 `protobuf:"bytes,4,opt,name=href,proto3" json:"href,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ContextPart) Reset() {
+	*x = ContextPart{}
+	mi := &file_runtime_proto_msgTypes[10]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ContextPart) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ContextPart) ProtoMessage() {}
+
+func (x *ContextPart) ProtoReflect() protoreflect.Message {
+	mi := &file_runtime_proto_msgTypes[10]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ContextPart.ProtoReflect.Descriptor instead.
+func (*ContextPart) Descriptor() ([]byte, []int) {
+	return file_runtime_proto_rawDescGZIP(), []int{10}
+}
+
+func (x *ContextPart) GetType() string {
+	if x != nil {
+		return x.Type
+	}
+	return ""
+}
+
+func (x *ContextPart) GetText() string {
+	if x != nil {
+		return x.Text
+	}
+	return ""
+}
+
+func (x *ContextPart) GetName() string {
+	if x != nil {
+		return x.Name
+	}
+	return ""
+}
+
+func (x *ContextPart) GetHref() string {
+	if x != nil {
+		return x.Href
+	}
+	return ""
+}
+
+type RuntimeEvent struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	SchemaVersion int32                  `protobuf:"varint,1,opt,name=schema_version,json=schemaVersion,proto3" json:"schema_version,omitempty"`
+	RunId         string                 `protobuf:"bytes,2,opt,name=run_id,json=runId,proto3" json:"run_id,omitempty"`
+	RuntimeSeq    int64                  `protobuf:"varint,3,opt,name=runtime_seq,json=runtimeSeq,proto3" json:"runtime_seq,omitempty"`
+	// Types that are valid to be assigned to Payload:
+	//
+	//	*RuntimeEvent_Started
+	//	*RuntimeEvent_TextDelta
+	//	*RuntimeEvent_MessageEnd
+	//	*RuntimeEvent_Usage
+	//	*RuntimeEvent_Completed
+	//	*RuntimeEvent_Failed
+	//	*RuntimeEvent_Cancelled
+	Payload       isRuntimeEvent_Payload `protobuf_oneof:"payload"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *RuntimeEvent) Reset() {
+	*x = RuntimeEvent{}
+	mi := &file_runtime_proto_msgTypes[11]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *RuntimeEvent) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*RuntimeEvent) ProtoMessage() {}
+
+func (x *RuntimeEvent) ProtoReflect() protoreflect.Message {
+	mi := &file_runtime_proto_msgTypes[11]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use RuntimeEvent.ProtoReflect.Descriptor instead.
+func (*RuntimeEvent) Descriptor() ([]byte, []int) {
+	return file_runtime_proto_rawDescGZIP(), []int{11}
+}
+
+func (x *RuntimeEvent) GetSchemaVersion() int32 {
+	if x != nil {
+		return x.SchemaVersion
+	}
+	return 0
+}
+
+func (x *RuntimeEvent) GetRunId() string {
+	if x != nil {
+		return x.RunId
+	}
+	return ""
+}
+
+func (x *RuntimeEvent) GetRuntimeSeq() int64 {
+	if x != nil {
+		return x.RuntimeSeq
+	}
+	return 0
+}
+
+func (x *RuntimeEvent) GetPayload() isRuntimeEvent_Payload {
+	if x != nil {
+		return x.Payload
+	}
+	return nil
+}
+
+func (x *RuntimeEvent) GetStarted() *RunStarted {
+	if x != nil {
+		if x, ok := x.Payload.(*RuntimeEvent_Started); ok {
+			return x.Started
+		}
+	}
+	return nil
+}
+
+func (x *RuntimeEvent) GetTextDelta() *RunTextDelta {
+	if x != nil {
+		if x, ok := x.Payload.(*RuntimeEvent_TextDelta); ok {
+			return x.TextDelta
+		}
+	}
+	return nil
+}
+
+func (x *RuntimeEvent) GetMessageEnd() *RunMessageEnd {
+	if x != nil {
+		if x, ok := x.Payload.(*RuntimeEvent_MessageEnd); ok {
+			return x.MessageEnd
+		}
+	}
+	return nil
+}
+
+func (x *RuntimeEvent) GetUsage() *RunUsage {
+	if x != nil {
+		if x, ok := x.Payload.(*RuntimeEvent_Usage); ok {
+			return x.Usage
+		}
+	}
+	return nil
+}
+
+func (x *RuntimeEvent) GetCompleted() *RunCompleted {
+	if x != nil {
+		if x, ok := x.Payload.(*RuntimeEvent_Completed); ok {
+			return x.Completed
+		}
+	}
+	return nil
+}
+
+func (x *RuntimeEvent) GetFailed() *RunFailed {
+	if x != nil {
+		if x, ok := x.Payload.(*RuntimeEvent_Failed); ok {
+			return x.Failed
+		}
+	}
+	return nil
+}
+
+func (x *RuntimeEvent) GetCancelled() *RunCancelled {
+	if x != nil {
+		if x, ok := x.Payload.(*RuntimeEvent_Cancelled); ok {
+			return x.Cancelled
+		}
+	}
+	return nil
+}
+
+type isRuntimeEvent_Payload interface {
+	isRuntimeEvent_Payload()
+}
+
+type RuntimeEvent_Started struct {
+	Started *RunStarted `protobuf:"bytes,4,opt,name=started,proto3,oneof"`
+}
+
+type RuntimeEvent_TextDelta struct {
+	TextDelta *RunTextDelta `protobuf:"bytes,5,opt,name=text_delta,json=textDelta,proto3,oneof"`
+}
+
+type RuntimeEvent_MessageEnd struct {
+	MessageEnd *RunMessageEnd `protobuf:"bytes,6,opt,name=message_end,json=messageEnd,proto3,oneof"`
+}
+
+type RuntimeEvent_Usage struct {
+	Usage *RunUsage `protobuf:"bytes,7,opt,name=usage,proto3,oneof"`
+}
+
+type RuntimeEvent_Completed struct {
+	Completed *RunCompleted `protobuf:"bytes,8,opt,name=completed,proto3,oneof"`
+}
+
+type RuntimeEvent_Failed struct {
+	Failed *RunFailed `protobuf:"bytes,9,opt,name=failed,proto3,oneof"`
+}
+
+type RuntimeEvent_Cancelled struct {
+	Cancelled *RunCancelled `protobuf:"bytes,10,opt,name=cancelled,proto3,oneof"`
+}
+
+func (*RuntimeEvent_Started) isRuntimeEvent_Payload() {}
+
+func (*RuntimeEvent_TextDelta) isRuntimeEvent_Payload() {}
+
+func (*RuntimeEvent_MessageEnd) isRuntimeEvent_Payload() {}
+
+func (*RuntimeEvent_Usage) isRuntimeEvent_Payload() {}
+
+func (*RuntimeEvent_Completed) isRuntimeEvent_Payload() {}
+
+func (*RuntimeEvent_Failed) isRuntimeEvent_Payload() {}
+
+func (*RuntimeEvent_Cancelled) isRuntimeEvent_Payload() {}
+
+type RunStarted struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *RunStarted) Reset() {
+	*x = RunStarted{}
+	mi := &file_runtime_proto_msgTypes[12]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *RunStarted) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*RunStarted) ProtoMessage() {}
+
+func (x *RunStarted) ProtoReflect() protoreflect.Message {
+	mi := &file_runtime_proto_msgTypes[12]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use RunStarted.ProtoReflect.Descriptor instead.
+func (*RunStarted) Descriptor() ([]byte, []int) {
+	return file_runtime_proto_rawDescGZIP(), []int{12}
+}
+
+type RunTextDelta struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	PartIndex     int32                  `protobuf:"varint,1,opt,name=part_index,json=partIndex,proto3" json:"part_index,omitempty"`
+	Text          string                 `protobuf:"bytes,2,opt,name=text,proto3" json:"text,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *RunTextDelta) Reset() {
+	*x = RunTextDelta{}
+	mi := &file_runtime_proto_msgTypes[13]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *RunTextDelta) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*RunTextDelta) ProtoMessage() {}
+
+func (x *RunTextDelta) ProtoReflect() protoreflect.Message {
+	mi := &file_runtime_proto_msgTypes[13]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use RunTextDelta.ProtoReflect.Descriptor instead.
+func (*RunTextDelta) Descriptor() ([]byte, []int) {
+	return file_runtime_proto_rawDescGZIP(), []int{13}
+}
+
+func (x *RunTextDelta) GetPartIndex() int32 {
+	if x != nil {
+		return x.PartIndex
+	}
+	return 0
+}
+
+func (x *RunTextDelta) GetText() string {
+	if x != nil {
+		return x.Text
+	}
+	return ""
+}
+
+type RunMessageEnd struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *RunMessageEnd) Reset() {
+	*x = RunMessageEnd{}
+	mi := &file_runtime_proto_msgTypes[14]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *RunMessageEnd) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*RunMessageEnd) ProtoMessage() {}
+
+func (x *RunMessageEnd) ProtoReflect() protoreflect.Message {
+	mi := &file_runtime_proto_msgTypes[14]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use RunMessageEnd.ProtoReflect.Descriptor instead.
+func (*RunMessageEnd) Descriptor() ([]byte, []int) {
+	return file_runtime_proto_rawDescGZIP(), []int{14}
+}
+
+type RunUsage struct {
+	state            protoimpl.MessageState `protogen:"open.v1"`
+	InputTokens      int64                  `protobuf:"varint,1,opt,name=input_tokens,json=inputTokens,proto3" json:"input_tokens,omitempty"`
+	OutputTokens     int64                  `protobuf:"varint,2,opt,name=output_tokens,json=outputTokens,proto3" json:"output_tokens,omitempty"`
+	CacheReadTokens  int64                  `protobuf:"varint,3,opt,name=cache_read_tokens,json=cacheReadTokens,proto3" json:"cache_read_tokens,omitempty"`
+	CacheWriteTokens int64                  `protobuf:"varint,4,opt,name=cache_write_tokens,json=cacheWriteTokens,proto3" json:"cache_write_tokens,omitempty"`
+	unknownFields    protoimpl.UnknownFields
+	sizeCache        protoimpl.SizeCache
+}
+
+func (x *RunUsage) Reset() {
+	*x = RunUsage{}
+	mi := &file_runtime_proto_msgTypes[15]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *RunUsage) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*RunUsage) ProtoMessage() {}
+
+func (x *RunUsage) ProtoReflect() protoreflect.Message {
+	mi := &file_runtime_proto_msgTypes[15]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use RunUsage.ProtoReflect.Descriptor instead.
+func (*RunUsage) Descriptor() ([]byte, []int) {
+	return file_runtime_proto_rawDescGZIP(), []int{15}
+}
+
+func (x *RunUsage) GetInputTokens() int64 {
+	if x != nil {
+		return x.InputTokens
+	}
+	return 0
+}
+
+func (x *RunUsage) GetOutputTokens() int64 {
+	if x != nil {
+		return x.OutputTokens
+	}
+	return 0
+}
+
+func (x *RunUsage) GetCacheReadTokens() int64 {
+	if x != nil {
+		return x.CacheReadTokens
+	}
+	return 0
+}
+
+func (x *RunUsage) GetCacheWriteTokens() int64 {
+	if x != nil {
+		return x.CacheWriteTokens
+	}
+	return 0
+}
+
+type RunCompleted struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	FinishReason  string                 `protobuf:"bytes,1,opt,name=finish_reason,json=finishReason,proto3" json:"finish_reason,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *RunCompleted) Reset() {
+	*x = RunCompleted{}
+	mi := &file_runtime_proto_msgTypes[16]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *RunCompleted) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*RunCompleted) ProtoMessage() {}
+
+func (x *RunCompleted) ProtoReflect() protoreflect.Message {
+	mi := &file_runtime_proto_msgTypes[16]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use RunCompleted.ProtoReflect.Descriptor instead.
+func (*RunCompleted) Descriptor() ([]byte, []int) {
+	return file_runtime_proto_rawDescGZIP(), []int{16}
+}
+
+func (x *RunCompleted) GetFinishReason() string {
+	if x != nil {
+		return x.FinishReason
+	}
+	return ""
+}
+
+type RunFailed struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Code          string                 `protobuf:"bytes,1,opt,name=code,proto3" json:"code,omitempty"`
+	Message       string                 `protobuf:"bytes,2,opt,name=message,proto3" json:"message,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *RunFailed) Reset() {
+	*x = RunFailed{}
+	mi := &file_runtime_proto_msgTypes[17]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *RunFailed) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*RunFailed) ProtoMessage() {}
+
+func (x *RunFailed) ProtoReflect() protoreflect.Message {
+	mi := &file_runtime_proto_msgTypes[17]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use RunFailed.ProtoReflect.Descriptor instead.
+func (*RunFailed) Descriptor() ([]byte, []int) {
+	return file_runtime_proto_rawDescGZIP(), []int{17}
+}
+
+func (x *RunFailed) GetCode() string {
+	if x != nil {
+		return x.Code
+	}
+	return ""
+}
+
+func (x *RunFailed) GetMessage() string {
+	if x != nil {
+		return x.Message
+	}
+	return ""
+}
+
+type RunCancelled struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *RunCancelled) Reset() {
+	*x = RunCancelled{}
+	mi := &file_runtime_proto_msgTypes[18]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *RunCancelled) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*RunCancelled) ProtoMessage() {}
+
+func (x *RunCancelled) ProtoReflect() protoreflect.Message {
+	mi := &file_runtime_proto_msgTypes[18]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use RunCancelled.ProtoReflect.Descriptor instead.
+func (*RunCancelled) Descriptor() ([]byte, []int) {
+	return file_runtime_proto_rawDescGZIP(), []int{18}
+}
+
+type CancelRunRequest struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	RunId         string                 `protobuf:"bytes,1,opt,name=run_id,json=runId,proto3" json:"run_id,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *CancelRunRequest) Reset() {
+	*x = CancelRunRequest{}
+	mi := &file_runtime_proto_msgTypes[19]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *CancelRunRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*CancelRunRequest) ProtoMessage() {}
+
+func (x *CancelRunRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_runtime_proto_msgTypes[19]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use CancelRunRequest.ProtoReflect.Descriptor instead.
+func (*CancelRunRequest) Descriptor() ([]byte, []int) {
+	return file_runtime_proto_rawDescGZIP(), []int{19}
+}
+
+func (x *CancelRunRequest) GetRunId() string {
+	if x != nil {
+		return x.RunId
+	}
+	return ""
+}
+
+type CancelRunResponse struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// true 表示已接受取消请求；实际结束由 cancelled 事件确认。
+	Accepted      bool `protobuf:"varint,1,opt,name=accepted,proto3" json:"accepted,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *CancelRunResponse) Reset() {
+	*x = CancelRunResponse{}
+	mi := &file_runtime_proto_msgTypes[20]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *CancelRunResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*CancelRunResponse) ProtoMessage() {}
+
+func (x *CancelRunResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_runtime_proto_msgTypes[20]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use CancelRunResponse.ProtoReflect.Descriptor instead.
+func (*CancelRunResponse) Descriptor() ([]byte, []int) {
+	return file_runtime_proto_rawDescGZIP(), []int{20}
+}
+
+func (x *CancelRunResponse) GetAccepted() bool {
+	if x != nil {
+		return x.Accepted
+	}
+	return false
+}
+
 var File_runtime_proto protoreflect.FileDescriptor
 
 const file_runtime_proto_rawDesc = "" +
@@ -535,13 +1362,76 @@ const file_runtime_proto_rawDesc = "" +
 	"\amessage\x18\x05 \x01(\tR\amessage\"p\n" +
 	"\fTestResponse\x12)\n" +
 	"\x10adapter_revision\x18\x01 \x01(\tR\x0fadapterRevision\x125\n" +
-	"\x06checks\x18\x02 \x03(\v2\x1d.workbench.agent.v1.TestCheckR\x06checks2\xe2\x02\n" +
+	"\x06checks\x18\x02 \x03(\v2\x1d.workbench.agent.v1.TestCheckR\x06checks\"\xeb\x02\n" +
+	"\x11ExecuteRunRequest\x12\x15\n" +
+	"\x06run_id\x18\x01 \x01(\tR\x05runId\x12\x1d\n" +
+	"\n" +
+	"session_id\x18\x02 \x01(\tR\tsessionId\x12&\n" +
+	"\x0fuser_message_id\x18\x03 \x01(\tR\ruserMessageId\x120\n" +
+	"\x14assistant_message_id\x18\x04 \x01(\tR\x12assistantMessageId\x127\n" +
+	"\x05model\x18\x05 \x01(\v2!.workbench.agent.v1.ModelSnapshotR\x05model\x12<\n" +
+	"\acontext\x18\x06 \x03(\v2\".workbench.agent.v1.ContextMessageR\acontext\x12%\n" +
+	"\x0eprompt_version\x18\a \x01(\tR\rpromptVersion\x12(\n" +
+	"\x10deadline_unix_ms\x18\b \x01(\x03R\x0edeadlineUnixMs\"z\n" +
+	"\x0eContextMessage\x12\x1d\n" +
+	"\n" +
+	"message_id\x18\x01 \x01(\tR\tmessageId\x12\x12\n" +
+	"\x04role\x18\x02 \x01(\tR\x04role\x125\n" +
+	"\x05parts\x18\x03 \x03(\v2\x1f.workbench.agent.v1.ContextPartR\x05parts\"]\n" +
+	"\vContextPart\x12\x12\n" +
+	"\x04type\x18\x01 \x01(\tR\x04type\x12\x12\n" +
+	"\x04text\x18\x02 \x01(\tR\x04text\x12\x12\n" +
+	"\x04name\x18\x03 \x01(\tR\x04name\x12\x12\n" +
+	"\x04href\x18\x04 \x01(\tR\x04href\"\xb0\x04\n" +
+	"\fRuntimeEvent\x12%\n" +
+	"\x0eschema_version\x18\x01 \x01(\x05R\rschemaVersion\x12\x15\n" +
+	"\x06run_id\x18\x02 \x01(\tR\x05runId\x12\x1f\n" +
+	"\vruntime_seq\x18\x03 \x01(\x03R\n" +
+	"runtimeSeq\x12:\n" +
+	"\astarted\x18\x04 \x01(\v2\x1e.workbench.agent.v1.RunStartedH\x00R\astarted\x12A\n" +
+	"\n" +
+	"text_delta\x18\x05 \x01(\v2 .workbench.agent.v1.RunTextDeltaH\x00R\ttextDelta\x12D\n" +
+	"\vmessage_end\x18\x06 \x01(\v2!.workbench.agent.v1.RunMessageEndH\x00R\n" +
+	"messageEnd\x124\n" +
+	"\x05usage\x18\a \x01(\v2\x1c.workbench.agent.v1.RunUsageH\x00R\x05usage\x12@\n" +
+	"\tcompleted\x18\b \x01(\v2 .workbench.agent.v1.RunCompletedH\x00R\tcompleted\x127\n" +
+	"\x06failed\x18\t \x01(\v2\x1d.workbench.agent.v1.RunFailedH\x00R\x06failed\x12@\n" +
+	"\tcancelled\x18\n" +
+	" \x01(\v2 .workbench.agent.v1.RunCancelledH\x00R\tcancelledB\t\n" +
+	"\apayload\"\f\n" +
+	"\n" +
+	"RunStarted\"A\n" +
+	"\fRunTextDelta\x12\x1d\n" +
+	"\n" +
+	"part_index\x18\x01 \x01(\x05R\tpartIndex\x12\x12\n" +
+	"\x04text\x18\x02 \x01(\tR\x04text\"\x0f\n" +
+	"\rRunMessageEnd\"\xac\x01\n" +
+	"\bRunUsage\x12!\n" +
+	"\finput_tokens\x18\x01 \x01(\x03R\vinputTokens\x12#\n" +
+	"\routput_tokens\x18\x02 \x01(\x03R\foutputTokens\x12*\n" +
+	"\x11cache_read_tokens\x18\x03 \x01(\x03R\x0fcacheReadTokens\x12,\n" +
+	"\x12cache_write_tokens\x18\x04 \x01(\x03R\x10cacheWriteTokens\"3\n" +
+	"\fRunCompleted\x12#\n" +
+	"\rfinish_reason\x18\x01 \x01(\tR\ffinishReason\"9\n" +
+	"\tRunFailed\x12\x12\n" +
+	"\x04code\x18\x01 \x01(\tR\x04code\x12\x18\n" +
+	"\amessage\x18\x02 \x01(\tR\amessage\"\x0e\n" +
+	"\fRunCancelled\")\n" +
+	"\x10CancelRunRequest\x12\x15\n" +
+	"\x06run_id\x18\x01 \x01(\tR\x05runId\"/\n" +
+	"\x11CancelRunResponse\x12\x1a\n" +
+	"\baccepted\x18\x01 \x01(\bR\baccepted2\xe2\x02\n" +
 	"\fModelRuntime\x12O\n" +
 	"\x06Health\x12!.workbench.agent.v1.HealthRequest\x1a\".workbench.agent.v1.HealthResponse\x12W\n" +
 	"\n" +
 	"ListModels\x12$.workbench.agent.v1.ProviderSnapshot\x1a#.workbench.agent.v1.CatalogResponse\x12V\n" +
 	"\fTestProvider\x12$.workbench.agent.v1.ProviderSnapshot\x1a .workbench.agent.v1.TestResponse\x12P\n" +
-	"\tTestModel\x12!.workbench.agent.v1.ModelSnapshot\x1a .workbench.agent.v1.TestResponseBSZQgithub.com/devin/oh-my-workbench/api/internal/platform/agentruntime/gen;runtimev1b\x06proto3"
+	"\tTestModel\x12!.workbench.agent.v1.ModelSnapshot\x1a .workbench.agent.v1.TestResponse2\xbf\x01\n" +
+	"\n" +
+	"RunRuntime\x12W\n" +
+	"\n" +
+	"ExecuteRun\x12%.workbench.agent.v1.ExecuteRunRequest\x1a .workbench.agent.v1.RuntimeEvent0\x01\x12X\n" +
+	"\tCancelRun\x12$.workbench.agent.v1.CancelRunRequest\x1a%.workbench.agent.v1.CancelRunResponseBSZQgithub.com/devin/oh-my-workbench/api/internal/platform/agentruntime/gen;runtimev1b\x06proto3"
 
 var (
 	file_runtime_proto_rawDescOnce sync.Once
@@ -555,34 +1445,61 @@ func file_runtime_proto_rawDescGZIP() []byte {
 	return file_runtime_proto_rawDescData
 }
 
-var file_runtime_proto_msgTypes = make([]protoimpl.MessageInfo, 8)
+var file_runtime_proto_msgTypes = make([]protoimpl.MessageInfo, 21)
 var file_runtime_proto_goTypes = []any{
-	(*HealthRequest)(nil),    // 0: workbench.agent.v1.HealthRequest
-	(*HealthResponse)(nil),   // 1: workbench.agent.v1.HealthResponse
-	(*ProviderSnapshot)(nil), // 2: workbench.agent.v1.ProviderSnapshot
-	(*ModelSnapshot)(nil),    // 3: workbench.agent.v1.ModelSnapshot
-	(*CatalogModel)(nil),     // 4: workbench.agent.v1.CatalogModel
-	(*CatalogResponse)(nil),  // 5: workbench.agent.v1.CatalogResponse
-	(*TestCheck)(nil),        // 6: workbench.agent.v1.TestCheck
-	(*TestResponse)(nil),     // 7: workbench.agent.v1.TestResponse
+	(*HealthRequest)(nil),     // 0: workbench.agent.v1.HealthRequest
+	(*HealthResponse)(nil),    // 1: workbench.agent.v1.HealthResponse
+	(*ProviderSnapshot)(nil),  // 2: workbench.agent.v1.ProviderSnapshot
+	(*ModelSnapshot)(nil),     // 3: workbench.agent.v1.ModelSnapshot
+	(*CatalogModel)(nil),      // 4: workbench.agent.v1.CatalogModel
+	(*CatalogResponse)(nil),   // 5: workbench.agent.v1.CatalogResponse
+	(*TestCheck)(nil),         // 6: workbench.agent.v1.TestCheck
+	(*TestResponse)(nil),      // 7: workbench.agent.v1.TestResponse
+	(*ExecuteRunRequest)(nil), // 8: workbench.agent.v1.ExecuteRunRequest
+	(*ContextMessage)(nil),    // 9: workbench.agent.v1.ContextMessage
+	(*ContextPart)(nil),       // 10: workbench.agent.v1.ContextPart
+	(*RuntimeEvent)(nil),      // 11: workbench.agent.v1.RuntimeEvent
+	(*RunStarted)(nil),        // 12: workbench.agent.v1.RunStarted
+	(*RunTextDelta)(nil),      // 13: workbench.agent.v1.RunTextDelta
+	(*RunMessageEnd)(nil),     // 14: workbench.agent.v1.RunMessageEnd
+	(*RunUsage)(nil),          // 15: workbench.agent.v1.RunUsage
+	(*RunCompleted)(nil),      // 16: workbench.agent.v1.RunCompleted
+	(*RunFailed)(nil),         // 17: workbench.agent.v1.RunFailed
+	(*RunCancelled)(nil),      // 18: workbench.agent.v1.RunCancelled
+	(*CancelRunRequest)(nil),  // 19: workbench.agent.v1.CancelRunRequest
+	(*CancelRunResponse)(nil), // 20: workbench.agent.v1.CancelRunResponse
 }
 var file_runtime_proto_depIdxs = []int32{
-	2, // 0: workbench.agent.v1.ModelSnapshot.provider:type_name -> workbench.agent.v1.ProviderSnapshot
-	4, // 1: workbench.agent.v1.CatalogResponse.models:type_name -> workbench.agent.v1.CatalogModel
-	6, // 2: workbench.agent.v1.TestResponse.checks:type_name -> workbench.agent.v1.TestCheck
-	0, // 3: workbench.agent.v1.ModelRuntime.Health:input_type -> workbench.agent.v1.HealthRequest
-	2, // 4: workbench.agent.v1.ModelRuntime.ListModels:input_type -> workbench.agent.v1.ProviderSnapshot
-	2, // 5: workbench.agent.v1.ModelRuntime.TestProvider:input_type -> workbench.agent.v1.ProviderSnapshot
-	3, // 6: workbench.agent.v1.ModelRuntime.TestModel:input_type -> workbench.agent.v1.ModelSnapshot
-	1, // 7: workbench.agent.v1.ModelRuntime.Health:output_type -> workbench.agent.v1.HealthResponse
-	5, // 8: workbench.agent.v1.ModelRuntime.ListModels:output_type -> workbench.agent.v1.CatalogResponse
-	7, // 9: workbench.agent.v1.ModelRuntime.TestProvider:output_type -> workbench.agent.v1.TestResponse
-	7, // 10: workbench.agent.v1.ModelRuntime.TestModel:output_type -> workbench.agent.v1.TestResponse
-	7, // [7:11] is the sub-list for method output_type
-	3, // [3:7] is the sub-list for method input_type
-	3, // [3:3] is the sub-list for extension type_name
-	3, // [3:3] is the sub-list for extension extendee
-	0, // [0:3] is the sub-list for field type_name
+	2,  // 0: workbench.agent.v1.ModelSnapshot.provider:type_name -> workbench.agent.v1.ProviderSnapshot
+	4,  // 1: workbench.agent.v1.CatalogResponse.models:type_name -> workbench.agent.v1.CatalogModel
+	6,  // 2: workbench.agent.v1.TestResponse.checks:type_name -> workbench.agent.v1.TestCheck
+	3,  // 3: workbench.agent.v1.ExecuteRunRequest.model:type_name -> workbench.agent.v1.ModelSnapshot
+	9,  // 4: workbench.agent.v1.ExecuteRunRequest.context:type_name -> workbench.agent.v1.ContextMessage
+	10, // 5: workbench.agent.v1.ContextMessage.parts:type_name -> workbench.agent.v1.ContextPart
+	12, // 6: workbench.agent.v1.RuntimeEvent.started:type_name -> workbench.agent.v1.RunStarted
+	13, // 7: workbench.agent.v1.RuntimeEvent.text_delta:type_name -> workbench.agent.v1.RunTextDelta
+	14, // 8: workbench.agent.v1.RuntimeEvent.message_end:type_name -> workbench.agent.v1.RunMessageEnd
+	15, // 9: workbench.agent.v1.RuntimeEvent.usage:type_name -> workbench.agent.v1.RunUsage
+	16, // 10: workbench.agent.v1.RuntimeEvent.completed:type_name -> workbench.agent.v1.RunCompleted
+	17, // 11: workbench.agent.v1.RuntimeEvent.failed:type_name -> workbench.agent.v1.RunFailed
+	18, // 12: workbench.agent.v1.RuntimeEvent.cancelled:type_name -> workbench.agent.v1.RunCancelled
+	0,  // 13: workbench.agent.v1.ModelRuntime.Health:input_type -> workbench.agent.v1.HealthRequest
+	2,  // 14: workbench.agent.v1.ModelRuntime.ListModels:input_type -> workbench.agent.v1.ProviderSnapshot
+	2,  // 15: workbench.agent.v1.ModelRuntime.TestProvider:input_type -> workbench.agent.v1.ProviderSnapshot
+	3,  // 16: workbench.agent.v1.ModelRuntime.TestModel:input_type -> workbench.agent.v1.ModelSnapshot
+	8,  // 17: workbench.agent.v1.RunRuntime.ExecuteRun:input_type -> workbench.agent.v1.ExecuteRunRequest
+	19, // 18: workbench.agent.v1.RunRuntime.CancelRun:input_type -> workbench.agent.v1.CancelRunRequest
+	1,  // 19: workbench.agent.v1.ModelRuntime.Health:output_type -> workbench.agent.v1.HealthResponse
+	5,  // 20: workbench.agent.v1.ModelRuntime.ListModels:output_type -> workbench.agent.v1.CatalogResponse
+	7,  // 21: workbench.agent.v1.ModelRuntime.TestProvider:output_type -> workbench.agent.v1.TestResponse
+	7,  // 22: workbench.agent.v1.ModelRuntime.TestModel:output_type -> workbench.agent.v1.TestResponse
+	11, // 23: workbench.agent.v1.RunRuntime.ExecuteRun:output_type -> workbench.agent.v1.RuntimeEvent
+	20, // 24: workbench.agent.v1.RunRuntime.CancelRun:output_type -> workbench.agent.v1.CancelRunResponse
+	19, // [19:25] is the sub-list for method output_type
+	13, // [13:19] is the sub-list for method input_type
+	13, // [13:13] is the sub-list for extension type_name
+	13, // [13:13] is the sub-list for extension extendee
+	0,  // [0:13] is the sub-list for field type_name
 }
 
 func init() { file_runtime_proto_init() }
@@ -590,15 +1507,24 @@ func file_runtime_proto_init() {
 	if File_runtime_proto != nil {
 		return
 	}
+	file_runtime_proto_msgTypes[11].OneofWrappers = []any{
+		(*RuntimeEvent_Started)(nil),
+		(*RuntimeEvent_TextDelta)(nil),
+		(*RuntimeEvent_MessageEnd)(nil),
+		(*RuntimeEvent_Usage)(nil),
+		(*RuntimeEvent_Completed)(nil),
+		(*RuntimeEvent_Failed)(nil),
+		(*RuntimeEvent_Cancelled)(nil),
+	}
 	type x struct{}
 	out := protoimpl.TypeBuilder{
 		File: protoimpl.DescBuilder{
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_runtime_proto_rawDesc), len(file_runtime_proto_rawDesc)),
 			NumEnums:      0,
-			NumMessages:   8,
+			NumMessages:   21,
 			NumExtensions: 0,
-			NumServices:   1,
+			NumServices:   2,
 		},
 		GoTypes:           file_runtime_proto_goTypes,
 		DependencyIndexes: file_runtime_proto_depIdxs,

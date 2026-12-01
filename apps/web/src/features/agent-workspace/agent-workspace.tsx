@@ -43,6 +43,8 @@ import {
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog"
 import { Sheet, SheetContent, SheetTitle } from "@/components/ui/sheet"
+import { Skeleton } from "@/components/ui/skeleton"
+import { Spinner } from "@/components/ui/spinner"
 import { useIsMobile } from "@/hooks/use-mobile"
 import { useSidebar } from "@/components/ui/sidebar"
 import { AgentConversation } from "./agent-conversation"
@@ -54,6 +56,7 @@ import { AgentPreviewDrawer } from "./agent-preview-drawer"
 import type { AgentRepositoryChanges } from "./agent-resources-data"
 import { useAgentWorkspace } from "./agent-provider"
 import type { AgentReference } from "./agent-state"
+import { useSessionHistory } from "./use-session-history"
 
 const resourcesWidth = () => 320
 
@@ -64,6 +67,8 @@ export function AgentWorkspace() {
     active,
     dispatch,
     newSession,
+    openSession,
+    creating,
     documentOpen,
     setDocumentOpen,
     previewReference,
@@ -75,6 +80,7 @@ export function AgentWorkspace() {
     closePreview,
     clearPreview,
   } = useAgentWorkspace()
+  const history = useSessionHistory()
   const [search, setSearch] = useState("")
   const [deleting, setDeleting] = useState(false)
   const [resourcesSession, setResourcesSession] = useState<string | null>(null)
@@ -88,15 +94,20 @@ export function AgentWorkspace() {
   const previewTrigger = useRef<HTMLElement | null>(null)
   const { setOpenMobile } = useSidebar()
   const isMobile = useIsMobile()
-  const sessions = state.sessions.filter(
-    (session) =>
-      (session.messages.length ||
-        session.draft ||
-        session.references.length ||
-        session.document) &&
-      session.title
-        .toLocaleLowerCase()
-        .includes(search.trim().toLocaleLowerCase())
+  const listed = new Set(history.sessions.map((session) => session.id))
+  const sessions = [
+    ...state.sessions.filter(
+      (session) => session.saved === "created" && !listed.has(session.id)
+    ),
+    ...history.sessions.map(
+      (record) =>
+        state.sessions.find((session) => session.id === record.id) ?? record
+    ),
+    ...state.sessions.filter((session) => !session.saved),
+  ].filter((session) =>
+    session.title
+      .toLocaleLowerCase()
+      .includes(search.trim().toLocaleLowerCase())
   )
   const showDocument = documentOpen && Boolean(active)
 
@@ -117,8 +128,8 @@ export function AgentWorkspace() {
     if (trigger?.isConnected) trigger.focus()
     else workspaceTrigger.current?.focus()
   }
-  const create = () => {
-    if (!newSession()) return
+  const create = async () => {
+    if (!(await newSession())) return
     setSearch("")
     setResourcesOpen(false)
     setOpenMobile(false)
@@ -229,19 +240,50 @@ export function AgentWorkspace() {
               }}
               isActive={session.id === active?.id}
               onClick={() => {
-                dispatch({ type: "select", id: session.id })
-                clearPreview()
+                if (listed.has(session.id)) openSession(session)
+                else {
+                  dispatch({ type: "select", id: session.id })
+                  clearPreview()
+                }
                 setResourcesOpen(false)
                 setOpenMobile(false)
               }}
             />
           ))}
-          {!sessions.length && (
+          {history.loading && (
+            <div role="status" aria-label="正在加载会话">
+              <Skeleton className="h-8 w-full motion-reduce:animate-none" />
+            </div>
+          )}
+          {history.error && (
+            <div role="alert" className="flex flex-col items-start gap-1">
+              <p className="text-sm text-destructive">{history.error}</p>
+              <Button
+                type="button"
+                variant="ghost"
+                size="sm"
+                onClick={history.retry}
+              >
+                重试
+              </Button>
+            </div>
+          )}
+          {history.nextCursor && !history.loading && !history.error && (
+            <Button
+              type="button"
+              variant="ghost"
+              size="sm"
+              onClick={history.loadMore}
+            >
+              加载更多会话
+            </Button>
+          )}
+          {!sessions.length && !history.loading && !history.error && (
             <div className="flex flex-col items-center gap-3 p-4 text-center">
               <p className="text-sm text-muted-foreground">
                 {search ? "未找到会话" : "暂无历史会话"}
               </p>
-              {search && (
+              {search ? (
                 <Button
                   type="button"
                   variant="ghost"
@@ -249,6 +291,16 @@ export function AgentWorkspace() {
                   onClick={() => setSearch("")}
                 >
                   清除搜索
+                </Button>
+              ) : (
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="sm"
+                  onClick={create}
+                  disabled={creating}
+                >
+                  新建会话
                 </Button>
               )}
             </div>
@@ -294,11 +346,20 @@ export function AgentWorkspace() {
           variant="ghost"
           size="icon-sm"
           aria-label="新建会话"
+          aria-busy={creating}
+          disabled={creating}
           onClick={create}
         >
-          <PlusIcon aria-hidden="true" />
+          {creating ? (
+            <Spinner
+              aria-label="正在创建会话"
+              className="motion-reduce:animate-none"
+            />
+          ) : (
+            <PlusIcon aria-hidden="true" />
+          )}
         </Button>
-        {active && (
+        {active && !active.saved && (
           <DropdownMenu>
             <DropdownMenuTrigger
               render={

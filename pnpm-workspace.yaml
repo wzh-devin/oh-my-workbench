@@ -2,6 +2,7 @@ packages:
   - apps/*
 
 allowBuilds:
+  '@google/genai': false
   protobufjs: false
 
 peerDependencyRules:

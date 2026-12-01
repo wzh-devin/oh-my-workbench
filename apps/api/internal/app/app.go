@@ -80,7 +80,7 @@ func Run() error {
 		return err
 	}
 	defer stop()
-	router, err := newRouter(repos, mailbox, proxySettings, systemSettings, runtime.JWTSecret, agentService, assetService)
+	router, err := newRouter(repos, mailbox, proxySettings, systemSettings, runtime.JWTSecret, agentService, runtimeClient, assetService)
 	if err != nil {
 		return err
 	}
