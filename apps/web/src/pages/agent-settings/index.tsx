@@ -1,6 +1,6 @@
-import { AgentSettings } from "@/features/agent-settings/agent-settings"
-import { AgentSettingsProvider } from "@/features/agent-settings/settings-state"
-import { useAuth } from "@/features/auth/auth-context"
+import { AgentSettings } from "@/features/agent/settings"
+import { AgentSettingsProvider } from "@/features/agent/settings"
+import { useAuth } from "@/features/auth/hooks/auth-context"
 
 export default function AgentSettingsPage() {
   const { user } = useAuth()

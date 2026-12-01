@@ -4,8 +4,8 @@ import { Button } from "@/components/ui/button"
 import {
   RecordHint,
   type RecordColumn,
-} from "@/features/workbench/records-grid"
-import type { Note, Notebook } from "../model"
+} from "@/features/workbench/components/records-grid"
+import type { Note, Notebook } from "../model/model"
 
 /** 列定义复用工作台表格的宽度、时间和提示约定；列表只使用笔记元数据。 */
 export const useNoteColumns = (

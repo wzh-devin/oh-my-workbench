@@ -100,9 +100,9 @@ export function SidePanel({
       inert={!open}
       className={cn(
         "relative flex min-h-0 w-(--side-panel-width) shrink-0",
-        // 侧栏占位随聊天一起过渡；这是motion.md允许的width侧栏例外。
+        // 侧栏占位随聊天一起过渡；使用平衡的抽屉曲线避免宽面板瞬间弹出。
         !resizing &&
-          "transition-[width,visibility] duration-200 ease-[cubic-bezier(0.22,1,0.36,1)] motion-reduce:transition-none",
+          "transition-[width,visibility] duration-[420ms] ease-[cubic-bezier(0.32,0.72,0,1)] motion-reduce:transition-none",
         !open && "invisible w-0",
         className
       )}
@@ -153,7 +153,14 @@ export function SidePanel({
           }}
         />
       )}
-      <div className="flex min-h-0 w-(--side-panel-width) shrink-0 flex-col overflow-hidden">
+      <div
+        className={cn(
+          "flex min-h-0 w-(--side-panel-width) shrink-0 flex-col overflow-hidden",
+          !resizing &&
+            "transition-[opacity,transform] duration-[420ms] ease-[cubic-bezier(0.32,0.72,0,1)] motion-reduce:transition-none",
+          open ? "translate-x-0 opacity-100" : "translate-x-4 opacity-0"
+        )}
+      >
         {children}
       </div>
     </aside>

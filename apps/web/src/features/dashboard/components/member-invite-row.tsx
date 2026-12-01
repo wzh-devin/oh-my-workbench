@@ -8,7 +8,7 @@ import { Button } from "@/components/ui/button"
 import { Field, FieldError } from "@/components/ui/field"
 import { Input } from "@/components/ui/input"
 import { InviteRoleSelect } from "./invite-role-select"
-import { type InviteValues } from "./invite-schema"
+import { type InviteValues } from "../model/invite-schema"
 import { Trash2Icon } from "lucide-react"
 
 interface MemberInviteRowProps {

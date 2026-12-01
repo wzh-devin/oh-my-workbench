@@ -10,6 +10,7 @@ type SaveSessionRequest struct {
 
 type ListSessionsRequest struct {
 	common_req.CursorPageRequest
+	Archived bool `form:"archived"`
 }
 
 type SessionDetailRequest struct {

@@ -1,0 +1,431 @@
+/* Arc (uiarc.dev) Agent 对话流组件样式：克制无框时间线轨道，避免多层卡片嵌套拥挤 */
+.thread {
+  --chat-surface: var(--card);
+  --chat-muted: color-mix(in oklab, var(--muted) 75%, var(--background));
+  --chat-border: var(--border);
+  --chat-border-strong: color-mix(in oklab, var(--foreground) 18%, var(--border));
+  --chat-hover: color-mix(in oklab, var(--foreground) 5%, transparent);
+  --chat-fast: 160ms;
+  --chat-ease: cubic-bezier(0.2, 0, 0, 1);
+
+  display: flex;
+  flex-direction: column;
+  gap: 24px;
+}
+
+/* ----- User message bubble ----- */
+.userTurn {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 8px;
+}
+
+.userBubble {
+  max-width: min(85%, 560px);
+  padding: 10px 16px;
+  border-radius: 20px;
+  background: var(--chat-muted);
+  color: var(--foreground);
+  font-size: 14px;
+  line-height: 1.55;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+/* ----- Assistant turn ----- */
+.assistantTurn {
+  display: flex;
+  min-width: 0;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 10px;
+}
+
+.assistantBody {
+  width: 100%;
+  min-width: 0;
+  color: var(--foreground);
+  font-size: 14px;
+  line-height: 1.65;
+  overflow-wrap: anywhere;
+}
+
+/* ----- Live Thinking / Reasoning status pill ----- */
+.thinkingPill {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 4px 0;
+  color: var(--muted-foreground);
+  font-size: 13px;
+}
+
+.liveRing {
+  width: 13px;
+  height: 13px;
+  flex: none;
+  border: 1.75px solid var(--chat-border);
+  border-top-color: var(--foreground);
+  border-radius: 9999px;
+  animation: arc-chat-spin 0.85s linear infinite;
+}
+
+@keyframes arc-chat-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+/* ----- Inline Disclosure Trigger（无外框，轻量一行） ----- */
+.inlineTrigger {
+  display: inline-flex;
+  max-width: 100%;
+  min-width: 0;
+  height: 28px;
+  align-items: center;
+  gap: 6px;
+  padding: 0 6px;
+  margin-left: -6px;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--muted-foreground);
+  font-size: 13px;
+  text-align: left;
+  cursor: pointer;
+  transition: background-color var(--chat-fast) var(--chat-ease),
+    color var(--chat-fast) var(--chat-ease);
+}
+
+.inlineTrigger:hover {
+  background: var(--chat-hover);
+  color: var(--foreground);
+}
+
+.inlineTitle {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.metaDot {
+  color: var(--muted-foreground);
+  opacity: 0.55;
+}
+
+.statusDuration {
+  flex: none;
+  color: var(--muted-foreground);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+
+.chevron {
+  width: 14px;
+  height: 14px;
+  flex: none;
+  color: var(--muted-foreground);
+  transition: transform var(--chat-fast) var(--chat-ease);
+}
+
+.chevron[data-open="true"] {
+  transform: rotate(180deg);
+}
+
+/* ----- 左侧细轨道容器：承载计划与工具流，超长时限高滚动避免撑爆对话 ----- */
+.traceRail {
+  display: flex;
+  min-width: 0;
+  flex-direction: column;
+  gap: 8px;
+  margin-left: 5px;
+  padding-left: 14px;
+  border-left: 1.5px solid var(--chat-border);
+}
+
+.traceScroll {
+  max-height: 360px;
+  overflow-y: auto;
+  padding-right: 4px;
+  scrollbar-width: thin;
+}
+
+/* ----- Compact Plan（默认折叠为一行，展开在轨道内展示步骤） ----- */
+.planWrap {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.planList {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin: 0;
+  padding: 2px 0 4px 2px;
+  list-style: none;
+}
+
+.planStep {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  font-size: 12px;
+  line-height: 1.4;
+}
+
+.stepNum {
+  width: 14px;
+  flex: none;
+  text-align: center;
+  color: var(--muted-foreground);
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+}
+
+/* ----- Compact Borderless Tool Row（单行 28px，不套卡片框；展开才露轻量详情） ----- */
+.toolList {
+  display: flex;
+  width: 100%;
+  min-width: 0;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.toolItem {
+  width: 100%;
+  min-width: 0;
+}
+
+.toolRow {
+  display: flex;
+  width: 100%;
+  min-width: 0;
+  height: 28px;
+  align-items: center;
+  gap: 7px;
+  padding: 0 6px;
+  margin-left: -6px;
+  border: 0;
+  border-radius: 7px;
+  background: transparent;
+  color: var(--muted-foreground);
+  font-size: 13px;
+  text-align: left;
+  cursor: pointer;
+  transition: background-color var(--chat-fast) var(--chat-ease),
+    color var(--chat-fast) var(--chat-ease);
+}
+
+.toolRow:hover {
+  background: var(--chat-hover);
+  color: var(--foreground);
+}
+
+.toolTitle {
+  flex: none;
+  color: var(--foreground);
+  font-weight: 500;
+}
+
+.toolDetail {
+  min-width: 0;
+  flex: 1;
+  overflow: hidden;
+  color: var(--muted-foreground);
+  font-size: 12px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.toolStatusText {
+  flex: none;
+  font-size: 12px;
+  color: var(--muted-foreground);
+}
+
+.toolStatusWarn {
+  color: var(--warning-foreground);
+}
+
+.toolStatusError {
+  color: var(--destructive);
+}
+
+.toolDetailPanel {
+  margin: 4px 0 6px 2px;
+  padding: 8px 10px;
+  border: 1px solid var(--chat-border);
+  border-radius: 10px;
+  background: color-mix(in oklab, var(--muted) 45%, var(--card));
+  font-size: 12px;
+  color: var(--muted-foreground);
+}
+
+/* ----- Agent Checkpoint / Approval Card（唯一需要强调边界的交互卡） ----- */
+.checkpointCard {
+  width: 100%;
+  overflow: hidden;
+  border: 1px solid color-mix(in oklab, var(--warning) 45%, var(--chat-border));
+  border-radius: 14px;
+  background: var(--chat-surface);
+}
+
+.checkpointHead {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 8px 12px;
+}
+
+.checkpointTrigger {
+  display: flex;
+  min-width: 0;
+  flex: 1;
+  align-items: center;
+  gap: 8px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--foreground);
+  font-size: 13px;
+  font-weight: 500;
+  text-align: left;
+  cursor: pointer;
+}
+
+.checkpointDot {
+  width: 7px;
+  height: 7px;
+  flex: none;
+  border-radius: 9999px;
+  background: var(--warning);
+}
+
+.checkpointBody {
+  border-top: 1px solid var(--chat-border);
+  padding: 8px 14px 10px;
+  background: color-mix(in oklab, var(--muted) 40%, var(--card));
+}
+
+/* ----- Source Cards Row ----- */
+.sourcesRow {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  padding-top: 2px;
+}
+
+.sourceChip {
+  display: inline-flex;
+  max-width: 220px;
+  height: 26px;
+  align-items: center;
+  gap: 6px;
+  padding: 0 9px;
+  border: 1px solid var(--chat-border);
+  border-radius: 9999px;
+  background: var(--chat-surface);
+  color: var(--muted-foreground);
+  font-size: 12px;
+  text-decoration: none;
+  transition: border-color var(--chat-fast) var(--chat-ease),
+    background-color var(--chat-fast) var(--chat-ease),
+    color var(--chat-fast) var(--chat-ease);
+}
+
+.sourceChip:hover {
+  border-color: var(--chat-border-strong);
+  background: var(--chat-muted);
+  color: var(--foreground);
+}
+
+/* ----- Message Actions & Inline Feedback ----- */
+.actionRow {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 2px;
+  margin-left: -6px;
+}
+
+.actionBtn {
+  display: inline-grid;
+  width: 28px;
+  height: 28px;
+  place-items: center;
+  padding: 0;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--muted-foreground);
+  cursor: pointer;
+  transition: background-color var(--chat-fast) var(--chat-ease),
+    color var(--chat-fast) var(--chat-ease);
+}
+
+.actionBtn:hover {
+  background: var(--chat-hover);
+  color: var(--foreground);
+}
+
+.actionBtn[aria-pressed="true"] {
+  background: var(--chat-muted);
+  color: var(--foreground);
+}
+
+.actionBtn:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+
+.feedbackTray {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  padding: 8px 10px;
+  border: 1px solid var(--chat-border);
+  border-radius: 12px;
+  background: var(--chat-surface);
+  font-size: 12px;
+}
+
+.reasonChip {
+  height: 26px;
+  padding: 0 10px;
+  border: 1px solid var(--chat-border);
+  border-radius: 9999px;
+  background: transparent;
+  color: var(--muted-foreground);
+  font-size: 12px;
+  cursor: pointer;
+  transition: background-color var(--chat-fast) var(--chat-ease),
+    color var(--chat-fast) var(--chat-ease),
+    border-color var(--chat-fast) var(--chat-ease);
+}
+
+.reasonChip:hover {
+  border-color: var(--chat-border-strong);
+  background: var(--chat-muted);
+  color: var(--foreground);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .liveRing {
+    animation: none;
+  }
+
+  .inlineTrigger,
+  .chevron,
+  .toolRow,
+  .sourceChip,
+  .actionBtn,
+  .reasonChip {
+    transition: none;
+  }
+}

@@ -1,4 +1,4 @@
-import { AgentWorkspace } from "@/features/agent-workspace/agent-workspace"
+import { AgentWorkspace } from "@/features/agent/workspace"
 
 export default function AgentPage() {
   return (

@@ -24,9 +24,9 @@ import {
 } from "@/components/ui/dropdown-menu"
 import { Skeleton } from "@/components/ui/skeleton"
 import { useSidebar } from "@/components/ui/sidebar"
-import { useAuth } from "@/features/auth/auth-context"
-import { SEED_WORKBENCH } from "@/features/workbench/model"
-import { loadWorkbench, useWorkbench } from "@/features/workbench/store"
+import { useAuth } from "@/features/auth/hooks/auth-context"
+import { SEED_WORKBENCH } from "@/features/workbench/model/model"
+import { loadWorkbench, useWorkbench } from "@/features/workbench/model/store"
 import { APP_CHANGELOG } from "@/lib/release-notes"
 import { ChangelogDialog } from "./changelog-dialog"
 

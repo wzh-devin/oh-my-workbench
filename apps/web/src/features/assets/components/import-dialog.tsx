@@ -9,10 +9,10 @@ import {
 } from "@/components/ui/dialog"
 import { Button } from "@/components/ui/button"
 import { Field, FieldLabel } from "@/components/ui/field"
-import { Choice } from "@/features/workbench/components"
-import { getWorkbench } from "@/features/workbench/store"
-import { useAssets } from "../store"
-import { importLegacyConnection } from "../legacy-import"
+import { Choice } from "@/features/workbench/components/components"
+import { getWorkbench } from "@/features/workbench/model/store"
+import { useAssets } from "../model/store"
+import { importLegacyConnection } from "../model/legacy-import"
 
 /** 导入前明确选择旧来源和真实目标，失败不删除浏览器副本。 */
 export function AssetImportDialog({ onClose }: { onClose: () => void }) {

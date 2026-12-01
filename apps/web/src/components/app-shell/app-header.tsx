@@ -19,7 +19,7 @@ import { NAV_ITEMS, type InnerNavItem, type NavItem } from "./data"
 import { HeaderActionsSlot } from "./header-actions"
 import { readRecordParams, RECORD_LISTS } from "./record-link"
 import { BotIcon, RocketIcon } from "lucide-react"
-import { useAgentWorkspace } from "@/features/agent-workspace/agent-provider"
+import { useAgentWorkspace } from "@/features/agent/workspace"
 
 // ── Page Breadcrumb ──
 // A Breadcrumb of route links, built from the route: the section's name

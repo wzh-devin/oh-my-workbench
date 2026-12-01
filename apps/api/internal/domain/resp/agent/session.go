@@ -8,12 +8,13 @@ import (
 )
 
 type SessionResponse struct {
-	ID        int64           `json:"id,string"`
-	Title     string          `json:"title"`
-	Version   int             `json:"version"`
-	Config    json.RawMessage `json:"config"`
-	CreatedAt time.Time       `json:"createdAt"`
-	UpdatedAt time.Time       `json:"updatedAt"`
+	ID         int64           `json:"id,string"`
+	Title      string          `json:"title"`
+	Version    int             `json:"version"`
+	Config     json.RawMessage `json:"config"`
+	ArchivedAt *time.Time      `json:"archivedAt,omitempty"`
+	CreatedAt  time.Time       `json:"createdAt"`
+	UpdatedAt  time.Time       `json:"updatedAt"`
 }
 
 type SessionDetailResponse struct {

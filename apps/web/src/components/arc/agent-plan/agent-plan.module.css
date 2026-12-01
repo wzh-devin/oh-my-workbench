@@ -1,0 +1,399 @@
+/* Arc (uiarc.dev) AgentPlan 卡片样式：草稿编辑/拖拽、运行进度线、子步骤、暂停/失败重试、完成总结 */
+.card {
+  --plan-surface: var(--card);
+  --plan-muted: color-mix(in oklab, var(--muted) 72%, var(--background));
+  --plan-border: var(--border);
+  --plan-border-strong: color-mix(in oklab, var(--foreground) 18%, var(--border));
+  --plan-hover: color-mix(in oklab, var(--foreground) 5.5%, transparent);
+  --plan-fast: 160ms;
+  --plan-ease: cubic-bezier(0.2, 0, 0, 1);
+
+  width: 100%;
+  overflow: hidden;
+  border: 1px solid var(--plan-border);
+  border-radius: 16px;
+  background: var(--plan-surface);
+  color: var(--foreground);
+  font-size: 13px;
+}
+
+.header {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 10px 12px;
+}
+
+.headerCollapsed {
+  padding: 6px 10px;
+}
+
+.headerMeta {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  color: var(--muted-foreground);
+  font-size: 12px;
+}
+
+.headerToggle {
+  display: inline-flex;
+  min-width: 0;
+  flex: 1;
+  align-items: center;
+  gap: 6px;
+  padding: 2px 0;
+  border: 0;
+  background: transparent;
+  color: var(--muted-foreground);
+  font-size: 12px;
+  text-align: left;
+  cursor: pointer;
+  transition: color var(--plan-fast) var(--plan-ease);
+}
+
+.headerToggle:hover {
+  color: var(--foreground);
+}
+
+.headerActions {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: 2px;
+}
+
+.headerChevron {
+  width: 14px;
+  height: 14px;
+  flex: none;
+  transition: transform var(--plan-fast) var(--plan-ease);
+}
+
+.headerChevron[data-open="true"] {
+  transform: rotate(180deg);
+}
+
+.headerCount {
+  font-variant-numeric: tabular-nums;
+}
+
+.goal {
+  margin: 0;
+  color: var(--foreground);
+  font-size: 14px;
+  font-weight: 500;
+  line-height: 1.4;
+}
+
+.progressTrack {
+  position: relative;
+  height: 2px;
+  width: 100%;
+  overflow: hidden;
+  background: var(--plan-muted);
+}
+
+.progressFill {
+  height: 100%;
+  width: 100%;
+  transform-origin: left center;
+  background: var(--foreground);
+}
+
+.body {
+  display: flex;
+  flex-direction: column;
+  padding: 6px 8px;
+}
+
+.list {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.stepItem {
+  border-radius: 10px;
+  transition: background-color var(--plan-fast) var(--plan-ease);
+}
+
+.stepItem[data-inserted="true"] {
+  background: color-mix(in oklab, var(--primary) 6%, transparent);
+}
+
+.stepGrid {
+  display: grid;
+  grid-template-columns: 24px minmax(0, 1fr) auto;
+  align-items: start;
+  gap: 8px;
+  padding: 6px 6px;
+}
+
+.leadCell {
+  display: inline-grid;
+  width: 24px;
+  height: 22px;
+  place-items: center;
+  color: var(--muted-foreground);
+}
+
+.grip {
+  display: inline-grid;
+  width: 22px;
+  height: 22px;
+  place-items: center;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--muted-foreground);
+  cursor: grab;
+  transition: background-color var(--plan-fast) var(--plan-ease),
+    color var(--plan-fast) var(--plan-ease);
+}
+
+.grip:hover {
+  background: var(--plan-hover);
+  color: var(--foreground);
+}
+
+.grip:active {
+  cursor: grabbing;
+}
+
+.ringPending {
+  width: 14px;
+  height: 14px;
+  border: 1.5px solid var(--plan-border-strong);
+  border-radius: 9999px;
+}
+
+.ringActive {
+  width: 14px;
+  height: 14px;
+  border: 1.75px solid var(--plan-border);
+  border-top-color: var(--foreground);
+  border-radius: 9999px;
+  animation: arc-plan-spin 0.85s linear infinite;
+}
+
+@keyframes arc-plan-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+.ringSkipped {
+  width: 14px;
+  height: 14px;
+  border: 1.5px dashed var(--plan-border-strong);
+  border-radius: 9999px;
+}
+
+.doneDisc {
+  display: inline-grid;
+  width: 16px;
+  height: 16px;
+  place-items: center;
+  border-radius: 9999px;
+  background: color-mix(in oklab, var(--success) 16%, transparent);
+  color: var(--success-foreground);
+}
+
+.errorDisc {
+  display: inline-grid;
+  width: 16px;
+  height: 16px;
+  place-items: center;
+  border-radius: 9999px;
+  background: color-mix(in oklab, var(--destructive) 16%, transparent);
+  color: var(--destructive);
+}
+
+.stepMain {
+  display: flex;
+  min-width: 0;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.stepInput {
+  width: 100%;
+  min-width: 0;
+  padding: 1px 4px;
+  margin: -1px -4px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--foreground);
+  font-size: 13px;
+  line-height: 1.5;
+  transition: background-color var(--plan-fast) var(--plan-ease);
+}
+
+.stepInput:hover,
+.stepInput:focus {
+  background: var(--plan-muted);
+  outline: none;
+}
+
+.stepTitle {
+  color: var(--foreground);
+  font-size: 13px;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+
+.stepTitleDone {
+  color: var(--muted-foreground);
+}
+
+.stepTitleSkipped {
+  color: var(--muted-foreground);
+  text-decoration: line-through;
+}
+
+.stepNote {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  color: var(--muted-foreground);
+  font-size: 11px;
+}
+
+.substeps {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  margin: 2px 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.substep {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--muted-foreground);
+  font-size: 12px;
+  line-height: 1.4;
+}
+
+.errorBox {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-top: 4px;
+  padding: 6px 8px;
+  border: 1px solid color-mix(in oklab, var(--destructive) 30%, var(--plan-border));
+  border-radius: 8px;
+  background: color-mix(in oklab, var(--destructive) 6%, var(--plan-surface));
+  font-size: 12px;
+}
+
+.trailCell {
+  display: inline-flex;
+  height: 22px;
+  align-items: center;
+  gap: 4px;
+  color: var(--muted-foreground);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+
+.removeBtn {
+  display: inline-grid;
+  width: 22px;
+  height: 22px;
+  place-items: center;
+  padding: 0;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--muted-foreground);
+  opacity: 0;
+  cursor: pointer;
+  transition: opacity var(--plan-fast) var(--plan-ease),
+    background-color var(--plan-fast) var(--plan-ease),
+    color var(--plan-fast) var(--plan-ease);
+}
+
+.stepItem:hover .removeBtn,
+.stepItem:focus-within .removeBtn {
+  opacity: 1;
+}
+
+.removeBtn:hover {
+  background: var(--plan-hover);
+  color: var(--foreground);
+}
+
+.addStepBtn {
+  display: inline-flex;
+  width: fit-content;
+  height: 28px;
+  align-items: center;
+  gap: 6px;
+  margin: 2px 6px 4px;
+  padding: 0 8px;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--muted-foreground);
+  font-size: 12px;
+  cursor: pointer;
+  transition: background-color var(--plan-fast) var(--plan-ease),
+    color var(--plan-fast) var(--plan-ease);
+}
+
+.addStepBtn:hover {
+  background: var(--plan-hover);
+  color: var(--foreground);
+}
+
+.footer {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 10px 14px;
+  border-top: 1px solid var(--plan-border);
+  background: color-mix(in oklab, var(--muted) 45%, var(--card));
+}
+
+.footerSummary {
+  min-width: 0;
+  flex: 1;
+  color: var(--muted-foreground);
+  font-size: 12px;
+  line-height: 1.45;
+}
+
+.footerActions {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: 6px;
+  margin-left: auto;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .ringActive {
+    animation: none;
+  }
+
+  .stepItem,
+  .grip,
+  .stepInput,
+  .removeBtn,
+  .addStepBtn {
+    transition: none;
+  }
+}

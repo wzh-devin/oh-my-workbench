@@ -1,0 +1,390 @@
+import { useLayoutEffect, useRef } from "react"
+import {
+  FileTextIcon,
+  ListTodoIcon,
+  MailIcon,
+  NotebookPenIcon,
+  SquareCodeIcon,
+  TableIcon,
+} from "lucide-react"
+import { motion, useReducedMotion } from "motion/react"
+import { toast } from "sonner"
+import { cn } from "cn"
+import { Button } from "@/components/ui/button"
+import { Skeleton } from "@/components/ui/skeleton"
+import { Badge } from "@/components/reui/badge"
+import { motionTokens } from "@/components/arc/lib/motion-tokens"
+import { ArcTextShimmer } from "@/components/arc/text-shimmer/text-shimmer"
+import {
+  Conversation,
+  ConversationContent,
+  ConversationEmptyState,
+  ConversationScrollButton,
+} from "@/components/ai-elements/conversation"
+import { MessageResponse } from "@/components/ai-elements/message"
+import { AgentMessageActions } from "./agent-message-actions"
+import { AgentComposer } from "../composer/agent-composer"
+import { AgentApproval } from "./agent-approval"
+import { AgentDocumentAttachment } from "../preview/agent-document-attachment"
+import { AgentAttachments } from "../composer/agent-attachments"
+import { AgentPlanMessageCard } from "./agent-plan-message"
+import { useAgentWorkspace } from "../../hooks/agent-provider"
+import {
+  AGENT_PAGES,
+  type AgentMessage,
+  type AgentReference,
+} from "../../model/agent-state"
+import styles from "../../styles/agent-composer.module.css"
+import chatStyles from "../../styles/agent-chat.module.css"
+
+const STARTERS = [
+  {
+    title: "从邮件提取待办",
+    icon: MailIcon,
+    prompt: "整理邮箱中需要跟进的事项，提取为待办清单，并保留邮件来源。",
+    pages: [AGENT_PAGES.mail, AGENT_PAGES.todos],
+  },
+  {
+    title: "汇总笔记与资料",
+    icon: NotebookPenIcon,
+    prompt:
+      "结合记事本和资产中的相关资料，整理一份摘要，标明来源和待确认的问题。",
+    pages: [AGENT_PAGES.notes, AGENT_PAGES.assets],
+  },
+  {
+    title: "梳理待办优先级",
+    icon: ListTodoIcon,
+    prompt: "梳理当前待办，按紧急程度和依赖关系给出处理顺序。",
+    pages: [AGENT_PAGES.todos],
+  },
+  {
+    title: "检查或解释代码",
+    icon: SquareCodeIcon,
+    prompt: "帮我检查下面的代码，说明它的作用、潜在问题和修改建议：\n\n",
+    pages: [],
+  },
+  {
+    title: "起草文档与方案",
+    icon: FileTextIcon,
+    prompt: "帮我起草一份清晰的结构化方案文档，包含背景、目标和执行步骤：",
+    pages: [AGENT_PAGES.notes],
+  },
+  {
+    title: "整理数据与表格",
+    icon: TableIcon,
+    prompt: "帮我把下面的信息整理成对比表格，并给出关键结论：\n\n",
+    pages: [AGENT_PAGES.assets],
+  },
+]
+
+/** 页面与侧栏共用会话；侧栏只收紧展示，不复制任务和附件状态。 */
+export function AgentConversation({
+  onPreview,
+  onOpenDocument,
+  compact = false,
+}: {
+  onPreview: (reference: AgentReference) => void
+  onOpenDocument: () => void
+  compact?: boolean
+}) {
+  const { active, dispatch, live } = useAgentWorkspace()
+  const reduced = Boolean(useReducedMotion())
+  const input = useRef<HTMLTextAreaElement>(null)
+  const surface = useRef<HTMLDivElement>(null)
+  const messages: (AgentMessage & { status?: string })[] =
+    active?.saved && live.sessionId === active.id
+      ? live.messages.map((message) => ({
+          id: message.id,
+          role: message.role,
+          text: message.parts.map((part) => part.text ?? "").join("\n"),
+          references: [],
+          status: message.status,
+        }))
+      : (active?.messages ?? [])
+  const count = messages.length
+  const started = count > 0
+  const previousPhase = useRef(started)
+
+  useLayoutEffect(() => {
+    if (previousPhase.current === started) return
+    previousPhase.current = started
+    const animation = surface.current?.animate(
+      [{ opacity: 0 }, { opacity: 1 }],
+      {
+        ...(window.matchMedia("(prefers-reduced-motion: reduce)").matches
+          ? { duration: 150 }
+          : { duration: 200 }),
+        easing: "cubic-bezier(0.22,1,0.36,1)",
+      }
+    )
+    return () => animation?.cancel()
+  }, [started])
+
+  const previousSession = useRef(active?.id)
+  useLayoutEffect(() => {
+    if (previousSession.current === active?.id) return
+    previousSession.current = active?.id
+    input.current?.focus()
+  }, [active?.id])
+
+  if (!active)
+    return (
+      <ConversationEmptyState>
+        <p className="text-sm font-medium">暂无会话</p>
+      </ConversationEmptyState>
+    )
+
+  const start = (starter: (typeof STARTERS)[number]) => {
+    if (active.saved) {
+      dispatch({ type: "draft", id: active.id, value: starter.prompt })
+      input.current?.focus()
+      return
+    }
+    const missing = starter.pages.filter(
+      (page) =>
+        !active.references.some(
+          (reference) =>
+            reference.kind === "page" && reference.href === page.href
+        )
+    )
+    if (active.references.length + missing.length > 8) {
+      toast.error("最多添加 8 个引用，请先移除不需要的引用")
+      return
+    }
+    for (const page of missing)
+      dispatch({
+        type: "attach",
+        id: active.id,
+        reference: { id: crypto.randomUUID(), kind: "page", ...page },
+      })
+    dispatch({ type: "draft", id: active.id, value: starter.prompt })
+    input.current?.focus()
+  }
+
+  return (
+    <div
+      ref={surface}
+      className={cn(
+        "flex min-h-0 min-w-0 flex-1 flex-col",
+        !count && "overflow-y-auto"
+      )}
+    >
+      <Conversation
+        key={active.id}
+        className={count ? "min-h-0 flex-1" : "hidden"}
+        aria-label="对话记录"
+      >
+        <ConversationContent className="mx-auto w-full max-w-3xl gap-6 sm:p-6">
+          {active.saved && live.nextCursor && (
+            <Button
+              type="button"
+              variant="ghost"
+              size="sm"
+              disabled={live.loadingOlder}
+              onClick={() => void live.loadOlder()}
+            >
+              {live.loadingOlder ? "正在加载…" : "加载更早消息"}
+            </Button>
+          )}
+          <div className={chatStyles.thread}>
+            {messages.map((message) =>
+              message.role === "user" ? (
+                <motion.div
+                  key={message.id}
+                  className={chatStyles.userTurn}
+                  initial={reduced ? false : { opacity: 0, y: 6 }}
+                  animate={{ opacity: 1, y: 0 }}
+                  transition={
+                    reduced ? { duration: 0 } : motionTokens.spring.snappy
+                  }
+                >
+                  <div className={chatStyles.userBubble}>{message.text}</div>
+                  <AgentAttachments
+                    references={message.references}
+                    onPreview={onPreview}
+                    className="justify-end"
+                  />
+                </motion.div>
+              ) : (
+                <motion.div
+                  key={message.id}
+                  className={chatStyles.assistantTurn}
+                  initial={reduced ? false : { opacity: 0, y: 4 }}
+                  animate={{ opacity: 1, y: 0 }}
+                  transition={
+                    reduced ? { duration: 0 } : motionTokens.spring.snappy
+                  }
+                >
+                  {message.plan ? (
+                    <AgentPlanMessageCard
+                      message={message}
+                      plan={message.plan}
+                      onPreview={onPreview}
+                    />
+                  ) : (
+                    <>
+                      {message.status === "pending" ||
+                      message.status === "running" ? (
+                        <div
+                          role="status"
+                          aria-label="正在思考并生成回复"
+                          className={chatStyles.thinkingPill}
+                        >
+                          <span
+                            className={chatStyles.liveRing}
+                            aria-hidden="true"
+                          />
+                          <ArcTextShimmer>正在思考并生成回复…</ArcTextShimmer>
+                        </div>
+                      ) : (
+                        <div className={chatStyles.assistantBody}>
+                          <MessageResponse mode="static">
+                            {message.text}
+                          </MessageResponse>
+                        </div>
+                      )}
+                      {active.saved && message.status === "failed" && (
+                        <Badge variant="destructive-light">失败</Badge>
+                      )}
+                      {active.saved && message.status === "interrupted" && (
+                        <Badge variant="warning-light">已中断</Badge>
+                      )}
+                      {active.saved && message.status === "cancelled" && (
+                        <Badge variant="info-light">已停止</Badge>
+                      )}
+                      {!active.saved && active.document && (
+                        <ul
+                          className="flex min-w-0 list-disc flex-col gap-1 pl-5"
+                          aria-label="生成的文档"
+                        >
+                          <AgentDocumentAttachment
+                            document={active.document}
+                            onOpen={onOpenDocument}
+                          />
+                        </ul>
+                      )}
+                      {message.text &&
+                        message.status !== "pending" &&
+                        message.status !== "running" &&
+                        message.status !== "streaming" && (
+                          <AgentMessageActions
+                            message={message}
+                            text={message.text}
+                            allowBranch={!active.saved}
+                          />
+                        )}
+                    </>
+                  )}
+                </motion.div>
+              )
+            )}
+          </div>
+        </ConversationContent>
+        <ConversationScrollButton />
+      </Conversation>
+      <div
+        className={cn(
+          "mx-auto flex w-full max-w-3xl shrink-0 flex-col gap-6 p-4 sm:p-6",
+          !count && "my-auto lg:pb-16"
+        )}
+      >
+        {active.saved && live.loading && (
+          <div
+            role="status"
+            aria-label="正在加载消息"
+            className="flex flex-col gap-3"
+          >
+            <Skeleton className="h-12 w-3/4 motion-reduce:animate-none" />
+            <Skeleton className="h-16 w-full motion-reduce:animate-none" />
+          </div>
+        )}
+        {active.saved && live.error && (
+          <div
+            role="alert"
+            className="flex items-center gap-2 text-sm text-destructive"
+          >
+            <span>{live.error}</span>
+            <Button
+              type="button"
+              variant="ghost"
+              size="sm"
+              onClick={live.retry}
+            >
+              重试
+            </Button>
+          </div>
+        )}
+        {!count && !compact && (
+          <motion.h1
+            className="text-center text-2xl font-medium tracking-tight text-foreground sm:text-[28px]"
+            initial={reduced ? false : { opacity: 0, y: 8 }}
+            animate={{ opacity: 1, y: 0 }}
+            transition={{
+              duration: reduced ? 0 : motionTokens.duration.considered,
+              ease: [...motionTokens.ease.enter],
+            }}
+          >
+            有什么需要处理？
+          </motion.h1>
+        )}
+        <div className="flex min-w-0 flex-col gap-2">
+          <AgentApproval
+            key={`approval-${active.id}`}
+            pending={null}
+          />
+          <AgentComposer
+            key={active.id}
+            inputRef={input}
+            onPreview={onPreview}
+          />
+        </div>
+        {!count && !compact && (
+          <motion.div
+            className="flex flex-col items-center gap-1.5"
+            aria-label="快捷任务"
+            initial={reduced ? false : { opacity: 0, y: 6 }}
+            animate={{ opacity: 1, y: 0 }}
+            transition={{
+              duration: reduced ? 0 : motionTokens.duration.considered,
+              ease: [...motionTokens.ease.enter],
+              delay: reduced ? 0 : 0.06,
+            }}
+          >
+            <div className={styles.starterRow}>
+              {STARTERS.slice(0, 4).map((starter) => (
+                <button
+                  key={starter.title}
+                  type="button"
+                  className={styles.starterBtn}
+                  onClick={() => start(starter)}
+                >
+                  <starter.icon
+                    aria-hidden="true"
+                    className="size-4 shrink-0 text-muted-foreground"
+                  />
+                  <span>{starter.title}</span>
+                </button>
+              ))}
+            </div>
+            <div className={styles.starterRow}>
+              {STARTERS.slice(4).map((starter) => (
+                <button
+                  key={starter.title}
+                  type="button"
+                  className={styles.starterBtn}
+                  onClick={() => start(starter)}
+                >
+                  <starter.icon
+                    aria-hidden="true"
+                    className="size-4 shrink-0 text-muted-foreground"
+                  />
+                  <span>{starter.title}</span>
+                </button>
+              ))}
+            </div>
+          </motion.div>
+        )}
+      </div>
+    </div>
+  )
+}

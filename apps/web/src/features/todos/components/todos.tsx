@@ -13,8 +13,8 @@ import {
   ListChecksIcon,
 } from "lucide-react"
 import type { PaginationState } from "@tanstack/react-table"
-import { useTaskPage } from "../use-task-page"
-import { todoApi } from "../api"
+import { useTaskPage } from "../hooks/use-task-page"
+import { todoApi } from "../api/api"
 import type { ColumnDef } from "@tanstack/react-table"
 import { toast } from "sonner"
 import type { DataGridFeatures } from "@/components/reui/data-grid/data-grid"
@@ -36,13 +36,13 @@ import {
   EmptyState,
   WorkbenchNavigation,
   WorkbenchScreen,
-} from "@/features/workbench/components"
-import { DeleteConfirm } from "@/features/workbench/dialogs"
-import { type Todo } from "@/features/workbench/model"
-import { RecordHint, RecordsGrid } from "@/features/workbench/records-grid"
-import { useWorkbench } from "@/features/workbench/store"
-import { INBOX_ID, newTask } from "../task-rules"
-import { useToday } from "../use-today"
+} from "@/features/workbench/components/components"
+import { DeleteConfirm } from "@/features/workbench/components/dialogs"
+import { type Todo } from "@/features/workbench/model/model"
+import { RecordHint, RecordsGrid } from "@/features/workbench/components/records-grid"
+import { useWorkbench } from "@/features/workbench/model/store"
+import { INBOX_ID, newTask } from "../model/task-rules"
+import { useToday } from "../hooks/use-today"
 import {
   createTodo,
   updateTodo,
@@ -52,13 +52,13 @@ import {
   useTodos,
   loadTodos,
   rememberTodos,
-} from "../store"
+} from "../model/store"
 import { TodoState } from "./todo-state"
 import { TodoImport } from "./todo-import"
 import { ListDialog } from "./list-dialog"
 import { TodoEditor } from "./todo-editor"
 import { ViewDialog, todoRuleFields } from "./view-dialog"
-import { TODO_FILTER_LABELS } from "../filter-labels"
+import { TODO_FILTER_LABELS } from "../model/filter-labels"
 import { ViewIcon } from "./view-icons"
 import { PriorityBadge, PriorityDialog } from "./priority-dialog"
 import { TodoDatePicker } from "./todo-date-picker"
@@ -67,8 +67,8 @@ import {
   compileTodoRule,
   queryToRule,
   viewTaskDefaults,
-} from "../view-rules"
-import type { TodoView } from "../configuration"
+} from "../model/view-rules"
+import type { TodoView } from "../model/configuration"
 
 /** 智能视图只派生任务；清单、日期计划和截止日期保持各自含义。 */
 export function Todos() {

@@ -2,7 +2,7 @@
 
 import { type ReactNode } from "react"
 import { useLocation } from "react-router"
-import { AGENT_SETTINGS_ITEMS } from "@/features/agent-settings/data"
+import { AGENT_SETTINGS_ITEMS } from "@/features/agent/settings"
 
 import { SidebarInset } from "@/components/ui/sidebar"
 

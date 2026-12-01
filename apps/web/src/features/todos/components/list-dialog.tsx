@@ -10,8 +10,8 @@ import {
 } from "@/components/ui/dialog"
 import { Field, FieldLabel } from "@/components/ui/field"
 import { Input } from "@/components/ui/input"
-import { useWorkbench } from "@/features/workbench/store"
-import { saveTodoList, useTodos } from "../store"
+import { useWorkbench } from "@/features/workbench/model/store"
+import { saveTodoList, useTodos } from "../model/store"
 
 /** 清单校验通过后保存到服务端，失败保留输入与弹窗。 */
 export function ListDialog({

@@ -8,7 +8,7 @@ import {
   emptyDashboardPage,
   emptyIssues,
   useWorkbenchQuery,
-} from "@/features/workbench/remote"
+} from "@/features/workbench/model/remote"
 import { Link, useNavigate } from "react-router"
 import {
   FilesIcon,
@@ -27,18 +27,18 @@ import {
   Choice,
   EmptyState,
   WorkbenchScreen,
-} from "@/features/workbench/components"
-import { formatSize } from "@/features/workbench/model"
+} from "@/features/workbench/components/components"
+import { formatSize } from "@/features/workbench/model/model"
 import {
   RecordsGrid,
   type RecordColumn,
-} from "@/features/workbench/records-grid"
-import { refreshConnection, useWorkbench } from "@/features/workbench/store"
+} from "@/features/workbench/components/records-grid"
+import { refreshConnection, useWorkbench } from "@/features/workbench/model/store"
 import { StatCard, SegmentBar } from "./stat-cards"
 import { SectionHeader } from "./section-header"
 import { WorkbenchActivity } from "./workbench-activity"
 
-import { updateTodo } from "@/features/todos/store"
+import { updateTodo } from "@/features/todos/model/store"
 import { Skeleton } from "@/components/ui/skeleton"
 
 type RecentRecord = {

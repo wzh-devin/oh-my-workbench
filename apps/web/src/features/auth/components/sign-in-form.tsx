@@ -15,13 +15,13 @@ import {
 } from "@/components/ui/field"
 import { Input } from "@/components/ui/input"
 import { Separator } from "@/components/ui/separator"
-import { useAuth } from "../auth-context"
-import { AUTH_PROVIDERS } from "./data"
+import { useAuth } from "../hooks/auth-context"
+import { AUTH_PROVIDERS } from "../model/data"
 import {
   signInDefaultValues,
   signInSchema,
   type SignInValues,
-} from "./sign-in-schema"
+} from "../model/sign-in-schema"
 
 /** 用户名密码认证失败时保留输入，成功后的导航由共享会话状态驱动。 */
 export function SignInForm({

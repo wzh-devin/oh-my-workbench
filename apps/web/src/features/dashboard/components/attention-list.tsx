@@ -52,7 +52,7 @@ import {
   healthOf,
   opsOf,
   plural,
-} from "./ops-data"
+} from "../model/ops-data"
 import { SectionHeader } from "./section-header"
 import { IntegrationFace, IntegrationLogo, OwnerFace } from "./value-faces"
 

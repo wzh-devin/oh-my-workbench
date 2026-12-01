@@ -20,6 +20,7 @@ type AgentSession struct {
 	LastMessageSeq  int64
 	LastEventSeq    int64
 	Config          json.RawMessage `gorm:"type:jsonb"`
+	ArchivedAt      *time.Time
 	CreatedAt       time.Time
 	UpdatedAt       time.Time
 }
@@ -110,14 +111,31 @@ func (p sessionCursorPosition) Valid() bool {
 	return !p.UpdatedAt.IsZero() && p.ID > 0
 }
 
+// List 按更新时间倒序游标分页查询活跃会话。
 func (r *AgentSessionRepository) List(
 	ctx context.Context,
 	limit int,
 	token string,
 ) ([]AgentSession, string, error) {
-	query := r.db.Model(&AgentSession{}).Order(
-		"updated_at DESC",
-	).Order("id DESC")
+	return r.ListByArchived(ctx, limit, token, false)
+}
+
+// ListByArchived 按归档状态过滤并按更新时间倒序游标分页查询会话。
+func (r *AgentSessionRepository) ListByArchived(
+	ctx context.Context,
+	limit int,
+	token string,
+	archived bool,
+) ([]AgentSession, string, error) {
+	query := r.db.Model(&AgentSession{})
+	scope := "pg:agent.sessions:active:updated_at-desc:id-desc"
+	if archived {
+		query = query.Where("archived_at IS NOT NULL")
+		scope = "pg:agent.sessions:archived:updated_at-desc:id-desc"
+	} else {
+		query = query.Where("archived_at IS NULL")
+	}
+	query = query.Order("updated_at DESC").Order("id DESC")
 
 	return postgresCursorPage(
 		ctx,
@@ -125,7 +143,7 @@ func (r *AgentSessionRepository) List(
 		cursor.Options{
 			Limit:  limit,
 			Cursor: token,
-			Scope:  "pg:agent.sessions:updated_at-desc:id-desc",
+			Scope:  scope,
 		},
 		func(
 			db *gorm.DB,
@@ -144,4 +162,42 @@ func (r *AgentSessionRepository) List(
 			}
 		},
 	)
+}
+
+// SetArchived 更新会话归档时间（archived=true 移入归档桶，false 恢复至主列表）。
+func (r *AgentSessionRepository) SetArchived(ctx context.Context, id int64, archivedAt *time.Time, updatedAt time.Time) error {
+	result := r.db.WithContext(ctx).Model(&AgentSession{}).
+		Where("id = ?", id).
+		Updates(map[string]any{
+			"archived_at": archivedAt,
+			"updated_at":  updatedAt,
+		})
+	if result.Error != nil {
+		return agentStorageError(result.Error)
+	}
+	if result.RowsAffected == 0 {
+		return agentStorageError(gorm.ErrRecordNotFound)
+	}
+	return nil
+}
+
+// DeletePermanently 在同一事务中彻底删除会话及其关联的事件、执行和消息记录。
+func (r *AgentSessionRepository) DeletePermanently(ctx context.Context, id int64) error {
+	if err := r.db.WithContext(ctx).Where("session_id = ?", id).Delete(&AgentRunEvent{}).Error; err != nil {
+		return agentStorageError(err)
+	}
+	if err := r.db.WithContext(ctx).Where("session_id = ?", id).Delete(&AgentRun{}).Error; err != nil {
+		return agentStorageError(err)
+	}
+	if err := r.db.WithContext(ctx).Where("session_id = ?", id).Delete(&AgentMessage{}).Error; err != nil {
+		return agentStorageError(err)
+	}
+	result := r.db.WithContext(ctx).Where("id = ?", id).Delete(&AgentSession{})
+	if result.Error != nil {
+		return agentStorageError(result.Error)
+	}
+	if result.RowsAffected == 0 {
+		return agentStorageError(gorm.ErrRecordNotFound)
+	}
+	return nil
 }

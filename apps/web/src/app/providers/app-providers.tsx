@@ -3,11 +3,11 @@ import { Outlet } from "react-router"
 
 import { TopProgressBar } from "@/components/navigation/top-progress-bar"
 import { ThemeProvider } from "@/components/theme/theme-provider"
-import { TodoSession } from "@/features/todos/session"
-import { MailSession } from "@/features/mail/session"
-import { AssetSession } from "@/features/assets/session"
-import { disableMailPush } from "@/features/mail/push"
-import { AuthProvider } from "@/features/auth/auth-context"
+import { TodoSession } from "@/features/todos/hooks/session"
+import { MailSession } from "@/features/mail/hooks/session"
+import { AssetSession } from "@/features/assets/hooks/session"
+import { disableMailPush } from "@/features/mail/model/push"
+import { AuthProvider } from "@/features/auth/hooks/auth-context"
 import { Toaster } from "@/components/ui/sonner"
 
 export function AppProviders() {

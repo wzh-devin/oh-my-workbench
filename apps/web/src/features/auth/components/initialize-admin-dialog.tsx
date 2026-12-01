@@ -16,8 +16,8 @@ import {
   FieldLabel,
 } from "@/components/ui/field"
 import { Input } from "@/components/ui/input"
-import { authApi, AuthError } from "../auth-api"
-import { initializeSchema, type InitializeValues } from "./sign-in-schema"
+import { authApi, AuthError } from "../api/auth-api"
+import { initializeSchema, type InitializeValues } from "../model/sign-in-schema"
 
 /** 首次部署完成管理员配置；成功后销毁密码表单并交回登录流程。 */
 export function InitializeAdminDialog({

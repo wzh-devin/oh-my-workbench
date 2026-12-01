@@ -1,5 +1,5 @@
 import { Gmail } from "@/components/ui/svgs/gmail"
-import type { MailAccount } from "../model"
+import type { MailAccount } from "../model/model"
 
 export function MailProviderIcon({
   provider,

@@ -18,7 +18,7 @@ type SessionMapper interface {
 	// goverter:default github.com/devin/oh-my-workbench/api/internal/repository:AgentSessionInit
 	// goverter:default:update yes
 	// goverter:map ClientRequestID CreateRequestID
-	// goverter:ignore ID Title Version LastMessageSeq LastEventSeq Config CreatedAt UpdatedAt
+	// goverter:ignore ID Title Version LastMessageSeq LastEventSeq Config ArchivedAt CreatedAt UpdatedAt
 	SessionRecord(agent_req.SaveSessionRequest) repository.AgentSession
 
 	Session(repository.AgentSession) agent_resp.SessionResponse

@@ -54,6 +54,7 @@ func Session(source repository.AgentSession) agent.SessionResponse {
 	agentSessionResponse.Title = source.Title
 	agentSessionResponse.Version = source.Version
 	agentSessionResponse.Config = source.Config
+	agentSessionResponse.ArchivedAt = source.ArchivedAt
 	agentSessionResponse.CreatedAt = sessionTime(source.CreatedAt)
 	agentSessionResponse.UpdatedAt = sessionTime(source.UpdatedAt)
 	return agentSessionResponse

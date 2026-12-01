@@ -1,0 +1,725 @@
+/* Arc (uiarc.dev) 双层 AI Composer 样式：外层柔和托盘包裹上层主卡片，遵循同心圆角与语义色令牌。 */
+.shell {
+  --arc-surface: var(--card);
+  --arc-tray: color-mix(in oklab, var(--muted) 72%, var(--background));
+  --arc-border: var(--border);
+  --arc-border-strong: color-mix(in oklab, var(--foreground) 20%, var(--border));
+  --arc-hover: color-mix(in oklab, var(--foreground) 6%, transparent);
+  --arc-press: color-mix(in oklab, var(--foreground) 10%, transparent);
+  --arc-radius-outer: 20px;
+  --arc-radius-inner: 16px;
+  --arc-duration-instant: 120ms;
+  --arc-duration-fast: 160ms;
+  --arc-ease-standard: cubic-bezier(0.2, 0, 0, 1);
+
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  border: 1px solid var(--arc-border);
+  border-radius: var(--arc-radius-outer);
+  background: var(--arc-tray);
+  box-shadow: 0 1px 2px color-mix(in oklab, var(--foreground) 4%, transparent);
+  transition: border-color var(--arc-duration-fast) var(--arc-ease-standard);
+}
+
+.shell:focus-within {
+  border-color: var(--arc-border-strong);
+}
+
+.composerGroup {
+  display: flex;
+  flex-direction: column;
+}
+
+.card {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  padding: 12px 12px 8px;
+  border-bottom: 1px solid var(--arc-border);
+  border-radius: calc(var(--arc-radius-outer) - 1px);
+  background: var(--arc-surface);
+  cursor: text;
+}
+
+.shell[data-has-queue="true"] .card {
+  border-top: 1px solid var(--arc-border);
+}
+
+/* 一体化顶部待发送队列区：与底部托盘共享外框和柔和底色，视觉自然衔接 */
+.steerSection {
+  overflow: hidden;
+  padding: 6px 10px 4px;
+}
+
+.steerHeader {
+  display: flex;
+  align-items: center;
+  padding: 0 4px 2px;
+}
+
+.steerHeaderBtn {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 2px 4px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--muted-foreground);
+  font-size: 12px;
+  font-weight: 500;
+  line-height: 1.2;
+  cursor: pointer;
+  transition: color 120ms cubic-bezier(0.2, 0, 0, 1);
+}
+
+.steerHeaderBtn:hover {
+  color: var(--foreground);
+}
+
+.steerCount {
+  font-variant-numeric: tabular-nums;
+  opacity: 0.75;
+}
+
+.steerChevron {
+  width: 12px;
+  height: 12px;
+  opacity: 0.7;
+  transition: transform 160ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.steerChevron[data-collapsed="true"] {
+  transform: rotate(-90deg);
+}
+
+.steerList {
+  display: flex;
+  max-height: 112px;
+  flex-direction: column;
+  gap: 1px;
+  overflow-y: auto;
+  margin: 0;
+  padding: 2px 0 4px;
+  list-style: none;
+}
+
+.steerRow {
+  display: flex;
+  min-width: 0;
+  align-items: center;
+  gap: 8px;
+  min-height: 28px;
+  padding: 2px 4px 2px 8px;
+  border-radius: 8px;
+  transition: background-color 120ms cubic-bezier(0.2, 0, 0, 1);
+}
+
+.steerRow:hover,
+.steerRow:focus-within,
+.steerRow[data-steering="true"] {
+  background: color-mix(in oklab, var(--foreground) 5%, transparent);
+}
+
+.steerIndex {
+  flex: none;
+  min-width: 14px;
+  color: var(--muted-foreground);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+  opacity: 0.75;
+}
+
+.steerTextBtn {
+  min-width: 0;
+  flex: 1;
+  overflow: hidden;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--foreground);
+  font-size: 13px;
+  font-weight: 400;
+  line-height: 1.4;
+  text-align: left;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.steerActions {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: 2px;
+  opacity: 0;
+  transition: opacity 140ms cubic-bezier(0.2, 0, 0, 1);
+}
+
+.steerRow:hover .steerActions,
+.steerRow:focus-within .steerActions,
+.steerRow[data-steering="true"] .steerActions {
+  opacity: 1;
+}
+
+@media (hover: none) {
+  .steerActions {
+    opacity: 1;
+  }
+}
+
+.steerNowBtn {
+  display: inline-flex;
+  height: 22px;
+  align-items: center;
+  justify-content: center;
+  gap: 3px;
+  padding: 0 7px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--muted-foreground);
+  font-size: 12px;
+  font-weight: 500;
+  line-height: 1;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: background-color 120ms cubic-bezier(0.2, 0, 0, 1),
+    color 120ms cubic-bezier(0.2, 0, 0, 1);
+}
+
+.steerNowBtn:hover {
+  background: color-mix(in oklab, var(--foreground) 8%, transparent);
+  color: var(--foreground);
+}
+
+.steerNowBtn:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+
+.steerIconBtn {
+  display: inline-grid;
+  width: 22px;
+  height: 22px;
+  flex: none;
+  place-items: center;
+  padding: 0;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--muted-foreground);
+  cursor: pointer;
+  transition: background-color 120ms cubic-bezier(0.2, 0, 0, 1),
+    color 120ms cubic-bezier(0.2, 0, 0, 1);
+}
+
+.steerIconBtn:hover {
+  background: color-mix(in oklab, var(--foreground) 8%, transparent);
+  color: var(--foreground);
+}
+
+.steerIconBtn:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+
+/* 运行中输入文本时的 Steer 提交按钮 */
+.steerSubmitBtn {
+  display: inline-flex;
+  height: 32px;
+  align-items: center;
+  gap: 5px;
+  padding: 0 11px;
+  border: 0;
+  border-radius: 10px;
+  background: var(--primary);
+  color: var(--primary-foreground);
+  font-size: 12px;
+  font-weight: 500;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: opacity var(--arc-duration-fast) var(--arc-ease-standard);
+}
+
+.steerSubmitBtn:hover {
+  opacity: 0.9;
+}
+
+.steerSubmitBtn:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+
+/* 顶部附件与 @ 引用自动预览区：横向滚动，不撑破布局 */
+.attachmentsClip {
+  overflow: hidden;
+  margin: -2px -2px 4px;
+}
+
+.attachmentsList {
+  display: flex;
+  margin: 0;
+  padding: 2px 2px 6px;
+  gap: 8px;
+  overflow-x: auto;
+  overscroll-behavior-x: contain;
+  list-style: none;
+  scrollbar-width: none;
+  cursor: default;
+}
+
+.attachmentsList::-webkit-scrollbar {
+  display: none;
+}
+
+.chip {
+  position: relative;
+  display: flex;
+  max-width: 224px;
+  height: 46px;
+  flex: none;
+  align-items: center;
+  gap: 8px;
+  padding: 5px 6px 5px 8px;
+  border: 1px solid var(--arc-border);
+  border-radius: 12px;
+  background: var(--arc-tray);
+  transition: border-color var(--arc-duration-fast) var(--arc-ease-standard),
+    background-color var(--arc-duration-fast) var(--arc-ease-standard);
+}
+
+.chip:hover {
+  border-color: var(--arc-border-strong);
+}
+
+.chipTrigger {
+  display: flex;
+  min-width: 0;
+  flex: 1;
+  align-items: center;
+  gap: 8px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.chipThumb {
+  display: block;
+  width: 34px;
+  height: 34px;
+  flex: none;
+  border-radius: 8px;
+  object-fit: cover;
+  border: 1px solid var(--arc-border);
+}
+
+.chipGlyph {
+  display: grid;
+  width: 30px;
+  height: 30px;
+  flex: none;
+  place-items: center;
+  border-radius: 8px;
+  background: var(--arc-surface);
+  border: 1px solid var(--arc-border);
+  color: var(--muted-foreground);
+}
+
+.chipText {
+  display: flex;
+  min-width: 0;
+  flex: 1;
+  flex-direction: column;
+  gap: 1px;
+}
+
+.chipName {
+  overflow: hidden;
+  color: var(--foreground);
+  font-size: 13px;
+  font-weight: 500;
+  line-height: 1.25;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.chipMeta {
+  overflow: hidden;
+  color: var(--muted-foreground);
+  font-size: 11px;
+  line-height: 1.2;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.chipRemove {
+  display: grid;
+  width: 24px;
+  height: 24px;
+  flex: none;
+  place-items: center;
+  padding: 0;
+  border: 0;
+  border-radius: 9999px;
+  background: transparent;
+  color: var(--muted-foreground);
+  cursor: pointer;
+  transition: background-color var(--arc-duration-instant) var(--arc-ease-standard),
+    color var(--arc-duration-fast) var(--arc-ease-standard);
+}
+
+.chipRemove:hover {
+  background: var(--arc-hover);
+  color: var(--foreground);
+}
+
+/* 输入框主体 */
+.textarea {
+  display: block;
+  width: 100%;
+  min-height: 52px;
+  max-height: 192px;
+  padding: 2px 4px 10px;
+  border: 0;
+  background: transparent;
+  color: var(--foreground);
+  font-size: 14px;
+  line-height: 1.55;
+  resize: none;
+  field-sizing: content;
+}
+
+.textarea:focus {
+  outline: none;
+}
+
+.textarea::placeholder {
+  color: var(--muted-foreground);
+}
+
+/* 卡片内底部工具栏 */
+.toolbar {
+  display: flex;
+  min-width: 0;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding-top: 2px;
+}
+
+.toolGroup {
+  display: flex;
+  min-width: 0;
+  align-items: center;
+  gap: 4px;
+}
+
+.iconBtn {
+  display: inline-grid;
+  width: 32px;
+  height: 32px;
+  flex: none;
+  place-items: center;
+  padding: 0;
+  border: 0;
+  border-radius: 9999px;
+  background: transparent;
+  color: var(--muted-foreground);
+  cursor: pointer;
+  transition: background-color var(--arc-duration-instant) var(--arc-ease-standard),
+    color var(--arc-duration-fast) var(--arc-ease-standard);
+}
+
+.iconBtn:hover {
+  background: var(--arc-hover);
+  color: var(--foreground);
+}
+
+.iconBtn:active {
+  background: var(--arc-press);
+}
+
+.iconBtn:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+
+.pillBtn {
+  display: inline-flex;
+  height: 32px;
+  min-width: 0;
+  align-items: center;
+  gap: 6px;
+  padding: 0 10px;
+  border: 0;
+  border-radius: 9999px;
+  background: transparent;
+  color: var(--muted-foreground);
+  font-size: 13px;
+  font-weight: 400;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: background-color var(--arc-duration-instant) var(--arc-ease-standard),
+    color var(--arc-duration-fast) var(--arc-ease-standard);
+}
+
+.pillBtn:hover {
+  background: var(--arc-hover);
+  color: var(--foreground);
+}
+
+.pillBtn:active {
+  background: var(--arc-press);
+}
+
+.pillBtn[aria-pressed="true"] {
+  background: var(--arc-press);
+  color: var(--foreground);
+  font-weight: 500;
+}
+
+/* Arc 风格发送 / 停止带进度环按钮 */
+.sendBtn {
+  position: relative;
+  display: grid;
+  width: 32px;
+  height: 32px;
+  flex: none;
+  place-items: center;
+  padding: 0;
+  border: 0;
+  border-radius: 10px;
+  background: var(--muted);
+  color: var(--muted-foreground);
+  cursor: default;
+  transition: background-color var(--arc-duration-fast) var(--arc-ease-standard),
+    color var(--arc-duration-fast) var(--arc-ease-standard),
+    border-radius var(--arc-duration-fast) var(--arc-ease-standard);
+}
+
+.sendBtn[data-state="ready"] {
+  background: var(--primary);
+  color: var(--primary-foreground);
+  cursor: pointer;
+}
+
+.sendBtn[data-state="ready"]:hover {
+  opacity: 0.9;
+}
+
+.sendBtn[data-state="generating"] {
+  border-radius: 9999px;
+  background: var(--muted);
+  color: var(--foreground);
+  cursor: pointer;
+}
+
+.sendGlyph {
+  display: grid;
+  grid-area: 1 / 1;
+  place-items: center;
+}
+
+.stopSquare {
+  display: block;
+  width: 10px;
+  height: 10px;
+  border-radius: 2px;
+  background: currentColor;
+}
+
+.sendRing {
+  position: absolute;
+  inset: -3px;
+  width: calc(100% + 6px);
+  height: calc(100% + 6px);
+  overflow: visible;
+  pointer-events: none;
+  transform: rotate(-90deg);
+}
+
+.sendRing[data-spin] {
+  animation: arc-ring-spin 1.1s linear infinite;
+}
+
+@keyframes arc-ring-spin {
+  from {
+    transform: rotate(-90deg);
+  }
+  to {
+    transform: rotate(270deg);
+  }
+}
+
+.sendTrack {
+  fill: none;
+  stroke: var(--arc-border);
+  stroke-width: 1.5;
+}
+
+.sendArc {
+  fill: none;
+  stroke: var(--foreground);
+  stroke-width: 1.5;
+  stroke-linecap: round;
+}
+
+/* 下层托盘：左侧工作区，右侧快捷引用视图 */
+.tray {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 6px 12px;
+}
+
+.trayBtn {
+  display: inline-flex;
+  height: 28px;
+  min-width: 0;
+  align-items: center;
+  gap: 6px;
+  padding: 0 8px;
+  margin-left: -4px;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--muted-foreground);
+  font-size: 12px;
+  font-weight: 400;
+  cursor: pointer;
+  transition: background-color var(--arc-duration-instant) var(--arc-ease-standard),
+    color var(--arc-duration-fast) var(--arc-ease-standard);
+}
+
+.trayBtn:hover {
+  background: var(--arc-hover);
+  color: var(--foreground);
+}
+
+.trayStatic {
+  display: inline-flex;
+  height: 28px;
+  min-width: 0;
+  align-items: center;
+  gap: 6px;
+  padding: 0 8px;
+  margin-left: -4px;
+  border-radius: 8px;
+  color: var(--muted-foreground);
+  font-size: 12px;
+  font-weight: 400;
+  cursor: default;
+  user-select: none;
+}
+
+.quickApps {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--muted-foreground);
+  font-size: 12px;
+}
+
+.quickAppIcons {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+}
+
+.quickAppBtn {
+  display: inline-grid;
+  width: 26px;
+  height: 26px;
+  place-items: center;
+  padding: 0;
+  border: 0;
+  border-radius: 7px;
+  background: transparent;
+  color: var(--muted-foreground);
+  cursor: pointer;
+  transition: background-color var(--arc-duration-instant) var(--arc-ease-standard),
+    color var(--arc-duration-fast) var(--arc-ease-standard);
+}
+
+.quickAppBtn:hover {
+  background: var(--arc-hover);
+  color: var(--foreground);
+}
+
+.quickAppBtn[data-active="true"] {
+  background: var(--arc-surface);
+  color: var(--foreground);
+  box-shadow: inset 0 0 0 1px var(--arc-border);
+}
+
+/* 拖放文件浮层 */
+.dropOverlay {
+  position: absolute;
+  inset: 6px;
+  z-index: 20;
+  display: grid;
+  place-items: center;
+  border: 1.5px dashed var(--arc-border-strong);
+  border-radius: calc(var(--arc-radius-outer) - 6px);
+  background: color-mix(in oklab, var(--arc-surface) 92%, transparent);
+  pointer-events: none;
+}
+
+/* 空态快捷任务行（参考双排轻量无框风格） */
+.starterRow {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 6px 12px;
+}
+
+.starterBtn {
+  display: inline-flex;
+  height: 34px;
+  align-items: center;
+  gap: 7px;
+  padding: 0 10px;
+  border: 0;
+  border-radius: 10px;
+  background: transparent;
+  color: var(--muted-foreground);
+  font-size: 13px;
+  font-weight: 400;
+  cursor: pointer;
+  transition: background-color var(--arc-duration-instant) var(--arc-ease-standard),
+    color var(--arc-duration-fast) var(--arc-ease-standard);
+}
+
+.starterBtn:hover {
+  background: var(--arc-hover);
+  color: var(--foreground);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .shell,
+  .steerRow,
+  .steerNowBtn,
+  .steerIconBtn,
+  .steerSubmitBtn,
+  .chip,
+  .chipRemove,
+  .iconBtn,
+  .pillBtn,
+  .sendBtn,
+  .trayBtn,
+  .quickAppBtn,
+  .starterBtn {
+    transition: none;
+  }
+
+  .sendRing[data-spin] {
+    animation: none;
+  }
+}

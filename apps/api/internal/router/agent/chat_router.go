@@ -34,6 +34,9 @@ func (h *ChatRouter) RegisterRoutes(group *gin.RouterGroup) {
 	group.GET("/sessions", h.listSessions)
 	group.GET("/chat/models", h.listChatModels)
 	group.GET("/sessions/:id", h.getSession)
+	group.POST("/sessions/:id/archive", h.archiveSession)
+	group.POST("/sessions/:id/restore", h.restoreSession)
+	group.DELETE("/sessions/:id", h.deleteSession)
 	group.POST("/sessions/:id/messages", h.sendMessage)
 	group.POST("/sessions/:id/runs/:runId/cancel", h.cancelRun)
 	group.GET("/sessions/:id/events", h.streamEvents)
@@ -113,6 +116,36 @@ func (h *ChatRouter) listSessions(c *gin.Context) {
 
 	value, err := h.service.ListSessions(c.Request.Context(), input)
 	finishChat(c, value, err)
+}
+
+func (h *ChatRouter) archiveSession(c *gin.Context) {
+	var path agent_req.SessionIDRequest
+	if c.ShouldBindUri(&path) != nil {
+		response.Fail(c, http.StatusBadRequest, agent_domain.ErrSessionInvalid.Error())
+		return
+	}
+	value, err := h.service.ArchiveSession(c.Request.Context(), path.ID)
+	finishChat(c, value, err)
+}
+
+func (h *ChatRouter) restoreSession(c *gin.Context) {
+	var path agent_req.SessionIDRequest
+	if c.ShouldBindUri(&path) != nil {
+		response.Fail(c, http.StatusBadRequest, agent_domain.ErrSessionInvalid.Error())
+		return
+	}
+	value, err := h.service.RestoreSession(c.Request.Context(), path.ID)
+	finishChat(c, value, err)
+}
+
+func (h *ChatRouter) deleteSession(c *gin.Context) {
+	var path agent_req.SessionIDRequest
+	if c.ShouldBindUri(&path) != nil {
+		response.Fail(c, http.StatusBadRequest, agent_domain.ErrSessionInvalid.Error())
+		return
+	}
+	err := h.service.DeleteSession(c.Request.Context(), path.ID)
+	finishChat(c, gin.H{"deleted": true}, err)
 }
 
 // streamEvents 建立会话 SSE 长连接：优先使用 Last-Event-ID 或 after 参数补读历史事件，再持续监听唤醒推送。
@@ -216,6 +249,8 @@ func finishChat(c *gin.Context, value any, err error) {
 		response.Fail(c, http.StatusBadRequest, agent_domain.ErrSessionInvalid.Error())
 	case errors.Is(err, agent_domain.ErrSessionNotFound):
 		response.Fail(c, http.StatusNotFound, agent_domain.ErrSessionNotFound.Error())
+	case errors.Is(err, agent_domain.ErrSessionNotArchived):
+		response.Fail(c, http.StatusConflict, agent_domain.ErrSessionNotArchived.Error())
 	case errors.Is(err, agent_domain.ErrSessionBusy):
 		response.Fail(c, http.StatusConflict, agent_domain.ErrSessionBusy.Error())
 	case errors.Is(err, agent_domain.ErrSessionConflict):

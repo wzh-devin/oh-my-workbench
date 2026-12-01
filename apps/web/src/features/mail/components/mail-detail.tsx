@@ -23,14 +23,14 @@ import {
   SHEET_SHELL,
   SHEET_FOOTER,
 } from "@/features/settings/components/sections/sheet-parts"
-import { createTodo, useTodos } from "@/features/todos/store"
-import { formatMailTime } from "../model"
+import { createTodo, useTodos } from "@/features/todos/model/store"
+import { formatMailTime } from "../model/model"
 import { MailBody } from "./mail-body"
 import { MailProviderIcon } from "./mail-provider-icon"
-import { mailApi, downloadMailAttachment } from "../api"
-import { saveBlob } from "@/features/workbench/local-files"
-import { changeMailMessage, useMail } from "../store"
-import type { Message } from "../model"
+import { mailApi, downloadMailAttachment } from "../api/api"
+import { saveBlob } from "@/features/workbench/model/local-files"
+import { changeMailMessage, useMail } from "../model/store"
+import type { Message } from "../model/model"
 
 /** Detail requests are independent from pagination, including links opened from a notification. */
 export function MailDetail({

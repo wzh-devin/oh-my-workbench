@@ -7,7 +7,7 @@ import {
   SelectGroup,
   SelectItem,
 } from "@/components/ui/select"
-import type { TodoPriority } from "../configuration"
+import type { TodoPriority } from "../model/configuration"
 
 /** 选中值与下拉项使用同一配置，颜色或名称修改后同步显示。 */
 export function PrioritySelect({

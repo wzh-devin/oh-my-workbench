@@ -16,6 +16,7 @@ var (
 	ErrSessionInvalid       = errors.New("会话请求无效")
 	ErrSessionUnavailable   = errors.New("会话服务暂时不可用，请稍后重试")
 	ErrSessionNotFound      = errors.New("会话不存在")
+	ErrSessionNotArchived   = errors.New("请先将会话移入归档桶，再执行永久删除")
 	ErrSessionBusy          = errors.New("当前会话正在生成，请稍后重试")
 	ErrSessionConflict      = errors.New("请求键已用于其他消息")
 	ErrChatModelUnavailable = errors.New("请选择已验证且可用的模型")

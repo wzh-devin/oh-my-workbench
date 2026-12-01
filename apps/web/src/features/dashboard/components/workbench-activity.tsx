@@ -18,7 +18,7 @@ import {
   ChartTooltipContent,
   type ChartConfig,
 } from "@/components/ui/chart"
-import { EmptyState } from "@/features/workbench/components"
+import { EmptyState } from "@/features/workbench/components/components"
 import {
   activityDay,
   fromActivityCalendarDate,
@@ -26,7 +26,7 @@ import {
   toActivityCalendarDate,
   workbenchActivity,
   type ActivityCounts,
-} from "../activity"
+} from "../model/activity"
 import { SectionHeader } from "./section-header"
 
 const CONFIG = {

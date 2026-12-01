@@ -2,8 +2,8 @@ import { useState } from "react"
 import { FileTypeIcon } from "@/components/shared/file-type-icon"
 import { Skeleton } from "@/components/ui/skeleton"
 import { cn } from "@/lib/utils"
-import { assetThumbnailURL } from "../api"
-import type { AssetEntry } from "../asset-rules"
+import { assetThumbnailURL } from "../api/api"
+import type { AssetEntry } from "../model/asset-rules"
 
 /** 缩略图按可见区域加载；生成失败或图片读取失败时保留可操作的文件图标。 */
 export function AssetThumbnail({

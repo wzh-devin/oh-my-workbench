@@ -6,7 +6,7 @@ import { Card, CardContent } from "@/components/ui/card"
 import { FieldLabel, FieldLegend, FieldSet } from "@/components/ui/field"
 import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group"
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group"
-import { updateWorkbench, useWorkbench } from "@/features/workbench/store"
+import { updateWorkbench, useWorkbench } from "@/features/workbench/model/store"
 import { useMounted } from "@/hooks/use-mounted"
 import { cn } from "@/lib/utils"
 

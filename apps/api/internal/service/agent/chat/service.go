@@ -71,9 +71,9 @@ func (s *Service) SaveSession(ctx context.Context, input agent_req.SaveSessionRe
 	return mapping.Session(record), nil
 }
 
-// ListSessions 按更新时间倒序游标分页查询当前工作区会话。
+// ListSessions 按归档状态与更新时间倒序游标分页查询当前工作区会话。
 func (s *Service) ListSessions(ctx context.Context, input agent_req.ListSessionsRequest) (common_resp.CursorPageResponse[agent_resp.SessionResponse], error) {
-	records, next, err := s.repository.AgentSession.List(ctx, input.Limit, input.Cursor)
+	records, next, err := s.repository.AgentSession.ListByArchived(ctx, input.Limit, input.Cursor, input.Archived)
 	if err != nil {
 		return common_resp.CursorPageResponse[agent_resp.SessionResponse]{}, err
 	}
@@ -81,6 +81,93 @@ func (s *Service) ListSessions(ctx context.Context, input agent_req.ListSessions
 		Items:      mapping.Sessions(records),
 		NextCursor: next,
 	}, nil
+}
+
+// ArchiveSession 将活跃会话移入归档桶；若会话正在生成则拒绝操作。
+func (s *Service) ArchiveSession(ctx context.Context, sessionID int64) (agent_resp.SessionResponse, error) {
+	var updated repository.AgentSession
+	err := s.repository.AgentSession.Write(ctx, func(tx *repository.Store) error {
+		record, err := tx.AgentSession.Lock(ctx, sessionID)
+		if errors.Is(err, agent_domain.ErrNotFound) {
+			return agent_domain.ErrSessionNotFound
+		}
+		if err != nil {
+			return err
+		}
+		active, err := tx.AgentRun.GetActiveBySession(ctx, sessionID)
+		if err != nil {
+			return err
+		}
+		if active != nil {
+			return agent_domain.ErrSessionBusy
+		}
+		now := time.Now().UTC()
+		if record.ArchivedAt == nil {
+			if err := tx.AgentSession.SetArchived(ctx, sessionID, &now, now); err != nil {
+				return err
+			}
+			record.ArchivedAt = &now
+			record.UpdatedAt = now
+		}
+		updated = record
+		return nil
+	})
+	if err != nil {
+		return agent_resp.SessionResponse{}, err
+	}
+	return mapping.Session(updated), nil
+}
+
+// RestoreSession 将归档桶中的会话恢复回活跃列表。
+func (s *Service) RestoreSession(ctx context.Context, sessionID int64) (agent_resp.SessionResponse, error) {
+	var updated repository.AgentSession
+	err := s.repository.AgentSession.Write(ctx, func(tx *repository.Store) error {
+		record, err := tx.AgentSession.Lock(ctx, sessionID)
+		if errors.Is(err, agent_domain.ErrNotFound) {
+			return agent_domain.ErrSessionNotFound
+		}
+		if err != nil {
+			return err
+		}
+		now := time.Now().UTC()
+		if record.ArchivedAt != nil {
+			if err := tx.AgentSession.SetArchived(ctx, sessionID, nil, now); err != nil {
+				return err
+			}
+			record.ArchivedAt = nil
+			record.UpdatedAt = now
+		}
+		updated = record
+		return nil
+	})
+	if err != nil {
+		return agent_resp.SessionResponse{}, err
+	}
+	return mapping.Session(updated), nil
+}
+
+// DeleteSession 永久删除已归档的会话及其关联消息、执行与事件；未归档会话禁止直接永久删除。
+func (s *Service) DeleteSession(ctx context.Context, sessionID int64) error {
+	return s.repository.AgentSession.Write(ctx, func(tx *repository.Store) error {
+		record, err := tx.AgentSession.Lock(ctx, sessionID)
+		if errors.Is(err, agent_domain.ErrNotFound) {
+			return agent_domain.ErrSessionNotFound
+		}
+		if err != nil {
+			return err
+		}
+		if record.ArchivedAt == nil {
+			return agent_domain.ErrSessionNotArchived
+		}
+		active, err := tx.AgentRun.GetActiveBySession(ctx, sessionID)
+		if err != nil {
+			return err
+		}
+		if active != nil {
+			return agent_domain.ErrSessionBusy
+		}
+		return tx.AgentSession.DeletePermanently(ctx, sessionID)
+	})
 }
 
 // ListChatModels 返回已通过可用性验证（ready）的聊天候选模型列表。
