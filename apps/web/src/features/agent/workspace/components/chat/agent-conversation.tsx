@@ -28,6 +28,7 @@ import { AgentApproval } from "./agent-approval"
 import { AgentDocumentAttachment } from "../preview/agent-document-attachment"
 import { AgentAttachments } from "../composer/agent-attachments"
 import { AgentPlanMessageCard } from "./agent-plan-message"
+import { AgentTurnMinimap } from "./agent-turn-minimap"
 import { useAgentWorkspace } from "../../hooks/agent-provider"
 import {
   AGENT_PAGES,
@@ -169,11 +170,20 @@ export function AgentConversation({
         !count && "overflow-y-auto"
       )}
     >
-      <Conversation
-        key={active.id}
-        className={count ? "min-h-0 flex-1" : "hidden"}
-        aria-label="对话记录"
-      >
+      <div className={count ? "relative flex min-h-0 flex-1 flex-col" : "hidden"}>
+        {!compact && count > 0 && (
+          <AgentTurnMinimap
+            key={active.id}
+            sessionId={active.id}
+            messages={messages}
+            containerRef={surface}
+          />
+        )}
+        <Conversation
+          key={active.id}
+          className={cn("min-h-0 flex-1", chatStyles.conversationScroll)}
+          aria-label="对话记录"
+        >
         <ConversationContent className="mx-auto w-full max-w-3xl gap-6 sm:p-6">
           {active.saved && live.nextCursor && (
             <Button
@@ -191,7 +201,8 @@ export function AgentConversation({
               message.role === "user" ? (
                 <motion.div
                   key={message.id}
-                  className={chatStyles.userTurn}
+                  data-turn-id={message.id}
+                  className={cn(chatStyles.userTurn, "scroll-mt-6")}
                   initial={reduced ? false : { opacity: 0, y: 6 }}
                   animate={{ opacity: 1, y: 0 }}
                   transition={
@@ -282,6 +293,7 @@ export function AgentConversation({
         </ConversationContent>
         <ConversationScrollButton />
       </Conversation>
+      </div>
       <div
         className={cn(
           "mx-auto flex w-full max-w-3xl shrink-0 flex-col gap-6 p-4 sm:p-6",

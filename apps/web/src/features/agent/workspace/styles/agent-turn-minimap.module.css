@@ -1,0 +1,187 @@
+/* 对话区右侧鱼眼刻度导航条：避开左侧栏拖动手柄，承接右侧滚动进度直觉，平时克制、悬停展开 */
+.rail {
+  position: absolute;
+  top: 50%;
+  right: 14px;
+  z-index: 20;
+  display: flex;
+  max-height: min(76%, 480px);
+  align-items: center;
+  transform: translateY(-50%);
+  opacity: 0.65;
+  transition: opacity 180ms cubic-bezier(0.22, 1, 0.36, 1);
+  pointer-events: auto;
+}
+
+.rail:hover,
+.rail:focus-within {
+  opacity: 1;
+}
+
+.ticksScroll {
+  display: flex;
+  max-height: min(64vh, 480px);
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 0;
+  overflow-y: auto;
+  padding: 12px 2px 12px 12px;
+  scrollbar-width: none;
+}
+
+.ticksScroll::-webkit-scrollbar {
+  display: none;
+}
+
+.tickBtn {
+  position: relative;
+  display: flex;
+  width: 30px;
+  height: 12px;
+  flex: none;
+  align-items: center;
+  justify-content: flex-end;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  cursor: pointer;
+}
+
+.tickBtn:focus-visible {
+  outline: none;
+}
+
+.tickBtn:focus-visible .tickBar {
+  background: var(--foreground);
+  box-shadow: 0 0 0 2px var(--ring);
+}
+
+.tickBar {
+  display: block;
+  height: 2px;
+  border-radius: 9999px;
+  background: color-mix(in oklab, var(--foreground) 22%, transparent);
+  transition:
+    width 150ms cubic-bezier(0.22, 1, 0.36, 1),
+    height 150ms cubic-bezier(0.22, 1, 0.36, 1),
+    background-color 150ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.tickBar[data-active="true"] {
+  background: color-mix(in oklab, var(--foreground) 60%, transparent);
+}
+
+.tickBar[data-bookmarked="true"] {
+  background: color-mix(in oklab, var(--foreground) 72%, transparent);
+}
+
+.tickBar[data-hovered="true"] {
+  height: 2.5px;
+  background: var(--foreground);
+}
+
+/* 悬浮预览卡片：从刻度左侧平滑浮出，垂直对齐当前悬停刻度 */
+.popover {
+  position: absolute;
+  right: 38px;
+  z-index: 30;
+  width: 320px;
+  max-width: min(320px, calc(100vw - 120px));
+  border: 1px solid var(--border);
+  border-radius: 16px;
+  background: var(--popover);
+  color: var(--popover-foreground);
+  box-shadow:
+    0 10px 30px -8px color-mix(in oklab, var(--foreground) 12%, transparent),
+    0 2px 8px -2px color-mix(in oklab, var(--foreground) 6%, transparent);
+  transition: top 140ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.popoverInner {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 14px 16px;
+}
+
+.popoverHeader {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.popoverJumpBtn {
+  display: flex;
+  min-width: 0;
+  flex: 1;
+  flex-direction: column;
+  gap: 6px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.popoverTitle {
+  display: -webkit-box;
+  overflow: hidden;
+  color: var(--foreground);
+  font-size: 14px;
+  font-weight: 500;
+  line-height: 1.45;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow-wrap: anywhere;
+}
+
+.popoverSummary {
+  display: -webkit-box;
+  overflow: hidden;
+  color: var(--muted-foreground);
+  font-size: 13px;
+  font-weight: 400;
+  line-height: 1.55;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+  overflow-wrap: anywhere;
+}
+
+.bookmarkBtn {
+  display: inline-grid;
+  width: 26px;
+  height: 26px;
+  flex: none;
+  place-items: center;
+  margin-top: -2px;
+  margin-right: -4px;
+  padding: 0;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--muted-foreground);
+  cursor: pointer;
+  transition:
+    background-color 120ms cubic-bezier(0.2, 0, 0, 1),
+    color 120ms cubic-bezier(0.2, 0, 0, 1);
+}
+
+.bookmarkBtn:hover {
+  background: color-mix(in oklab, var(--foreground) 7%, transparent);
+  color: var(--foreground);
+}
+
+.bookmarkBtn[data-bookmarked="true"] {
+  color: var(--foreground);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .rail,
+  .tickBar,
+  .popover,
+  .bookmarkBtn {
+    transition: none;
+  }
+}

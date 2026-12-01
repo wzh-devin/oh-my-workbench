@@ -196,19 +196,19 @@ export const APPROVAL_OPTIONS: ApprovalOption[] = [
   {
     value: "ask",
     label: "请求批准",
-    description: "执行关键操作前先向我确认",
+    description: "关键操作前先向我确认",
     icon: ShieldQuestionIcon,
   },
   {
     value: "auto",
     label: "帮我审批",
-    description: "常规操作自动放行，高风险仍需确认",
+    description: "常规自动放行，高风险再确认",
     icon: ShieldCheckIcon,
   },
   {
     value: "full",
     label: "完全访问",
-    description: "无需确认，直接执行所有操作",
+    description: "无需确认，直接执行全部操作",
     icon: ShieldOffIcon,
   },
 ]

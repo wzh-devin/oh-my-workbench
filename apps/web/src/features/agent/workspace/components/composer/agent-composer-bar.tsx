@@ -1,9 +1,12 @@
-import { ChevronDownIcon, LinkIcon } from "lucide-react"
+import { useState } from "react"
+import { Menu } from "@base-ui/react/menu"
+import { CheckIcon, ChevronDownIcon, LinkIcon } from "lucide-react"
+import { AnimatePresence, motion, useReducedMotion } from "motion/react"
+import { motionTokens } from "@/components/arc/lib/motion-tokens"
+import pickerStyles from "@/components/arc/model-picker/model-picker.module.css"
 import {
   DropdownMenu,
   DropdownMenuContent,
-  DropdownMenuGroup,
-  DropdownMenuLabel,
   DropdownMenuRadioGroup,
   DropdownMenuRadioItem,
   DropdownMenuTrigger,
@@ -22,9 +25,11 @@ import {
 } from "../../model/composer-options"
 import styles from "../../styles/agent-composer.module.css"
 
-/** 工具栏左侧审批权限选择器：请求批准 / 帮我审批 / 完全访问。 */
+/** 工具栏左侧审批权限选择器：复用与模型选择器同源的 Base UI Menu 过渡、单滑块悬停高亮与图标交叉淡入动效。 */
 export function AgentApprovalPicker() {
   const { active, dispatch } = useAgentWorkspace()
+  const reduced = Boolean(useReducedMotion())
+  const [hoveredValue, setHoveredValue] = useState<ApprovalMode | null>(null)
   if (!active) return null
 
   const approvalMode: ApprovalMode = active.approvalMode ?? "ask"
@@ -34,54 +39,114 @@ export function AgentApprovalPicker() {
   const ApprovalIcon = currentApproval.icon
 
   return (
-    <DropdownMenu>
-      <DropdownMenuTrigger
-        render={
-          <button
-            type="button"
-            className={styles.pillBtn}
-            aria-label={`审批权限：${currentApproval.label}`}
-          />
-        }
+    <Menu.Root
+      onOpenChange={(open) => {
+        if (!open) setHoveredValue(null)
+      }}
+    >
+      <Menu.Trigger
+        className={pickerStyles.trigger}
+        aria-label={`审批权限：${currentApproval.label}`}
       >
-        <ApprovalIcon aria-hidden="true" className="size-4 shrink-0" />
-        <span>{currentApproval.label}</span>
-      </DropdownMenuTrigger>
-      <DropdownMenuContent side="top" align="start" sideOffset={8} className="w-64 p-1.5">
-        <DropdownMenuGroup>
-          <DropdownMenuLabel>审批权限</DropdownMenuLabel>
-          <DropdownMenuRadioGroup
-            value={approvalMode}
-            onValueChange={(value) => {
-              if (value === "ask" || value === "auto" || value === "full") {
-                dispatch({ type: "approvalMode", id: active.id, value })
+        <span className={pickerStyles.triggerMark} aria-hidden="true">
+          <AnimatePresence initial={false} mode="popLayout">
+            <motion.span
+              key={currentApproval.value}
+              className={pickerStyles.triggerMarkLayer}
+              initial={reduced ? { opacity: 0 } : { opacity: 0, scale: 0.9 }}
+              animate={{ opacity: 1, scale: 1 }}
+              exit={
+                reduced
+                  ? { opacity: 0, transition: { duration: 0 } }
+                  : {
+                      opacity: 0,
+                      transition: { duration: motionTokens.duration.instant },
+                    }
               }
-            }}
+              transition={
+                reduced ? { duration: 0 } : motionTokens.spring.snappy
+              }
+            >
+              <ApprovalIcon className="size-4 shrink-0" strokeWidth={1.75} />
+            </motion.span>
+          </AnimatePresence>
+        </span>
+        <span className="font-medium">{currentApproval.label}</span>
+        <ChevronDownIcon aria-hidden="true" className={pickerStyles.chevron} />
+      </Menu.Trigger>
+
+      <Menu.Portal>
+        <Menu.Positioner
+          side="top"
+          align="start"
+          sideOffset={8}
+          className={pickerStyles.positioner}
+        >
+          <Menu.Popup
+            className={pickerStyles.menu}
+            style={{ width: 292 }}
+            onMouseLeave={() => setHoveredValue(null)}
           >
-            {APPROVAL_OPTIONS.map((option) => (
-              <DropdownMenuRadioItem
-                key={option.value}
-                value={option.value}
-                className="items-start py-1.5"
-              >
-                <option.icon
-                  aria-hidden="true"
-                  className="mt-0.5 size-4 text-muted-foreground"
-                />
-                <div className="flex min-w-0 flex-col gap-0.5">
-                  <span className="leading-none font-medium">
-                    {option.label}
-                  </span>
-                  <span className="text-xs text-muted-foreground">
-                    {option.description}
-                  </span>
-                </div>
-              </DropdownMenuRadioItem>
-            ))}
-          </DropdownMenuRadioGroup>
-        </DropdownMenuGroup>
-      </DropdownMenuContent>
-    </DropdownMenu>
+            <Menu.RadioGroup
+              value={approvalMode}
+              onValueChange={(value) => {
+                if (value === "ask" || value === "auto" || value === "full") {
+                  dispatch({ type: "approvalMode", id: active.id, value })
+                }
+              }}
+              className={pickerStyles.list}
+            >
+              {APPROVAL_OPTIONS.map((option) => {
+                const selected = option.value === approvalMode
+                const highlighted = hoveredValue === option.value
+                return (
+                  <Menu.RadioItem
+                    key={option.value}
+                    value={option.value}
+                    onMouseEnter={() => setHoveredValue(option.value)}
+                    onFocus={() => setHoveredValue(option.value)}
+                    className={`${pickerStyles.item} min-h-[50px] py-2`}
+                  >
+                    {highlighted && (
+                      <motion.span
+                        layoutId="approval-picker-highlight"
+                        aria-hidden="true"
+                        className="pointer-events-none absolute inset-0 rounded-[10px] bg-foreground/[0.06]"
+                        transition={
+                          reduced
+                            ? { duration: 0 }
+                            : motionTokens.spring.snappy
+                        }
+                      />
+                    )}
+                    <option.icon
+                      aria-hidden="true"
+                      strokeWidth={1.75}
+                      className={
+                        selected
+                          ? "relative z-10 size-4 shrink-0 text-foreground"
+                          : "relative z-10 size-4 shrink-0 text-muted-foreground"
+                      }
+                    />
+                    <div className="relative z-10 flex min-w-0 flex-1 flex-col gap-0.5">
+                      <span className="text-[13px] leading-snug font-medium text-foreground">
+                        {option.label}
+                      </span>
+                      <span className="truncate text-xs leading-snug text-muted-foreground">
+                        {option.description}
+                      </span>
+                    </div>
+                    <Menu.RadioItemIndicator className="relative z-10 flex size-4 shrink-0 items-center justify-center text-foreground">
+                      <CheckIcon aria-hidden="true" className="size-3.5" />
+                    </Menu.RadioItemIndicator>
+                  </Menu.RadioItem>
+                )
+              })}
+            </Menu.RadioGroup>
+          </Menu.Popup>
+        </Menu.Positioner>
+      </Menu.Portal>
+    </Menu.Root>
   )
 }
 

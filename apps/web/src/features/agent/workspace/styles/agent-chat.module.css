@@ -1,3 +1,14 @@
+/* 隐藏对话主滚动区的原生滚动条，由左侧鱼眼刻度导航承担进度指示 */
+.conversationScroll,
+.conversationScroll > div {
+  scrollbar-width: none;
+}
+
+.conversationScroll::-webkit-scrollbar,
+.conversationScroll > div::-webkit-scrollbar {
+  display: none;
+}
+
 /* Arc (uiarc.dev) Agent 对话流组件样式：克制无框时间线轨道，避免多层卡片嵌套拥挤 */
 .thread {
   --chat-surface: var(--card);
