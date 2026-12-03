@@ -239,6 +239,9 @@ importers:
       '@mariozechner/pi-ai':
         specifier: 0.73.1
         version: 0.73.1(@modelcontextprotocol/sdk@1.30.1(zod@4.6.5))(@opentelemetry/api@1.10.0)(ws@8.23.0)(zod@4.6.5)
+      '@workbench/agent-tools':
+        specifier: workspace:*
+        version: link:../../packages/agent-tools
       axios:
         specifier: ^1.21.1
         version: 1.21.1(debug@4.4.3)
@@ -405,6 +408,19 @@ importers:
       vite:
         specifier: ^8.3.1
         version: 8.3.1(@types/node@26.6.3)(jiti@2.7.0)
+
+  packages/agent-tools:
+    dependencies:
+      '@mariozechner/pi-agent-core':
+        specifier: 0.73.1
+        version: 0.73.1(@modelcontextprotocol/sdk@1.30.1(zod@4.6.5))(@opentelemetry/api@1.10.0)(ws@8.23.0)(zod@4.6.5)
+      '@mariozechner/pi-ai':
+        specifier: 0.73.1
+        version: 0.73.1(@modelcontextprotocol/sdk@1.30.1(zod@4.6.5))(@opentelemetry/api@1.10.0)(ws@8.23.0)(zod@4.6.5)
+    devDependencies:
+      '@types/node':
+        specifier: ^26.6.6
+        version: 26.6.6
 
 packages:
 

@@ -26,6 +26,14 @@ type storedEventPayload struct {
 	Text         string `json:"text,omitempty"`
 	FinishReason string `json:"finishReason,omitempty"`
 	ErrorCode    string `json:"errorCode,omitempty"`
+	DurationMs   int64  `json:"durationMs,omitempty"`
+	ApprovalID   string `json:"approvalId,omitempty"`
+	ToolCallID   string `json:"toolCallId,omitempty"`
+	ToolName     string `json:"toolName,omitempty"`
+	ArgsJSON     string `json:"argsJson,omitempty"`
+	Chunk        string `json:"chunk,omitempty"`
+	Output       string `json:"output,omitempty"`
+	IsError      bool   `json:"isError,omitempty"`
 }
 
 // runExecutor 负责单次 Run 的后台执行、流式事件落盘、唤醒 SSE 订阅者与终态收敛。
@@ -33,6 +41,7 @@ type runExecutor struct {
 	repository *repository.Store
 	runtime    agent_dto.RunRuntime
 	hub        *eventHub
+	approvals  *approvalHub
 }
 
 // execute 后台驱动一次已持久化的 Run 走完完整生命周期，脱离客户端 HTTP 取消影响。
@@ -59,7 +68,9 @@ func (e *runExecutor) execute(ctx context.Context, sessionID, runID, assistantID
 		})
 	}
 
-	err := e.repository.AgentRun.Start(runCtx, runID, time.Now().UTC())
+	runStartedAt := time.Now().UTC()
+	acc.startedAt = runStartedAt
+	err := e.repository.AgentRun.Start(runCtx, runID, runStartedAt)
 	if err == nil {
 		_ = e.appendEvent(runCtx, sessionID, runID, agent_domain.SSEEventRunStarted, storedEventPayload{
 			MessageID: assistantIDStr,
@@ -71,11 +82,43 @@ func (e *runExecutor) execute(ctx context.Context, sessionID, runID, assistantID
 			if err := acc.accept(event); err != nil {
 				return err
 			}
-			if event.Type == agent_domain.RuntimeEventTextDelta {
+			switch event.Type {
+			case agent_domain.RuntimeEventTextDelta:
 				pending.WriteString(event.Text)
 				if pending.Len() >= deltaFlushBytes || time.Since(lastFlush) >= deltaFlushDelay {
 					return flushDelta()
 				}
+			case agent_domain.RuntimeEventToolStart:
+				if err := flushDelta(); err != nil {
+					return err
+				}
+				return e.appendEvent(runCtx, sessionID, runID, agent_domain.SSEEventToolStart, storedEventPayload{
+					MessageID:  assistantIDStr,
+					ToolCallID: event.ToolCallID,
+					ToolName:   event.ToolName,
+					ArgsJSON:   event.ToolArgs,
+				})
+			case agent_domain.RuntimeEventToolUpdate:
+				if err := flushDelta(); err != nil {
+					return err
+				}
+				return e.appendEvent(runCtx, sessionID, runID, agent_domain.SSEEventToolUpdate, storedEventPayload{
+					MessageID:  assistantIDStr,
+					ToolCallID: event.ToolCallID,
+					ToolName:   event.ToolName,
+					Chunk:      event.ToolChunk,
+				})
+			case agent_domain.RuntimeEventToolEnd:
+				if err := flushDelta(); err != nil {
+					return err
+				}
+				return e.appendEvent(runCtx, sessionID, runID, agent_domain.SSEEventToolEnd, storedEventPayload{
+					MessageID:  assistantIDStr,
+					ToolCallID: event.ToolCallID,
+					ToolName:   event.ToolName,
+					Output:     event.ToolOutput,
+					IsError:    event.ToolIsError,
+				})
 			}
 			return nil
 		})
@@ -134,12 +177,14 @@ func (e *runExecutor) recoverStaleRun(ctx context.Context, sessionID int64) erro
 
 // finishRun 在单次短事务中原子写回助手消息终态、Run 终态及终态公开事件，并唤醒 SSE。
 func (e *runExecutor) finishRun(ctx context.Context, sessionID, runID, assistantID int64, acc runAccumulator) error {
+	now := time.Now().UTC()
+	durationMs := acc.durationMs(now)
 	finalText := acc.finalText()
-	content, err := mapping.TextContent(finalText)
+	content, err := mapping.AssistantContent(acc.finalParts(), durationMs)
 	if err != nil {
 		return err
 	}
-	result, err := acc.marshalResult()
+	result, err := acc.marshalResult(durationMs)
 	if err != nil {
 		return err
 	}
@@ -149,12 +194,12 @@ func (e *runExecutor) finishRun(ctx context.Context, sessionID, runID, assistant
 		Text:         finalText,
 		FinishReason: acc.finishReason,
 		ErrorCode:    acc.errorCode,
+		DurationMs:   durationMs,
 	})
 	if err != nil {
 		return err
 	}
 
-	now := time.Now().UTC()
 	err = e.repository.AgentSession.Write(ctx, func(tx *repository.Store) error {
 		if err := tx.AgentMessage.Finish(ctx, assistantID, acc.status, content, now); err != nil {
 			return err

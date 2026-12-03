@@ -25,6 +25,7 @@ type SessionMapper interface {
 	Sessions([]repository.AgentSession) []agent_resp.SessionResponse
 
 	// goverter:map Content Parts | messageParts
+	// goverter:map Content DurationMs | messageDurationMs
 	Message(repository.AgentMessage) (agent_resp.MessageResponse, error)
 	Messages([]repository.AgentMessage) ([]agent_resp.MessageResponse, error)
 	ActiveRun(*repository.AgentRun) *agent_resp.ActiveRunResponse

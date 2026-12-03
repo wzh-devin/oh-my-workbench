@@ -1,15 +1,20 @@
 import { useLayoutEffect, useRef } from "react"
 import {
+  FilePenLineIcon,
   FileTextIcon,
+  FolderIcon,
   ListTodoIcon,
   MailIcon,
   NotebookPenIcon,
   SquareCodeIcon,
   TableIcon,
+  TerminalIcon,
+  WrenchIcon,
 } from "lucide-react"
 import { motion, useReducedMotion } from "motion/react"
 import { toast } from "sonner"
 import { cn } from "cn"
+import type { StickToBottomContext } from "use-stick-to-bottom"
 import { Button } from "@/components/ui/button"
 import { Skeleton } from "@/components/ui/skeleton"
 import { Badge } from "@/components/reui/badge"
@@ -28,6 +33,11 @@ import { AgentApproval } from "./agent-approval"
 import { AgentDocumentAttachment } from "../preview/agent-document-attachment"
 import { AgentAttachments } from "../composer/agent-attachments"
 import { AgentPlanMessageCard } from "./agent-plan-message"
+import {
+  AgentToolCallGroup,
+  partitionMessageTimeline,
+} from "./agent-tool-call"
+import type { ChatMessagePart } from "../../api/chat-api"
 import { AgentTurnMinimap } from "./agent-turn-minimap"
 import { useAgentWorkspace } from "../../hooks/agent-provider"
 import {
@@ -78,6 +88,21 @@ const STARTERS = [
   },
 ]
 
+function resolveToolIcon(name: string) {
+  switch (name) {
+    case "list_files":
+      return FolderIcon
+    case "read_file":
+      return FileTextIcon
+    case "write_file":
+      return FilePenLineIcon
+    case "run_command":
+      return TerminalIcon
+    default:
+      return WrenchIcon
+  }
+}
+
 /** 页面与侧栏共用会话；侧栏只收紧展示，不复制任务和附件状态。 */
 export function AgentConversation({
   onPreview,
@@ -92,14 +117,24 @@ export function AgentConversation({
   const reduced = Boolean(useReducedMotion())
   const input = useRef<HTMLTextAreaElement>(null)
   const surface = useRef<HTMLDivElement>(null)
-  const messages: (AgentMessage & { status?: string })[] =
+  const conversationRef = useRef<StickToBottomContext>(null)
+  const messages: (AgentMessage & {
+    status?: string
+    durationMs?: number
+    rawParts?: ChatMessagePart[]
+  })[] =
     active?.saved && live.sessionId === active.id
       ? live.messages.map((message) => ({
           id: message.id,
           role: message.role,
-          text: message.parts.map((part) => part.text ?? "").join("\n"),
+          text: message.parts
+            .filter((part) => part.type === "text")
+            .map((part) => part.text ?? "")
+            .join("\n"),
           references: [],
           status: message.status,
+          durationMs: message.durationMs,
+          rawParts: message.parts,
         }))
       : (active?.messages ?? [])
   const count = messages.length
@@ -170,20 +205,14 @@ export function AgentConversation({
         !count && "overflow-y-auto"
       )}
     >
-      <div className={count ? "relative flex min-h-0 flex-1 flex-col" : "hidden"}>
-        {!compact && count > 0 && (
-          <AgentTurnMinimap
+      {count > 0 && (
+        <div className="relative flex min-h-0 flex-1 flex-col">
+          <Conversation
             key={active.id}
-            sessionId={active.id}
-            messages={messages}
-            containerRef={surface}
-          />
-        )}
-        <Conversation
-          key={active.id}
-          className={cn("min-h-0 flex-1", chatStyles.conversationScroll)}
-          aria-label="对话记录"
-        >
+            contextRef={conversationRef}
+            className={cn("min-h-0 flex-1", chatStyles.conversationScroll)}
+            aria-label="对话记录"
+          >
         <ConversationContent className="mx-auto w-full max-w-3xl gap-6 sm:p-6">
           {active.saved && live.nextCursor && (
             <Button
@@ -233,58 +262,95 @@ export function AgentConversation({
                       onPreview={onPreview}
                     />
                   ) : (
-                    <>
-                      {message.status === "pending" ||
-                      message.status === "running" ? (
-                        <div
-                          role="status"
-                          aria-label="正在思考并生成回复"
-                          className={chatStyles.thinkingPill}
-                        >
-                          <span
-                            className={chatStyles.liveRing}
-                            aria-hidden="true"
-                          />
-                          <ArcTextShimmer>正在思考并生成回复…</ArcTextShimmer>
-                        </div>
-                      ) : (
-                        <div className={chatStyles.assistantBody}>
-                          <MessageResponse mode="static">
-                            {message.text}
-                          </MessageResponse>
-                        </div>
-                      )}
-                      {active.saved && message.status === "failed" && (
-                        <Badge variant="destructive-light">失败</Badge>
-                      )}
-                      {active.saved && message.status === "interrupted" && (
-                        <Badge variant="warning-light">已中断</Badge>
-                      )}
-                      {active.saved && message.status === "cancelled" && (
-                        <Badge variant="info-light">已停止</Badge>
-                      )}
-                      {!active.saved && active.document && (
-                        <ul
-                          className="flex min-w-0 list-disc flex-col gap-1 pl-5"
-                          aria-label="生成的文档"
-                        >
-                          <AgentDocumentAttachment
-                            document={active.document}
-                            onOpen={onOpenDocument}
-                          />
-                        </ul>
-                      )}
-                      {message.text &&
-                        message.status !== "pending" &&
-                        message.status !== "running" &&
-                        message.status !== "streaming" && (
-                          <AgentMessageActions
-                            message={message}
-                            text={message.text}
-                            allowBranch={!active.saved}
-                          />
-                        )}
-                    </>
+                    (() => {
+                      const hasRunningTool = Boolean(
+                        message.rawParts?.some(
+                          (part) =>
+                            part.type === "tool_call" &&
+                            part.status === "running"
+                        )
+                      )
+                      const isMessageActive =
+                        message.status === "pending" ||
+                        message.status === "running" ||
+                        message.status === "streaming" ||
+                        hasRunningTool
+                      const timeline =
+                        active.saved && message.rawParts
+                          ? partitionMessageTimeline(message.rawParts)
+                          : {
+                              processItems: [],
+                              finalText: message.text,
+                            }
+                      const copyText = timeline.finalText || message.text
+                      return (
+                        <>
+                          {active.saved && timeline.processItems.length > 0 && (
+                            <AgentToolCallGroup
+                              items={timeline.processItems}
+                              isRunning={isMessageActive}
+                              durationMs={
+                                live.durationMsByMessage[message.id] ??
+                                message.durationMs
+                              }
+                              startedAtMs={live.runStartedAtByMessage[message.id]}
+                              resolveIcon={resolveToolIcon}
+                              onPreview={onPreview}
+                            />
+                          )}
+                          {isMessageActive &&
+                          timeline.processItems.length === 0 &&
+                          !timeline.finalText ? (
+                            <div
+                              role="status"
+                              aria-label="正在思考并生成回复"
+                              className={chatStyles.thinkingPill}
+                            >
+                              <span
+                                className={chatStyles.liveRing}
+                                aria-hidden="true"
+                              />
+                              <ArcTextShimmer>
+                                正在思考并生成回复…
+                              </ArcTextShimmer>
+                            </div>
+                          ) : timeline.finalText ? (
+                            <div className={chatStyles.assistantBody}>
+                              <MessageResponse mode="static">
+                                {timeline.finalText}
+                              </MessageResponse>
+                            </div>
+                          ) : null}
+                          {active.saved && message.status === "failed" && (
+                            <Badge variant="destructive-light">失败</Badge>
+                          )}
+                          {active.saved && message.status === "interrupted" && (
+                            <Badge variant="warning-light">已中断</Badge>
+                          )}
+                          {active.saved && message.status === "cancelled" && (
+                            <Badge variant="info-light">已停止</Badge>
+                          )}
+                          {!active.saved && active.document && (
+                            <ul
+                              className="flex min-w-0 list-disc flex-col gap-1 pl-5"
+                              aria-label="生成的文档"
+                            >
+                              <AgentDocumentAttachment
+                                document={active.document}
+                                onOpen={onOpenDocument}
+                              />
+                            </ul>
+                          )}
+                          {copyText && !isMessageActive && (
+                            <AgentMessageActions
+                              message={message}
+                              text={copyText}
+                              allowBranch={!active.saved}
+                            />
+                          )}
+                        </>
+                      )
+                    })()
                   )}
                 </motion.div>
               )
@@ -293,7 +359,16 @@ export function AgentConversation({
         </ConversationContent>
         <ConversationScrollButton />
       </Conversation>
-      </div>
+          {!compact && (
+            <AgentTurnMinimap
+              key={active.id}
+              sessionId={active.id}
+              messages={messages}
+              conversationRef={conversationRef}
+            />
+          )}
+        </div>
+      )}
       <div
         className={cn(
           "mx-auto flex w-full max-w-3xl shrink-0 flex-col gap-6 p-4 sm:p-6",
@@ -342,7 +417,14 @@ export function AgentConversation({
         <div className="flex min-w-0 flex-col gap-2">
           <AgentApproval
             key={`approval-${active.id}`}
-            pending={null}
+            pending={
+              active.saved && live.sessionId === active.id
+                ? live.pendingApproval
+                : null
+            }
+            disabled={live.resolvingApproval}
+            onApprove={() => void live.resolveApproval(true)}
+            onReject={() => void live.resolveApproval(false)}
           />
           <AgentComposer
             key={active.id}

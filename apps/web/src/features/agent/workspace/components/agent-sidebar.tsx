@@ -187,17 +187,18 @@ export function AgentSidebar({
     selectedWorkspaceId,
     selectWorkspace,
     createWorkspace,
+    archiveWorkspace,
+    restoreWorkspace,
+    creatingWorkspace,
   } = useAgentWorkspace()
   const reduced = Boolean(useReducedMotion())
   const searchInputRef = useRef<HTMLInputElement>(null)
   const nameInputId = useId()
-  const pathInputId = useId()
   const [workspacesGroupOpen, setWorkspacesGroupOpen] = useState(true)
   const [openFolders, setOpenFolders] = useState<Record<string, boolean>>({})
   const [defaultOpen, setDefaultOpen] = useState(true)
   const [createDialogOpen, setCreateDialogOpen] = useState(false)
   const [workspaceName, setWorkspaceName] = useState("")
-  const [workspacePath, setWorkspacePath] = useState("")
 
   // 支持 ⌘K / Ctrl+K 快捷聚焦会话搜索框
   useEffect(() => {
@@ -252,16 +253,40 @@ export function AgentSidebar({
   const isWorkspacesExpanded = hasSearch || workspacesGroupOpen
   const isDefaultExpanded = hasSearch || defaultOpen
 
-  const handleCreateWorkspace = (event: FormEvent<HTMLFormElement>) => {
+  const handleCreateWorkspace = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault()
-    const created = createWorkspace(workspaceName, workspacePath)
+    const created = await createWorkspace(workspaceName)
     if (!created) return
     setWorkspacesGroupOpen(true)
     setOpenFolders((prev) => ({ ...prev, [created.id]: true }))
     setWorkspaceName("")
-    setWorkspacePath("")
     setCreateDialogOpen(false)
     toast.success(`已创建工作区“${created.name}”`)
+  }
+
+  /** 将工作区移入归档桶（保留文件），并提供一键撤销恢复。 */
+  const handleArchiveWorkspace = async (id: string) => {
+    const archived = await archiveWorkspace(id)
+    if (!archived) return
+    setOpenFolders((prev) => {
+      if (!(id in prev)) return prev
+      const next = { ...prev }
+      delete next[id]
+      return next
+    })
+    toast.success(`已归档工作区“${archived.name}”`, {
+      action: {
+        label: "撤销",
+        onClick: () => {
+          if (!archived.version) return
+          void restoreWorkspace(archived.id, archived.version).then(
+            (restored) => {
+              if (restored) toast.success(`已恢复工作区“${restored.name}”`)
+            }
+          )
+        },
+      },
+    })
   }
 
   const renderRow = (session: SidebarSessionItem, sectionId: string) => (
@@ -451,33 +476,70 @@ export function AgentSidebar({
                   const isSelected = selectedWorkspaceId === workspace.id
                   return (
                     <div key={workspace.id} className="flex flex-col gap-0.5">
-                      <Button
-                        type="button"
-                        variant="ghost"
-                        size="sm"
-                        aria-expanded={isOpen}
-                        className={cn(
-                          innerNavRowClassName(isSelected),
-                          !isSelected &&
-                            "aria-expanded:bg-transparent aria-expanded:text-muted-foreground aria-expanded:hover:bg-muted aria-expanded:hover:text-foreground"
-                        )}
-                        onClick={() =>
-                          toggleFolder(workspace.id, items.length > 0, isOpen)
-                        }
-                      >
-                        <FolderGlyph
-                          aria-hidden="true"
-                          className="shrink-0 opacity-70"
-                        />
-                        <span className="min-w-0 flex-1 truncate text-left">
-                          {workspace.name}
-                        </span>
-                        {items.length > 0 && (
-                          <span className={styles.countMeta}>
-                            {items.length}
+                      <div className={styles.sessionRow}>
+                        <Button
+                          type="button"
+                          variant="ghost"
+                          size="sm"
+                          aria-expanded={isOpen}
+                          className={cn(
+                            innerNavRowClassName(isSelected),
+                            "pr-7",
+                            !isSelected &&
+                              "aria-expanded:bg-transparent aria-expanded:text-muted-foreground aria-expanded:hover:bg-muted aria-expanded:hover:text-foreground"
+                          )}
+                          onClick={() =>
+                            toggleFolder(workspace.id, items.length > 0, isOpen)
+                          }
+                        >
+                          <FolderGlyph
+                            aria-hidden="true"
+                            className="shrink-0 opacity-70"
+                          />
+                          <span className="min-w-0 flex-1 truncate text-left">
+                            {workspace.name}
                           </span>
-                        )}
-                      </Button>
+                          {items.length > 0 && (
+                            <span className={styles.countMeta}>
+                              {items.length}
+                            </span>
+                          )}
+                        </Button>
+                        <DropdownMenu>
+                          <DropdownMenuTrigger
+                            render={
+                              <Button
+                                type="button"
+                                variant="ghost"
+                                size="icon-xs"
+                                className={styles.rowMenuBtn}
+                                aria-label={`工作区“${workspace.name}”操作`}
+                              />
+                            }
+                          >
+                            <MoreHorizontalIcon
+                              aria-hidden="true"
+                              className="size-3.5"
+                            />
+                          </DropdownMenuTrigger>
+                          <DropdownMenuContent
+                            align="end"
+                            side="bottom"
+                            sideOffset={4}
+                          >
+                            <DropdownMenuGroup>
+                              <DropdownMenuItem
+                                onClick={() =>
+                                  void handleArchiveWorkspace(workspace.id)
+                                }
+                              >
+                                <ArchiveIcon aria-hidden="true" />
+                                归档工作区
+                              </DropdownMenuItem>
+                            </DropdownMenuGroup>
+                          </DropdownMenuContent>
+                        </DropdownMenu>
+                      </div>
                       <AnimatePresence initial={false}>
                         {isOpen && items.length > 0 && (
                           <motion.div
@@ -677,22 +739,15 @@ export function AgentSidebar({
                 onChange={(event) => setWorkspaceName(event.target.value)}
               />
             </div>
-            <div className="flex flex-col gap-1.5">
-              <Label htmlFor={pathInputId}>关联路径（可选）</Label>
-              <Input
-                id={pathInputId}
-                maxLength={200}
-                placeholder="例如：~/Projects/my-workspace"
-                value={workspacePath}
-                onChange={(event) => setWorkspacePath(event.target.value)}
-              />
-            </div>
             <DialogFooter>
               <DialogClose render={<Button type="button" variant="outline" />}>
                 取消
               </DialogClose>
-              <Button type="submit" disabled={!workspaceName.trim()}>
-                创建
+              <Button
+                type="submit"
+                disabled={!workspaceName.trim() || creatingWorkspace}
+              >
+                {creatingWorkspace ? "创建中…" : "创建"}
               </Button>
             </DialogFooter>
           </form>

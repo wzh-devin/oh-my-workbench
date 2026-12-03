@@ -2,10 +2,24 @@ import { z } from "zod"
 
 const session = z.object({
   id: z.string().min(1),
+  workspaceId: z.string().optional(),
   title: z.string(),
   archivedAt: z.string().optional(),
 })
 export type SessionSummary = z.infer<typeof session>
+
+const messagePart = z.object({
+  type: z.string(),
+  text: z.string().optional(),
+  name: z.string().optional(),
+  href: z.string().optional(),
+  toolCallId: z.string().optional(),
+  toolName: z.string().optional(),
+  argsJson: z.string().optional(),
+  output: z.string().optional(),
+  isError: z.boolean().optional(),
+  status: z.enum(["running", "completed", "error"]).optional(),
+})
 
 const message = z.object({
   id: z.string(),
@@ -13,20 +27,20 @@ const message = z.object({
   messageSeq: z.string(),
   role: z.enum(["user", "assistant"]),
   status: z.string(),
-  parts: z.array(
-    z.object({
-      type: z.string(),
-      text: z.string().optional(),
-      name: z.string().optional(),
-      href: z.string().optional(),
-    })
-  ),
+  durationMs: z.number().optional(),
+  parts: z.array(messagePart),
 })
 
 const detail = z.object({
   session,
   messages: z.object({ items: z.array(message), nextCursor: z.string() }),
-  activeRun: z.object({ id: z.string(), status: z.string() }).nullable(),
+  activeRun: z
+    .object({
+      id: z.string(),
+      status: z.string(),
+      createdAt: z.string().optional(),
+    })
+    .nullable(),
   snapshotSeq: z.string(),
   eventSeq: z.string().optional(),
 })
@@ -40,6 +54,10 @@ const streamEvent = z.object({
   type: z.enum([
     "run.started",
     "message.delta",
+    "tool.start",
+    "tool.update",
+    "tool.end",
+    "tool.approval_required",
     "run.completed",
     "run.failed",
     "run.cancelled",
@@ -50,6 +68,14 @@ const streamEvent = z.object({
       text: z.string().optional(),
       finishReason: z.string().optional(),
       errorCode: z.string().optional(),
+      durationMs: z.number().optional(),
+      approvalId: z.string().optional(),
+      toolCallId: z.string().optional(),
+      toolName: z.string().optional(),
+      argsJson: z.string().optional(),
+      chunk: z.string().optional(),
+      output: z.string().optional(),
+      isError: z.boolean().optional(),
     })
     .optional(),
 })
@@ -68,6 +94,7 @@ const providerSummary = z.object({
   name: z.string(),
 })
 
+export type ChatMessagePart = z.infer<typeof messagePart>
 export type ChatMessage = z.infer<typeof message>
 export type SessionDetail = z.infer<typeof detail>
 export type ChatModel = z.infer<typeof model>
@@ -111,11 +138,18 @@ async function request<T>(
 }
 
 export const chatApi = {
-  create: (clientRequestId: string, signal: AbortSignal) =>
+  create: (
+    clientRequestId: string,
+    signal: AbortSignal,
+    workspaceId?: string
+  ) =>
     request("/sessions/save", session, signal, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ clientRequestId }),
+      body: JSON.stringify({
+        clientRequestId,
+        ...(workspaceId ? { workspaceId } : {}),
+      }),
     }),
   list: (cursor: string, signal: AbortSignal, archived = false) => {
     const params = new URLSearchParams()
@@ -155,7 +189,12 @@ export const chatApi = {
     ),
   send: (
     sessionId: string,
-    input: { clientRequestId: string; modelConfigId: string; text: string },
+    input: {
+      clientRequestId: string
+      modelConfigId: string
+      text: string
+      approvalMode?: "ask" | "auto" | "full"
+    },
     signal: AbortSignal
   ) =>
     request(
@@ -174,6 +213,24 @@ export const chatApi = {
       z.object({ accepted: z.boolean() }),
       signal,
       { method: "POST" }
+    ),
+  resolveApproval: (
+    sessionId: string,
+    runId: string,
+    approvalId: string,
+    approved: boolean,
+    signal?: AbortSignal,
+    reason = ""
+  ) =>
+    request(
+      `/sessions/${encodeURIComponent(sessionId)}/runs/${encodeURIComponent(runId)}/approvals/${encodeURIComponent(approvalId)}`,
+      z.object({ ok: z.boolean() }),
+      signal ?? new AbortController().signal,
+      {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ approved, reason }),
+      }
     ),
   /** 构造会话 SSE 事件流订阅地址，after 用于断线或首连时的事件游标定位。 */
   eventsUrl: (sessionId: string, after: string) =>

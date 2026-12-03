@@ -15,12 +15,26 @@ import (
 	common_req "github.com/devin/oh-my-workbench/api/internal/domain/req/common"
 	agent_resp "github.com/devin/oh-my-workbench/api/internal/domain/resp/agent"
 	common_resp "github.com/devin/oh-my-workbench/api/internal/domain/resp/common"
+	"github.com/devin/oh-my-workbench/api/internal/platform/sandbox"
 	"github.com/devin/oh-my-workbench/api/internal/repository"
 	"github.com/devin/oh-my-workbench/api/internal/service/agent/mapping"
 	"github.com/devin/oh-my-workbench/api/internal/shared/idgen"
 )
 
 const defaultSessionTitle = "新任务"
+
+// WorkspaceStorageInitializer 窄接口：在绑定工作区执行 Run 前幂等确保物理目录已就绪。
+type WorkspaceStorageInitializer interface {
+	InitWorkspace(ctx context.Context, rootKey string) error
+}
+
+// WorkspaceRuntimeConfig 描述聊天 Run 绑定工作区时所需的文件面地址与按需沙箱调度器。
+type WorkspaceRuntimeConfig struct {
+	StorageBaseURL string
+	StorageToken   string
+	Storage        WorkspaceStorageInitializer
+	Sandbox        sandbox.Provider
+}
 
 // ModelResolver 隔离模型配置服务，只暴露聊天所需的查询与可用模型解析能力。
 type ModelResolver interface {
@@ -30,9 +44,10 @@ type ModelResolver interface {
 
 // Service 编排会话 CRUD、消息发送与执行取消。
 type Service struct {
-	repository *repository.Store
-	models     ModelResolver
-	executor   *runExecutor
+	repository       *repository.Store
+	models           ModelResolver
+	executor         *runExecutor
+	workspaceRuntime WorkspaceRuntimeConfig
 }
 
 // StreamEvent 对外推送的标准 SSE 事件信封（字段与前端 chat-api.ts 对齐）。
@@ -50,6 +65,14 @@ type StreamEventData struct {
 	Text         string `json:"text,omitempty"`
 	FinishReason string `json:"finishReason,omitempty"`
 	ErrorCode    string `json:"errorCode,omitempty"`
+	DurationMs   int64  `json:"durationMs,omitempty"`
+	ApprovalID   string `json:"approvalId,omitempty"`
+	ToolCallID   string `json:"toolCallId,omitempty"`
+	ToolName     string `json:"toolName,omitempty"`
+	ArgsJSON     string `json:"argsJson,omitempty"`
+	Chunk        string `json:"chunk,omitempty"`
+	Output       string `json:"output,omitempty"`
+	IsError      bool   `json:"isError,omitempty"`
 }
 
 // NewService 创建会话服务；模型解析器与 Runtime 通过窄接口显式注入。
@@ -58,17 +81,33 @@ func NewService(repos *repository.Store, models ModelResolver, runtime agent_dto
 	return &Service{
 		repository: repos,
 		models:     models,
-		executor:   &runExecutor{repository: repos, runtime: runtime, hub: hub},
+		executor:   &runExecutor{repository: repos, runtime: runtime, hub: hub, approvals: newApprovalHub()},
 	}
 }
 
-// SaveSession 幂等创建空会话。
+// WithWorkspaceRuntime 为聊天服务注入工作区文件面与按需沙箱提供方。
+func (s *Service) WithWorkspaceRuntime(cfg WorkspaceRuntimeConfig) *Service {
+	s.workspaceRuntime = cfg
+	return s
+}
+
+// SaveSession 幂等创建空会话；指定 WorkspaceID 时先校验工作区存在并持久化绑定。
 func (s *Service) SaveSession(ctx context.Context, input agent_req.SaveSessionRequest) (agent_resp.SessionResponse, error) {
-	record, err := s.repository.AgentSession.CreateOrGet(ctx, mapping.SessionRecord(input))
+	if input.WorkspaceID != nil {
+		ws, err := s.repository.AgentWorkspace.Get(ctx, *input.WorkspaceID)
+		if err != nil || ws.ArchivedAt != nil {
+			return agent_resp.SessionResponse{}, agent_domain.ErrSessionInvalid
+		}
+	}
+	draft := mapping.SessionRecord(input)
+	draft.WorkspaceID = input.WorkspaceID
+	record, err := s.repository.AgentSession.CreateOrGet(ctx, draft)
 	if err != nil {
 		return agent_resp.SessionResponse{}, err
 	}
-	return mapping.Session(record), nil
+	resp := mapping.Session(record)
+	resp.WorkspaceID = record.WorkspaceID
+	return resp, nil
 }
 
 // ListSessions 按归档状态与更新时间倒序游标分页查询当前工作区会话。
@@ -230,6 +269,12 @@ func (s *Service) SendMessage(ctx context.Context, sessionID int64, input agent_
 		return agent_resp.SessionDetailResponse{}, err
 	}
 	if !duplicated {
+		// 绑定工作区时先幂等确保文件面根目录存在，避免存储目录迁移或重建后 list_files 等工具返回 404。
+		if runtimeInput.Workspace != nil && s.workspaceRuntime.Storage != nil {
+			initCtx, cancel := context.WithTimeout(ctx, 5*time.Second)
+			_ = s.workspaceRuntime.Storage.InitWorkspace(initCtx, runtimeInput.Workspace.RootKey)
+			cancel()
+		}
 		go s.executor.execute(ctx, sessionID, runID, assistantID, runtimeInput)
 	}
 	return s.latestSession(ctx, sessionID)
@@ -248,6 +293,14 @@ func (s *Service) CancelRun(ctx context.Context, sessionID, runID int64) (bool, 
 		return false, nil
 	}
 	return s.executor.runtime.CancelRun(ctx, strconv.FormatInt(runID, 10))
+}
+
+// ResolveApproval 提交用户对挂起高危工具的审批决议，唤醒正在等待的双向 gRPC 流。
+func (s *Service) ResolveApproval(sessionID, runID int64, approvalID string, approved bool, reason string) error {
+	return s.executor.approvals.Resolve(sessionID, runID, approvalID, ApprovalDecision{
+		Approved: approved,
+		Reason:   strings.TrimSpace(reason),
+	})
 }
 
 // ListEventsAfter 查询指定游标之后的公开事件并转换为标准 SSE 信封。
@@ -271,6 +324,14 @@ func (s *Service) ListEventsAfter(ctx context.Context, sessionID, afterSeq int64
 				Text:         payload.Text,
 				FinishReason: payload.FinishReason,
 				ErrorCode:    payload.ErrorCode,
+				DurationMs:   payload.DurationMs,
+				ApprovalID:   payload.ApprovalID,
+				ToolCallID:   payload.ToolCallID,
+				ToolName:     payload.ToolName,
+				ArgsJSON:     payload.ArgsJSON,
+				Chunk:        payload.Chunk,
+				Output:       payload.Output,
+				IsError:      payload.IsError,
 			},
 		})
 	}
@@ -411,15 +472,63 @@ func (s *Service) prepareRun(
 			Role:  agent_domain.MessageRoleUser,
 			Parts: []agent_dto.ContextPart{{Type: agent_domain.PartTypeText, Text: input.Text}},
 		})
+		var workspaceBinding *agent_dto.WorkspaceBinding
+		var acquireSandbox func(ctx context.Context, workspaceID, rootKey string) (string, string, error)
+		if session.WorkspaceID != nil &&
+			s.workspaceRuntime.StorageBaseURL != "" &&
+			s.workspaceRuntime.StorageToken != "" {
+			if ws, wsErr := tx.AgentWorkspace.Get(ctx, *session.WorkspaceID); wsErr == nil && ws.ArchivedAt == nil {
+				workspaceBinding = &agent_dto.WorkspaceBinding{
+					WorkspaceID:    strconv.FormatInt(ws.ID, 10),
+					RootKey:        ws.RootKey,
+					StorageBaseURL: s.workspaceRuntime.StorageBaseURL,
+					StorageToken:   s.workspaceRuntime.StorageToken,
+				}
+				if s.workspaceRuntime.Sandbox != nil {
+					provider := s.workspaceRuntime.Sandbox
+					acquireSandbox = func(acqCtx context.Context, workspaceID, rootKey string) (string, string, error) {
+						ep, acqErr := provider.Acquire(acqCtx, sandbox.AcquireOptions{
+							WorkspaceID: workspaceID,
+							RootKey:     rootKey,
+						})
+						if acqErr != nil {
+							return "", "", acqErr
+						}
+						return ep.BaseURL, ep.Token, nil
+					}
+				}
+			}
+		}
+
+		assistantIDStr := strconv.FormatInt(assistantID, 10)
+		targetRunID := runID
+		requestApproval := func(appCtx context.Context, approvalID, toolCallID, toolName, argsJSON string) (bool, string, error) {
+			if err := s.executor.appendEvent(appCtx, sessionID, targetRunID, agent_domain.SSEEventToolApprovalRequired, storedEventPayload{
+				MessageID:  assistantIDStr,
+				ApprovalID: approvalID,
+				ToolCallID: toolCallID,
+				ToolName:   toolName,
+				ArgsJSON:   argsJSON,
+			}); err != nil {
+				return false, "发送审批通知失败", err
+			}
+			decision, waitErr := s.executor.approvals.Wait(appCtx, approvalID, sessionID, targetRunID)
+			return decision.Approved, decision.Reason, waitErr
+		}
+
 		runtimeInput = agent_dto.RunInput{
 			RunID:              strconv.FormatInt(runID, 10),
 			SessionID:          strconv.FormatInt(sessionID, 10),
 			UserMessageID:      strconv.FormatInt(userID, 10),
-			AssistantMessageID: strconv.FormatInt(assistantID, 10),
+			AssistantMessageID: assistantIDStr,
 			Model:              model,
 			Context:            contextMessages,
 			PromptVersion:      "chat-v1",
 			Deadline:           now.Add(chatRunTimeout),
+			ApprovalMode:       input.ApprovalMode,
+			Workspace:          workspaceBinding,
+			AcquireSandbox:     acquireSandbox,
+			RequestApproval:    requestApproval,
 		}
 		return nil
 	})

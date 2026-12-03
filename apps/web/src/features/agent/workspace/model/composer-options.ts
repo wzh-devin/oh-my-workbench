@@ -217,6 +217,7 @@ export type WorkspaceOption = {
   id: string
   name: string
   path: string
+  version?: number
   icon: LucideIcon
 }
 

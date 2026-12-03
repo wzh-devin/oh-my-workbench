@@ -6,6 +6,7 @@ import (
 
 type SaveSessionRequest struct {
 	ClientRequestID string `json:"clientRequestId" binding:"required,max=100"`
+	WorkspaceID     *int64 `json:"workspaceId,string,omitempty" binding:"omitempty,gt=0"`
 }
 
 type ListSessionsRequest struct {
@@ -31,4 +32,10 @@ type SendMessageRequest struct {
 	ClientRequestID string `json:"clientRequestId" binding:"required,max=100"`
 	ModelConfigID   int64  `json:"modelConfigId,string" binding:"required,gt=0"`
 	Text            string `json:"text" binding:"required,max=8000"`
+	ApprovalMode    string `json:"approvalMode,omitempty" binding:"omitempty,oneof=ask auto full"`
+}
+
+type ResolveApprovalRequest struct {
+	Approved bool   `json:"approved"`
+	Reason   string `json:"reason" binding:"max=500"`
 }

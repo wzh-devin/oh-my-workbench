@@ -20,15 +20,34 @@ import { Button } from "@/components/ui/button"
 import { Card, CardContent } from "@/components/ui/card"
 import { Input } from "@/components/ui/input"
 import { Skeleton } from "@/components/ui/skeleton"
+import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
 import { formatDateTime } from "@/lib/format-date-time"
 import {
   chatApi,
   type SessionSummary,
 } from "@/features/agent/workspace/api/chat-api"
 import { useSessionHistory } from "@/features/agent/workspace/hooks/use-session-history"
+import { ArchivedWorkspaces } from "./archived-workspaces"
 
-/** Agent 设置中的归档桶：统一管理已归档会话，支持恢复回会话列表或二次确认后永久删除。 */
+/** Agent 设置中的归档桶：统一管理已归档会话与已归档工作区，支持恢复或二次确认后永久删除。 */
 export function ArchivedSessions() {
+  return (
+    <Tabs defaultValue="sessions" className="gap-4">
+      <TabsList>
+        <TabsTrigger value="sessions">会话</TabsTrigger>
+        <TabsTrigger value="workspaces">工作区</TabsTrigger>
+      </TabsList>
+      <TabsContent value="sessions">
+        <ArchivedSessionsPanel />
+      </TabsContent>
+      <TabsContent value="workspaces">
+        <ArchivedWorkspaces />
+      </TabsContent>
+    </Tabs>
+  )
+}
+
+function ArchivedSessionsPanel() {
   const archived = useSessionHistory({ archived: true })
   const [search, setSearch] = useState("")
   const [restoringId, setRestoringId] = useState<string | null>(null)

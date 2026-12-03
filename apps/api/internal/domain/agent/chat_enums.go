@@ -35,6 +35,7 @@ const (
 	PartTypeText          = "text"
 	PartTypeTextFile      = "text_file"
 	PartTypePageReference = "page_reference"
+	PartTypeToolCall      = "tool_call"
 )
 
 // Node Runtime 流式事件类型枚举。
@@ -46,6 +47,9 @@ const (
 	RuntimeEventCompleted  = "completed"
 	RuntimeEventFailed     = "failed"
 	RuntimeEventCancelled  = "cancelled"
+	RuntimeEventToolStart  = "tool_start"
+	RuntimeEventToolUpdate = "tool_update"
+	RuntimeEventToolEnd    = "tool_end"
 )
 
 // Run 失败与中断错误码枚举。
@@ -66,4 +70,8 @@ const (
 	SSEEventRunFailed      = "run.failed"
 	SSEEventRunCancelled   = "run.cancelled"
 	SSEEventRunInterrupted = "run.interrupted"
+	SSEEventToolStart            = "tool.start"
+	SSEEventToolUpdate           = "tool.update"
+	SSEEventToolEnd              = "tool.end"
+	SSEEventToolApprovalRequired = "tool.approval_required"
 )

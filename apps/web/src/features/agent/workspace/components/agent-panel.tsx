@@ -20,17 +20,16 @@ export function AgentPanel() {
   const { active, panelOpen, setPanelOpen, openPreview } = useAgentWorkspace()
   const expand = () => {
     setPanelOpen(false)
-    navigate("/agent")
+    navigate(active?.saved ? `/agent/chat/${active.id}` : "/agent")
   }
   const preview = (reference: AgentReference | null) => {
     openPreview(reference)
     expand()
   }
+  const isAgentPage =
+    pathname === "/agent" || pathname.startsWith("/agent/chat/")
   return (
-    <Sheet
-      open={panelOpen && pathname !== "/agent"}
-      onOpenChange={setPanelOpen}
-    >
+    <Sheet open={panelOpen && !isAgentPage} onOpenChange={setPanelOpen}>
       <SheetContent
         showCloseButton={false}
         className="gap-0 data-[side=right]:w-full"

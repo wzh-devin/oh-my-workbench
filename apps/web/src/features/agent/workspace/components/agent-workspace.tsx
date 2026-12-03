@@ -1,4 +1,5 @@
-import { useRef, useState } from "react"
+import { useEffect, useRef, useState } from "react"
+import { useNavigate, useParams } from "react-router"
 import {
   ArchiveIcon,
   MoreHorizontalIcon,
@@ -65,7 +66,56 @@ export function AgentWorkspace() {
     togglePinSession,
     unpinSession,
   } = useAgentWorkspace()
+  const { sessionId: routeSessionId } = useParams<{ sessionId?: string }>()
+  const navigate = useNavigate()
   const history = useSessionHistory()
+  const prevRouteSessionId = useRef<string | undefined>(routeSessionId)
+  const routeSyncRef = useRef({
+    active,
+    historySessions: history.sessions,
+    stateSessions: state.sessions,
+    openSession,
+    dispatch,
+    clearPreview,
+  })
+  useEffect(() => {
+    routeSyncRef.current = {
+      active,
+      historySessions: history.sessions,
+      stateSessions: state.sessions,
+      openSession,
+      dispatch,
+      clearPreview,
+    }
+  })
+
+  // 地址栏与当前激活会话双向同步：支持直达 /agent/chat/:sessionId、刷新恢复以及浏览器前进/后退。
+  useEffect(() => {
+    const prev = prevRouteSessionId.current
+    prevRouteSessionId.current = routeSessionId
+    const sync = routeSyncRef.current
+    if (routeSessionId) {
+      if (sync.active?.id !== routeSessionId || !sync.active?.saved) {
+        const known =
+          sync.historySessions.find((item) => item.id === routeSessionId) ??
+          sync.stateSessions.find((item) => item.id === routeSessionId)
+        sync.openSession(
+          {
+            id: routeSessionId,
+            title: known?.title ?? "加载中…",
+            ...(known?.workspaceId ? { workspaceId: known.workspaceId } : {}),
+          },
+          "opened",
+          known?.workspaceId
+        )
+      }
+      return
+    }
+    if (prev && sync.active?.saved) {
+      sync.dispatch({ type: "select", id: DRAFT_SESSION_ID })
+      sync.clearPreview()
+    }
+  }, [routeSessionId])
   const [search, setSearch] = useState("")
   const [resourcesSession, setResourcesSession] = useState<string | null>(null)
   const resourcesOpen = Boolean(active && resourcesSession === active.id)
@@ -112,6 +162,7 @@ export function AgentWorkspace() {
       if (session.id === active?.id) {
         clearPreview()
         setResourcesOpen(false)
+        navigate("/agent", { replace: true })
       }
       toast.success(`已归档“${session.title}”`, {
         action: {
@@ -155,7 +206,9 @@ export function AgentWorkspace() {
     else workspaceTrigger.current?.focus()
   }
   const create = async () => {
-    if (!(await newSession())) return
+    const createdId = await newSession()
+    if (!createdId) return
+    navigate(`/agent/chat/${createdId}`)
     setSearch("")
     setResourcesOpen(false)
     setOpenMobile(false)
@@ -239,6 +292,11 @@ export function AgentWorkspace() {
             else {
               dispatch({ type: "select", id: session.id })
               clearPreview()
+            }
+            if (session.id !== DRAFT_SESSION_ID) {
+              navigate(`/agent/chat/${session.id}`)
+            } else {
+              navigate("/agent")
             }
             setResourcesOpen(false)
             setOpenMobile(false)

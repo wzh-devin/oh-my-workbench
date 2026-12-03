@@ -20,7 +20,7 @@ import {
   XIcon,
 } from "lucide-react"
 import { AnimatePresence, motion, useReducedMotion } from "motion/react"
-import { Link } from "react-router"
+import { Link, useLocation, useNavigate } from "react-router"
 import { toast } from "sonner"
 import { Button, buttonVariants } from "@/components/ui/button"
 import {
@@ -287,6 +287,8 @@ export function AgentComposer({
     live,
     newSession,
   } = useAgentWorkspace()
+  const location = useLocation()
+  const navigate = useNavigate()
   const reduced = Boolean(useReducedMotion())
   const inputId = useId()
   const fileInputRef = useRef<HTMLInputElement>(null)
@@ -368,7 +370,8 @@ export function AgentComposer({
           goal: options.planGoal,
         })
       }
-      void live.send(modelId, text).then((accepted) => {
+      const approvalMode = active.approvalMode ?? "ask"
+      void live.send(modelId, text, undefined, approvalMode).then((accepted) => {
         if (!accepted && clearDraft)
           dispatch({ type: "draft", id: active.id, value: text })
       })
@@ -386,6 +389,7 @@ export function AgentComposer({
       return
     }
     const draftSessionId = active.id
+    const approvalMode = active.approvalMode ?? "ask"
     if (clearDraft) dispatch({ type: "draft", id: draftSessionId, value: "" })
     void newSession().then((createdId) => {
       if (!createdId) {
@@ -394,7 +398,11 @@ export function AgentComposer({
         return
       }
       dispatch({ type: "model", id: createdId, value: modelId })
-      void live.send(modelId, text, createdId).then((accepted) => {
+      dispatch({ type: "approvalMode", id: createdId, value: approvalMode })
+      if (location.pathname === "/agent") {
+        navigate(`/agent/chat/${createdId}`, { replace: true })
+      }
+      void live.send(modelId, text, createdId, approvalMode).then((accepted) => {
         if (!accepted && clearDraft)
           dispatch({ type: "draft", id: createdId, value: text })
       })

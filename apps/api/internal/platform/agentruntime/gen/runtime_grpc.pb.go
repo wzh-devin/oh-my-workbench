@@ -243,7 +243,7 @@ const (
 //
 // For semantics around ctx use and closing/ending streaming RPCs, please refer to https://pkg.go.dev/google.golang.org/grpc/?tab=doc#ClientConn.NewStream.
 type RunRuntimeClient interface {
-	ExecuteRun(ctx context.Context, in *ExecuteRunRequest, opts ...grpc.CallOption) (grpc.ServerStreamingClient[RuntimeEvent], error)
+	ExecuteRun(ctx context.Context, opts ...grpc.CallOption) (grpc.BidiStreamingClient[RunClientMessage, RuntimeEvent], error)
 	CancelRun(ctx context.Context, in *CancelRunRequest, opts ...grpc.CallOption) (*CancelRunResponse, error)
 }
 
@@ -255,24 +255,18 @@ func NewRunRuntimeClient(cc grpc.ClientConnInterface) RunRuntimeClient {
 	return &runRuntimeClient{cc}
 }
 
-func (c *runRuntimeClient) ExecuteRun(ctx context.Context, in *ExecuteRunRequest, opts ...grpc.CallOption) (grpc.ServerStreamingClient[RuntimeEvent], error) {
+func (c *runRuntimeClient) ExecuteRun(ctx context.Context, opts ...grpc.CallOption) (grpc.BidiStreamingClient[RunClientMessage, RuntimeEvent], error) {
 	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
 	stream, err := c.cc.NewStream(ctx, &RunRuntime_ServiceDesc.Streams[0], RunRuntime_ExecuteRun_FullMethodName, cOpts...)
 	if err != nil {
 		return nil, err
 	}
-	x := &grpc.GenericClientStream[ExecuteRunRequest, RuntimeEvent]{ClientStream: stream}
-	if err := x.ClientStream.SendMsg(in); err != nil {
-		return nil, err
-	}
-	if err := x.ClientStream.CloseSend(); err != nil {
-		return nil, err
-	}
+	x := &grpc.GenericClientStream[RunClientMessage, RuntimeEvent]{ClientStream: stream}
 	return x, nil
 }
 
 // This type alias is provided for backwards compatibility with existing code that references the prior non-generic stream type by name.
-type RunRuntime_ExecuteRunClient = grpc.ServerStreamingClient[RuntimeEvent]
+type RunRuntime_ExecuteRunClient = grpc.BidiStreamingClient[RunClientMessage, RuntimeEvent]
 
 func (c *runRuntimeClient) CancelRun(ctx context.Context, in *CancelRunRequest, opts ...grpc.CallOption) (*CancelRunResponse, error) {
 	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
@@ -288,7 +282,7 @@ func (c *runRuntimeClient) CancelRun(ctx context.Context, in *CancelRunRequest, 
 // All implementations must embed UnimplementedRunRuntimeServer
 // for forward compatibility.
 type RunRuntimeServer interface {
-	ExecuteRun(*ExecuteRunRequest, grpc.ServerStreamingServer[RuntimeEvent]) error
+	ExecuteRun(grpc.BidiStreamingServer[RunClientMessage, RuntimeEvent]) error
 	CancelRun(context.Context, *CancelRunRequest) (*CancelRunResponse, error)
 	mustEmbedUnimplementedRunRuntimeServer()
 }
@@ -300,7 +294,7 @@ type RunRuntimeServer interface {
 // pointer dereference when methods are called.
 type UnimplementedRunRuntimeServer struct{}
 
-func (UnimplementedRunRuntimeServer) ExecuteRun(*ExecuteRunRequest, grpc.ServerStreamingServer[RuntimeEvent]) error {
+func (UnimplementedRunRuntimeServer) ExecuteRun(grpc.BidiStreamingServer[RunClientMessage, RuntimeEvent]) error {
 	return status.Error(codes.Unimplemented, "method ExecuteRun not implemented")
 }
 func (UnimplementedRunRuntimeServer) CancelRun(context.Context, *CancelRunRequest) (*CancelRunResponse, error) {
@@ -328,15 +322,11 @@ func RegisterRunRuntimeServer(s grpc.ServiceRegistrar, srv RunRuntimeServer) {
 }
 
 func _RunRuntime_ExecuteRun_Handler(srv interface{}, stream grpc.ServerStream) error {
-	m := new(ExecuteRunRequest)
-	if err := stream.RecvMsg(m); err != nil {
-		return err
-	}
-	return srv.(RunRuntimeServer).ExecuteRun(m, &grpc.GenericServerStream[ExecuteRunRequest, RuntimeEvent]{ServerStream: stream})
+	return srv.(RunRuntimeServer).ExecuteRun(&grpc.GenericServerStream[RunClientMessage, RuntimeEvent]{ServerStream: stream})
 }
 
 // This type alias is provided for backwards compatibility with existing code that references the prior non-generic stream type by name.
-type RunRuntime_ExecuteRunServer = grpc.ServerStreamingServer[RuntimeEvent]
+type RunRuntime_ExecuteRunServer = grpc.BidiStreamingServer[RunClientMessage, RuntimeEvent]
 
 func _RunRuntime_CancelRun_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
 	in := new(CancelRunRequest)
@@ -373,6 +363,7 @@ var RunRuntime_ServiceDesc = grpc.ServiceDesc{
 			StreamName:    "ExecuteRun",
 			Handler:       _RunRuntime_ExecuteRun_Handler,
 			ServerStreams: true,
+			ClientStreams: true,
 		},
 	},
 	Metadata: "runtime.proto",

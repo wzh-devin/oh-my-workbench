@@ -18,15 +18,33 @@ func (c *Client) ExecuteRun(ctx context.Context, input agent_dto.RunInput, emit 
 		}
 		contextMessages[i] = &runtime_v1.ContextMessage{MessageId: message.ID, Role: message.Role, Parts: parts}
 	}
-	stream, err := c.runRPC.ExecuteRun(ctx, &runtime_v1.ExecuteRunRequest{
+	var workspace *runtime_v1.WorkspaceBinding
+	if input.Workspace != nil {
+		workspace = &runtime_v1.WorkspaceBinding{
+			WorkspaceId:    input.Workspace.WorkspaceID,
+			RootKey:        input.Workspace.RootKey,
+			StorageBaseUrl: input.Workspace.StorageBaseURL,
+			StorageToken:   input.Workspace.StorageToken,
+			SandboxBaseUrl: input.Workspace.SandboxBaseURL,
+			SandboxToken:   input.Workspace.SandboxToken,
+		}
+	}
+	stream, err := c.runRPC.ExecuteRun(ctx)
+	if err != nil {
+		return rpcError(err)
+	}
+	startReq := &runtime_v1.ExecuteRunRequest{
 		RunId: input.RunID, SessionId: input.SessionID, UserMessageId: input.UserMessageID,
 		AssistantMessageId: input.AssistantMessageID, Model: &runtime_v1.ModelSnapshot{
 			Provider: provider(input.Model.Provider), ModelConfigId: input.Model.ModelConfigID,
 			ModelId: input.Model.ModelID, ConfigRevision: input.Model.ConfigRevision,
 			ConfigJson: input.Model.Config, Checks: input.Model.Checks,
 		}, Context: contextMessages, PromptVersion: input.PromptVersion, DeadlineUnixMs: input.Deadline.UnixMilli(),
-	})
-	if err != nil {
+		Workspace: workspace, ApprovalMode: input.ApprovalMode,
+	}
+	if err := stream.Send(&runtime_v1.RunClientMessage{
+		Payload: &runtime_v1.RunClientMessage_Start{Start: startReq},
+	}); err != nil {
 		return rpcError(err)
 	}
 	for {
@@ -36,6 +54,54 @@ func (c *Client) ExecuteRun(ctx context.Context, input agent_dto.RunInput, emit 
 		}
 		if err != nil {
 			return rpcError(err)
+		}
+		// 控制帧：Node Runtime 执行命令工具时通过双向流按需申请沙箱租约，不占用有序业务事件序号。
+		if leaseReq := raw.GetSandboxLeaseRequest(); leaseReq != nil {
+			leaseResp := &runtime_v1.SandboxLeaseResponse{RequestId: leaseReq.GetRequestId()}
+			if input.AcquireSandbox == nil {
+				leaseResp.Error = "sandbox provider not configured"
+			} else if baseURL, token, acqErr := input.AcquireSandbox(ctx, leaseReq.GetWorkspaceId(), leaseReq.GetRootKey()); acqErr != nil {
+				leaseResp.Error = acqErr.Error()
+			} else {
+				leaseResp.BaseUrl, leaseResp.Token = baseURL, token
+			}
+			if sendErr := stream.Send(&runtime_v1.RunClientMessage{
+				Payload: &runtime_v1.RunClientMessage_SandboxLease{SandboxLease: leaseResp},
+			}); sendErr != nil {
+				return rpcError(sendErr)
+			}
+			continue
+		}
+		// 控制帧：Node Runtime 执行高危工具前通过双向流请求人工审批，不占用有序业务事件序号。
+		if approvalReq := raw.GetToolApprovalRequest(); approvalReq != nil {
+			approvalResp := &runtime_v1.ToolApprovalDecision{
+				ApprovalId: approvalReq.GetApprovalId(),
+			}
+			if input.RequestApproval == nil {
+				approvalResp.Approved = false
+				approvalResp.Reason = "approval handler not configured"
+			} else if approved, reason, appErr := input.RequestApproval(
+				ctx,
+				approvalReq.GetApprovalId(),
+				approvalReq.GetToolCallId(),
+				approvalReq.GetToolName(),
+				approvalReq.GetArgsJson(),
+			); appErr != nil {
+				approvalResp.Approved = false
+				approvalResp.Reason = reason
+				if approvalResp.Reason == "" {
+					approvalResp.Reason = appErr.Error()
+				}
+			} else {
+				approvalResp.Approved = approved
+				approvalResp.Reason = reason
+			}
+			if sendErr := stream.Send(&runtime_v1.RunClientMessage{
+				Payload: &runtime_v1.RunClientMessage_ToolApproval{ToolApproval: approvalResp},
+			}); sendErr != nil {
+				return rpcError(sendErr)
+			}
+			continue
 		}
 		if raw.GetSchemaVersion() != 1 || raw.GetRunId() != input.RunID || raw.GetRuntimeSeq() <= 0 {
 			return agent_domain.ErrUnavailable
@@ -58,6 +124,22 @@ func (c *Client) ExecuteRun(ctx context.Context, input agent_dto.RunInput, emit 
 			event.Type, event.Code, event.Message = "failed", value.Failed.GetCode(), value.Failed.GetMessage()
 		case *runtime_v1.RuntimeEvent_Cancelled:
 			event.Type = "cancelled"
+		case *runtime_v1.RuntimeEvent_ToolStart:
+			event.Type = agent_domain.RuntimeEventToolStart
+			event.ToolCallID = value.ToolStart.GetToolCallId()
+			event.ToolName = value.ToolStart.GetToolName()
+			event.ToolArgs = value.ToolStart.GetArgsJson()
+		case *runtime_v1.RuntimeEvent_ToolUpdate:
+			event.Type = agent_domain.RuntimeEventToolUpdate
+			event.ToolCallID = value.ToolUpdate.GetToolCallId()
+			event.ToolName = value.ToolUpdate.GetToolName()
+			event.ToolChunk = value.ToolUpdate.GetChunk()
+		case *runtime_v1.RuntimeEvent_ToolEnd:
+			event.Type = agent_domain.RuntimeEventToolEnd
+			event.ToolCallID = value.ToolEnd.GetToolCallId()
+			event.ToolName = value.ToolEnd.GetToolName()
+			event.ToolOutput = value.ToolEnd.GetOutput()
+			event.ToolIsError = value.ToolEnd.GetIsError()
 		default:
 			return agent_domain.ErrUnavailable
 		}

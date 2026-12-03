@@ -44,6 +44,12 @@ export const routes: RouteObject[] = [
             }),
           },
           {
+            path: "agent/chat/:sessionId",
+            lazy: async () => ({
+              Component: (await import("@/pages/agent")).default,
+            }),
+          },
+          {
             path: "agent/settings",
             element: <Navigate to="/agent/settings/models" replace />,
           },

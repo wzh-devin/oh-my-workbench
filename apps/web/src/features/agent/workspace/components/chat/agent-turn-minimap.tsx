@@ -7,6 +7,7 @@ import {
 } from "react"
 import { BookmarkIcon } from "lucide-react"
 import { AnimatePresence, motion, useReducedMotion } from "motion/react"
+import type { StickToBottomContext } from "use-stick-to-bottom"
 import { motionTokens } from "@/components/arc/lib/motion-tokens"
 import type { AgentMessage } from "../../model/agent-state"
 import styles from "../../styles/agent-turn-minimap.module.css"
@@ -80,11 +81,11 @@ function getTickWidth(
 export function AgentTurnMinimap({
   sessionId,
   messages,
-  containerRef,
+  conversationRef,
 }: {
   sessionId: string
   messages: (AgentMessage & { status?: string })[]
-  containerRef: RefObject<HTMLDivElement | null>
+  conversationRef: RefObject<StickToBottomContext | null>
 }) {
   const reduced = Boolean(useReducedMotion())
   const railRef = useRef<HTMLDivElement>(null)
@@ -114,96 +115,76 @@ export function AgentTurnMinimap({
     return result
   }, [messages])
 
-  // 监听真实滚动容器的位置，顶部高亮首轮、底部高亮末轮，中间按阅读锚点平滑追踪当前轮次。
+  // 只跟踪对话滚动区和正文尺寸，工具详情等内层滚动区不会改变当前轮次。
   useEffect(() => {
-    const container = containerRef.current
-    if (!container || turns.length < 2) return
-
-    const findScrollContainer = (): HTMLElement => {
-      const firstNode = container.querySelector<HTMLElement>("[data-turn-id]")
-      let el: HTMLElement | null = firstNode?.parentElement ?? null
-      while (el && el !== container) {
-        const overflowY = window.getComputedStyle(el).overflowY
-        if (overflowY === "auto" || overflowY === "scroll") {
-          return el
-        }
-        el = el.parentElement
-      }
-      return container
-    }
-
-    let activeScroller: HTMLElement = findScrollContainer()
+    if (turns.length < 2) return
     let frame = 0
+    let retryFrame = 0
+    let cleanup: (() => void) | null = null
 
-    const syncActiveTurn = (scroller: HTMLElement) => {
-      frame = 0
-      const nodes = Array.from(
-        container.querySelectorAll<HTMLElement>("[data-turn-id]")
-      )
-      if (!nodes.length) return
-
-      const maxScroll = Math.max(0, scroller.scrollHeight - scroller.clientHeight)
-      if (
-        maxScroll <= 4 ||
-        scroller.scrollTop + scroller.clientHeight >= scroller.scrollHeight - 24
-      ) {
-        setActiveTurnId(turns[turns.length - 1].id)
-        return
-      }
-      if (scroller.scrollTop <= 8) {
-        setActiveTurnId(turns[0].id)
+    const bind = () => {
+      const scroller = conversationRef.current?.scrollRef.current
+      const content = conversationRef.current?.contentRef.current
+      if (!scroller || !content) {
+        retryFrame = window.requestAnimationFrame(bind)
         return
       }
 
-      // 随滚动进度将读取锚点从视口顶部平滑过渡到底部，确保短消息也能从头到尾逐条高亮。
-      const progress = Math.min(1, Math.max(0, scroller.scrollTop / maxScroll))
-      const scrollerRect = scroller.getBoundingClientRect()
-      const anchorY =
-        scrollerRect.top + scrollerRect.height * (0.15 + progress * 0.7)
+      const syncActiveTurn = () => {
+        frame = 0
+        const nodes = content.querySelectorAll<HTMLElement>("[data-turn-id]")
+        if (!nodes.length) return
 
-      let activeId = nodes[0].dataset.turnId ?? turns[0].id
-      for (const node of nodes) {
-        const rect = node.getBoundingClientRect()
-        if (rect.top <= anchorY) {
-          activeId = node.dataset.turnId ?? activeId
-        } else {
-          break
+        const { scrollTop, scrollHeight, clientHeight } = scroller
+        const maxScroll = Math.max(0, scrollHeight - clientHeight)
+        if (maxScroll <= 4 || scrollTop >= maxScroll - 24) {
+          setActiveTurnId(turns[turns.length - 1].id)
+          return
         }
+        if (scrollTop <= 8) {
+          setActiveTurnId(turns[0].id)
+          return
+        }
+
+        // 随滚动进度将读取锚点从视口顶部平滑过渡到底部，确保短消息也能从头到尾逐条高亮。
+        const progress = Math.min(1, Math.max(0, scrollTop / maxScroll))
+        const scrollerRect = scroller.getBoundingClientRect()
+        const anchorY =
+          scrollerRect.top + scrollerRect.height * (0.15 + progress * 0.7)
+
+        // 轮次沿纵向排列，二分查找锚点上方最后一个提问，避免逐条读取布局。
+        let first = 0
+        let end = nodes.length
+        while (first < end) {
+          const middle = Math.floor((first + end) / 2)
+          if (nodes[middle].getBoundingClientRect().top <= anchorY) first = middle + 1
+          else end = middle
+        }
+        setActiveTurnId(nodes[Math.max(0, first - 1)].dataset.turnId ?? turns[0].id)
       }
-      setActiveTurnId(activeId)
-    }
 
-    const onScroll = (event: Event) => {
-      if (
-        event.target instanceof HTMLElement &&
-        event.target !== railRef.current &&
-        !railRef.current?.contains(event.target)
-      ) {
-        activeScroller = event.target
+      const scheduleSync = () => {
+        if (!frame) frame = window.requestAnimationFrame(syncActiveTurn)
       }
-      if (frame) return
-      frame = window.requestAnimationFrame(() => syncActiveTurn(activeScroller))
+
+      syncActiveTurn()
+      const observer = new ResizeObserver(scheduleSync)
+      observer.observe(scroller)
+      observer.observe(content)
+      scroller.addEventListener("scroll", scheduleSync, { passive: true })
+      cleanup = () => {
+        observer.disconnect()
+        scroller.removeEventListener("scroll", scheduleSync)
+      }
     }
 
-    const onResize = () => {
-      activeScroller = findScrollContainer()
-      if (frame) return
-      frame = window.requestAnimationFrame(() => syncActiveTurn(activeScroller))
-    }
-
-    syncActiveTurn(activeScroller)
-    // 使用捕获阶段监听，确保能稳定捕获 Conversation 内部实际滚动层的 scroll 事件。
-    container.addEventListener("scroll", onScroll, {
-      capture: true,
-      passive: true,
-    })
-    window.addEventListener("resize", onResize, { passive: true })
+    bind()
     return () => {
+      if (retryFrame) window.cancelAnimationFrame(retryFrame)
       if (frame) window.cancelAnimationFrame(frame)
-      container.removeEventListener("scroll", onScroll, true)
-      window.removeEventListener("resize", onResize)
+      cleanup?.()
     }
-  }, [containerRef, turns])
+  }, [conversationRef, turns])
 
   useEffect(
     () => () => {
@@ -247,12 +228,15 @@ export function AgentTurnMinimap({
   }
 
   const jumpToTurn = (turnId: string) => {
-    const container = containerRef.current
+    const context = conversationRef.current
+    const container = context?.contentRef.current
     if (!container) return
     const target = container.querySelector<HTMLElement>(
       `[data-turn-id="${CSS.escape(turnId)}"]`
     )
     if (!target) return
+    // 先暂停自动吸底，避免跳转历史轮次时被 StickToBottom 拉回底部。
+    context?.stopScroll()
     target.scrollIntoView({
       behavior: reduced ? "auto" : "smooth",
       block: "start",

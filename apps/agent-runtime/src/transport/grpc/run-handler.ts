@@ -1,6 +1,9 @@
+import crypto from "node:crypto"
 import * as grpc from "@grpc/grpc-js"
+import { ApprovalMode } from "@workbench/agent-tools"
 import {
   RUN_ERROR_KIND,
+  RUN_EVENT_SCHEMA_VERSION,
   RUN_EVENT_TYPE,
   RunError,
   RunTransportError,
@@ -9,6 +12,7 @@ import {
   type RunInput,
 } from "../../runtime/types.ts"
 import type { ExecuteRunRequest__Output } from "./gen/workbench/agent/v1/ExecuteRunRequest.ts"
+import type { RunClientMessage__Output } from "./gen/workbench/agent/v1/RunClientMessage.ts"
 import type { RunRuntimeHandlers } from "./gen/workbench/agent/v1/RunRuntime.ts"
 import type { RuntimeEvent } from "./gen/workbench/agent/v1/RuntimeEvent.ts"
 import { bindCallAbort } from "./model-handler.ts"
@@ -47,6 +51,20 @@ function toRunInput(request: ExecuteRunRequest__Output): RunInput {
     })),
     promptVersion: request.promptVersion,
     deadlineUnixMs: Number(request.deadlineUnixMs),
+    workspace:
+      request.workspace?.workspaceId &&
+      request.workspace.rootKey &&
+      request.workspace.storageBaseUrl &&
+      request.workspace.storageToken
+        ? {
+            workspaceId: request.workspace.workspaceId,
+            rootKey: request.workspace.rootKey,
+            storageBaseUrl: request.workspace.storageBaseUrl,
+            storageToken: request.workspace.storageToken,
+            sandboxBaseUrl: request.workspace.sandboxBaseUrl || undefined,
+            sandboxToken: request.workspace.sandboxToken || undefined,
+          }
+        : undefined,
   }
 }
 
@@ -74,6 +92,34 @@ function toProtoEvent(event: RunEvent): RuntimeEvent {
       return { ...base, failed: { code: event.code, message: event.message } }
     case RUN_EVENT_TYPE.CANCELLED:
       return { ...base, cancelled: {} }
+    case RUN_EVENT_TYPE.TOOL_START:
+      return {
+        ...base,
+        toolStart: {
+          toolCallId: event.toolCallId,
+          toolName: event.toolName,
+          argsJson: event.argsJson,
+        },
+      }
+    case RUN_EVENT_TYPE.TOOL_UPDATE:
+      return {
+        ...base,
+        toolUpdate: {
+          toolCallId: event.toolCallId,
+          toolName: event.toolName,
+          chunk: event.chunk,
+        },
+      }
+    case RUN_EVENT_TYPE.TOOL_END:
+      return {
+        ...base,
+        toolEnd: {
+          toolCallId: event.toolCallId,
+          toolName: event.toolName,
+          output: event.output,
+          isError: event.isError,
+        },
+      }
   }
 }
 
@@ -128,28 +174,192 @@ function streamError(error: unknown): grpc.ServerErrorResponse {
   )
 }
 
+function parseApprovalMode(raw: string): ApprovalMode {
+  if (raw === ApprovalMode.AUTO || raw === ApprovalMode.FULL) return raw
+  return ApprovalMode.ASK
+}
+
 export function createRunHandlers(runtime: AgentRuntime): RunRuntimeHandlers {
   return {
     ExecuteRun(call) {
       const { signal, cleanup } = bindCallAbort(call)
-      void Promise.resolve()
-        .then(() => toRunInput(call.request))
-        .then((input) =>
-          runtime.executeRun(input, signal, (event) =>
-            writeEvent(call, toProtoEvent(event), signal)
-          )
-        )
-        .then(
-          () => {
-            if (!signal.aborted && !call.cancelled) call.end()
-          },
-          (error: unknown) => {
-            if (!signal.aborted && !call.cancelled) {
-              call.emit("error", streamError(error))
-            }
+      let started = false
+      const pendingLeases = new Map<
+        string,
+        {
+          resolve: (ep: { baseUrl: string; token: string }) => void
+          reject: (err: Error) => void
+        }
+      >()
+      const pendingApprovals = new Map<
+        string,
+        {
+          resolve: (decision: { approved: boolean; reason?: string }) => void
+          reject: (err: Error) => void
+        }
+      >()
+
+      const rejectAllPending = (err: Error) => {
+        for (const pending of pendingLeases.values()) pending.reject(err)
+        pendingLeases.clear()
+        for (const pending of pendingApprovals.values()) pending.reject(err)
+        pendingApprovals.clear()
+      }
+      signal.addEventListener(
+        "abort",
+        () => rejectAllPending(new Error("run cancelled")),
+        { once: true }
+      )
+
+      call.on("data", (msg: RunClientMessage__Output) => {
+        // 1. 收到 Go 控制面回传的沙箱租约结果
+        if (msg.payload === "sandboxLease" && msg.sandboxLease) {
+          const lease = msg.sandboxLease
+          const pending = pendingLeases.get(lease.requestId)
+          if (!pending) return
+          pendingLeases.delete(lease.requestId)
+          if (lease.error || !lease.baseUrl || !lease.token) {
+            pending.reject(new Error(lease.error || "sandbox lease failed"))
+          } else {
+            pending.resolve({ baseUrl: lease.baseUrl, token: lease.token })
           }
-        )
-        .finally(cleanup)
+          return
+        }
+
+        // 工具审批
+        if (msg.payload === "toolApproval" && msg.toolApproval) {
+          const decision = msg.toolApproval
+          const pending = pendingApprovals.get(decision.approvalId)
+          if (!pending) return
+          pendingApprovals.delete(decision.approvalId)
+          pending.resolve({
+            approved: decision.approved,
+            reason: decision.reason || undefined,
+          })
+          return
+        }
+
+        // 2. 首帧启动 Run（忽略重复 start）
+        if (started || msg.payload !== "start" || !msg.start) return
+        started = true
+
+        const startReq = msg.start
+        void Promise.resolve()
+          .then(() => {
+            const input = toRunInput(startReq)
+            if (input.workspace) {
+              input.workspace.approvalMode = parseApprovalMode(
+                startReq.approvalMode
+              )
+              input.workspace.requestApproval = (req, reqSignal) =>
+                new Promise((resolve, reject) => {
+                  if (signal.aborted || reqSignal?.aborted) {
+                    reject(new Error("approval aborted"))
+                    return
+                  }
+                  const approvalId = crypto.randomUUID()
+                  pendingApprovals.set(approvalId, { resolve, reject })
+                  reqSignal?.addEventListener(
+                    "abort",
+                    () => {
+                      if (pendingApprovals.delete(approvalId)) {
+                        reject(new Error("approval aborted"))
+                      }
+                    },
+                    { once: true }
+                  )
+                  void writeEvent(
+                    call,
+                    {
+                      schemaVersion: RUN_EVENT_SCHEMA_VERSION,
+                      runId: input.runId,
+                      runtimeSeq: "0",
+                      toolApprovalRequest: {
+                        approvalId,
+                        toolCallId: req.toolCallId,
+                        toolName: req.toolName,
+                        argsJson: req.argsJson,
+                      },
+                    },
+                    signal
+                  ).catch((err: unknown) => {
+                    if (pendingApprovals.delete(approvalId)) {
+                      reject(
+                        err instanceof Error
+                          ? err
+                          : new Error("write approval request failed")
+                      )
+                    }
+                  })
+                })
+            }
+            if (input.workspace && !input.workspace.sandboxBaseUrl) {
+              const wsId = input.workspace.workspaceId
+              const rootKey = input.workspace.rootKey
+              input.workspace.acquireSandbox = (acqSignal) =>
+                new Promise((resolve, reject) => {
+                  if (signal.aborted || acqSignal?.aborted) {
+                    reject(new Error("sandbox acquire aborted"))
+                    return
+                  }
+                  const requestId = crypto.randomUUID()
+                  pendingLeases.set(requestId, { resolve, reject })
+                  acqSignal?.addEventListener(
+                    "abort",
+                    () => {
+                      if (pendingLeases.delete(requestId)) {
+                        reject(new Error("sandbox acquire aborted"))
+                      }
+                    },
+                    { once: true }
+                  )
+                  // 控制帧 runtimeSeq="0"，不占用有序业务事件序号
+                  void writeEvent(
+                    call,
+                    {
+                      schemaVersion: RUN_EVENT_SCHEMA_VERSION,
+                      runId: input.runId,
+                      runtimeSeq: "0",
+                      sandboxLeaseRequest: {
+                        requestId,
+                        workspaceId: wsId,
+                        rootKey,
+                      },
+                    },
+                    signal
+                  ).catch((err: unknown) => {
+                    if (pendingLeases.delete(requestId)) {
+                      reject(
+                        err instanceof Error
+                          ? err
+                          : new Error("write lease request failed")
+                      )
+                    }
+                  })
+                })
+            }
+            return input
+          })
+          .then((input) =>
+            runtime.executeRun(input, signal, (event) =>
+              writeEvent(call, toProtoEvent(event), signal)
+            )
+          )
+          .then(
+            () => {
+              if (!signal.aborted && !call.cancelled) call.end()
+            },
+            (error: unknown) => {
+              if (!signal.aborted && !call.cancelled) {
+                call.emit("error", streamError(error))
+              }
+            }
+          )
+          .finally(() => {
+            rejectAllPending(new Error("run stream closed"))
+            cleanup()
+          })
+      })
     },
 
     CancelRun(call, callback) {

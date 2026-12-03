@@ -1,0 +1,141 @@
+import { z } from "zod"
+
+const workspaceSummarySchema = z.object({
+  id: z.string().min(1),
+  name: z.string(),
+  kind: z.string(),
+  rootKey: z.string(),
+  status: z.string(),
+  version: z.number().int().positive(),
+  archivedAt: z.string().optional(),
+  createdAt: z.string(),
+  updatedAt: z.string(),
+})
+
+const workspaceFileEntrySchema = z.object({
+  name: z.string(),
+  path: z.string(),
+  isDir: z.boolean(),
+  size: z.number(),
+})
+
+export type WorkspaceSummary = z.infer<typeof workspaceSummarySchema>
+export type WorkspaceFileEntry = z.infer<typeof workspaceFileEntrySchema>
+
+async function request<T>(
+  path: string,
+  schema: z.ZodType<T>,
+  signal?: AbortSignal,
+  init?: RequestInit
+): Promise<T> {
+  const response = await fetch(`/api/agent${path}`, {
+    signal,
+    credentials: "same-origin",
+    cache: "no-store",
+    ...init,
+  }).catch((cause: unknown) => {
+    throw new Error("无法连接工作区服务，请重试", { cause })
+  })
+  const payload: unknown = await response.json().catch(() => null)
+  if (!response.ok) {
+    const error = z.object({ message: z.string().min(1) }).safeParse(payload)
+    throw new Error(error.success ? error.data.message : "工作区请求失败，请重试")
+  }
+  const result = z
+    .object({ code: z.literal(0), data: schema })
+    .safeParse(payload)
+  if (!result.success) throw new Error("工作区响应格式错误，请重试")
+  return result.data.data
+}
+
+/** 工作区元数据与独立文件面（workspace-storage）前端请求封装。 */
+export const workspaceApi = {
+  list: async (signal?: AbortSignal, archived = false) => {
+    const query = archived ? "?archived=true" : ""
+    const data = await request(
+      `/workspaces${query}`,
+      z.object({ items: z.array(workspaceSummarySchema) }),
+      signal
+    )
+    return data.items
+  },
+  create: (name: string, signal?: AbortSignal) =>
+    request("/workspaces", workspaceSummarySchema, signal, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ name }),
+    }),
+  rename: (id: string, name: string, version: number, signal?: AbortSignal) =>
+    request(
+      `/workspaces/${encodeURIComponent(id)}`,
+      workspaceSummarySchema,
+      signal,
+      {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ name, version }),
+      }
+    ),
+  archive: (id: string, version: number, signal?: AbortSignal) =>
+    request(
+      `/workspaces/${encodeURIComponent(id)}/archive`,
+      workspaceSummarySchema,
+      signal,
+      {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ version }),
+      }
+    ),
+  restore: (id: string, version: number, signal?: AbortSignal) =>
+    request(
+      `/workspaces/${encodeURIComponent(id)}/restore`,
+      workspaceSummarySchema,
+      signal,
+      {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ version }),
+      }
+    ),
+  remove: (id: string, version: number, signal?: AbortSignal) =>
+    request(
+      `/workspaces/${encodeURIComponent(id)}?version=${encodeURIComponent(String(version))}`,
+      z.object({ ok: z.boolean() }),
+      signal,
+      { method: "DELETE" }
+    ),
+  listTree: async (id: string, path = "", signal?: AbortSignal) => {
+    const query = path ? `?path=${encodeURIComponent(path)}` : ""
+    const data = await request(
+      `/workspaces/${encodeURIComponent(id)}/tree${query}`,
+      z.object({ items: z.array(workspaceFileEntrySchema) }),
+      signal
+    )
+    return data.items
+  },
+  readFile: async (id: string, path: string, signal?: AbortSignal) => {
+    const data = await request(
+      `/workspaces/${encodeURIComponent(id)}/file?path=${encodeURIComponent(path)}`,
+      z.object({ content: z.string() }),
+      signal
+    )
+    return data.content
+  },
+  writeFile: (
+    id: string,
+    path: string,
+    content: string,
+    signal?: AbortSignal
+  ) =>
+    request(
+      `/workspaces/${encodeURIComponent(id)}/file`,
+      z.object({ ok: z.boolean() }),
+      signal,
+      {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ path, content }),
+      }
+    ),
+}

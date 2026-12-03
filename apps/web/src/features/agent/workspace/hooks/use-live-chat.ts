@@ -3,16 +3,27 @@ import {
   chatApi,
   parseStreamEvent,
   type ChatMessage,
+  type ChatMessagePart,
   type ChatModel,
   type ChatProvider,
   type ChatStreamEvent,
   type SessionDetail,
 } from "../api/chat-api"
+import type { AgentApprovalRequest } from "../model/agent-state"
+
+type PendingApprovalState = AgentApprovalRequest & {
+  runId: string
+  toolCallId: string
+}
 
 type LiveState = {
   sessionId: string
+  workspaceId: string
   title: string
   messages: ChatMessage[]
+  runStartedAtByMessage: Record<string, number>
+  durationMsByMessage: Record<string, number>
+  pendingApproval: PendingApprovalState | null
   activeRun: SessionDetail["activeRun"]
   snapshotSeq: string
   eventSeq: string
@@ -25,8 +36,12 @@ type LiveState = {
 
 const empty: LiveState = {
   sessionId: "",
+  workspaceId: "",
   title: "",
   messages: [],
+  runStartedAtByMessage: {},
+  durationMsByMessage: {},
+  pendingApproval: null,
   activeRun: null,
   snapshotSeq: "0",
   eventSeq: "0",
@@ -42,6 +57,22 @@ const textOf = (message: ChatMessage) =>
     .filter((part) => part.type === "text")
     .map((part) => part.text ?? "")
     .join("\n")
+
+function hydrateDurations(
+  messages: ChatMessage[],
+  baseDurations: Record<string, number>
+) {
+  let durationMsByMessage = baseDurations
+  for (const item of messages) {
+    if (typeof item.durationMs === "number" && item.durationMs > 0) {
+      if (durationMsByMessage === baseDurations) {
+        durationMsByMessage = { ...baseDurations }
+      }
+      durationMsByMessage[item.id] = item.durationMs
+    }
+  }
+  return durationMsByMessage
+}
 
 function mergeDetail(previous: LiveState, data: SessionDetail): LiveState {
   if (BigInt(data.snapshotSeq) < BigInt(previous.snapshotSeq)) return previous
@@ -64,11 +95,19 @@ function mergeDetail(previous: LiveState, data: SessionDetail): LiveState {
   for (const item of latest) {
     const prior = byId.get(item.id)
     if (prior && terminal(prior.status) && !terminal(item.status)) continue
+    // 活动 Run 进行期间保留流式已累积的有序 parts，避免快照空数组覆盖实时轨迹。
+    if (prior && !terminal(item.status) && prior.parts.length > item.parts.length) {
+      byId.set(item.id, { ...item, parts: prior.parts })
+      continue
+    }
     byId.set(item.id, item)
   }
+  const mergedMessages = [...byId.values()].sort((a, b) =>
+    BigInt(a.messageSeq) < BigInt(b.messageSeq) ? -1 : 1
+  )
   const activeRun =
     data.activeRun &&
-    [...byId.values()].some(
+    mergedMessages.some(
       (item) =>
         item.runId === data.activeRun?.id &&
         item.role === "assistant" &&
@@ -80,12 +119,37 @@ function mergeDetail(previous: LiveState, data: SessionDetail): LiveState {
     data.eventSeq && BigInt(data.eventSeq) > BigInt(previous.eventSeq)
       ? data.eventSeq
       : previous.eventSeq
+
+  const durationMsByMessage = hydrateDurations(
+    latest,
+    previous.durationMsByMessage
+  )
+
+  let runStartedAtByMessage = previous.runStartedAtByMessage
+  if (activeRun) {
+    const activeAssistant = mergedMessages.find(
+      (item) => item.runId === activeRun.id && item.role === "assistant"
+    )
+    if (activeAssistant && !runStartedAtByMessage[activeAssistant.id]) {
+      const parsedStart = activeRun.createdAt
+        ? Date.parse(activeRun.createdAt)
+        : Number.NaN
+      runStartedAtByMessage = {
+        ...runStartedAtByMessage,
+        [activeAssistant.id]: Number.isFinite(parsedStart)
+          ? parsedStart
+          : Date.now(),
+      }
+    }
+  }
+
   return {
     ...previous,
+    workspaceId: data.session.workspaceId ?? previous.workspaceId,
     title: data.session.title,
-    messages: [...byId.values()].sort((a, b) =>
-      BigInt(a.messageSeq) < BigInt(b.messageSeq) ? -1 : 1
-    ),
+    messages: mergedMessages,
+    runStartedAtByMessage,
+    durationMsByMessage,
     activeRun,
     snapshotSeq: data.snapshotSeq,
     eventSeq: nextEventSeq,
@@ -98,11 +162,51 @@ function mergeDetail(previous: LiveState, data: SessionDetail): LiveState {
 const STREAM_EVENT_TYPES = [
   "run.started",
   "message.delta",
+  "tool.start",
+  "tool.update",
+  "tool.end",
+  "tool.approval_required",
   "run.completed",
   "run.failed",
   "run.cancelled",
   "run.interrupted",
 ] as const
+
+const TOOL_TITLES: Record<string, string> = {
+  list_files: "列出目录",
+  read_file: "读取文件",
+  write_file: "写入文件",
+  run_command: "执行命令",
+}
+
+function parseToolDetail(argsJson?: string): string | undefined {
+  if (!argsJson) return undefined
+  try {
+    const parsed = JSON.parse(argsJson) as Record<string, unknown>
+    const raw =
+      typeof parsed.command === "string"
+        ? parsed.command
+        : typeof parsed.path === "string"
+          ? parsed.path
+          : ""
+    const trimmed = raw.trim()
+    if (!trimmed) return undefined
+    return trimmed.length > 80 ? `${trimmed.slice(0, 80)}…` : trimmed
+  } catch {
+    return undefined
+  }
+}
+
+function resolveAssistantMessageId(
+  messages: ChatMessage[],
+  event: ChatStreamEvent
+): string {
+  if (event.messageId) return event.messageId
+  const matched = messages.find(
+    (item) => item.runId === event.runId && item.role === "assistant"
+  )
+  return matched?.id ?? event.runId
+}
 
 /** 按 seq 顺序去重并归并单条 SSE 事件，实时更新流式文本与 Run 状态。 */
 function applyStreamEvent(
@@ -118,8 +222,12 @@ function applyStreamEvent(
   const base = { ...previous, eventSeq: event.seq }
 
   if (event.type === "run.started") {
+    const messageId = resolveAssistantMessageId(previous.messages, event)
     return {
       ...base,
+      runStartedAtByMessage: previous.runStartedAtByMessage[messageId]
+        ? previous.runStartedAtByMessage
+        : { ...previous.runStartedAtByMessage, [messageId]: Date.now() },
       activeRun: { id: event.runId, status: "running" },
     }
   }
@@ -127,44 +235,182 @@ function applyStreamEvent(
   if (event.type === "message.delta") {
     const delta = event.data?.text ?? ""
     if (!delta) return base
+    const messageId = resolveAssistantMessageId(previous.messages, event)
     const messages = previous.messages.map((item) => {
       const matched =
         (event.messageId && item.id === event.messageId) ||
         (item.runId === event.runId && item.role === "assistant")
       if (!matched) return item
-      const currentText = textOf(item)
+      const last = item.parts[item.parts.length - 1]
+      const nextParts: ChatMessagePart[] =
+        last?.type === "text"
+          ? [
+              ...item.parts.slice(0, -1),
+              { ...last, text: (last.text ?? "") + delta },
+            ]
+          : [...item.parts, { type: "text", text: delta }]
       return {
         ...item,
         status: "streaming",
-        parts: [{ type: "text", text: currentText + delta }],
+        parts: nextParts,
       }
     })
     return {
       ...base,
       messages,
+      runStartedAtByMessage: previous.runStartedAtByMessage[messageId]
+        ? previous.runStartedAtByMessage
+        : { ...previous.runStartedAtByMessage, [messageId]: Date.now() },
       activeRun: { id: event.runId, status: "running" },
     }
   }
 
-  // 终态事件：收敛助手消息状态并清理活动 Run。
+  if (
+    event.type === "tool.start" ||
+    event.type === "tool.update" ||
+    event.type === "tool.end"
+  ) {
+    const toolCallId = event.data?.toolCallId
+    if (!toolCallId) return base
+    const messageId = resolveAssistantMessageId(previous.messages, event)
+    const toolName = event.data?.toolName ?? "tool"
+
+    const messages = previous.messages.map((item) => {
+      const matched =
+        (event.messageId && item.id === event.messageId) ||
+        (item.runId === event.runId && item.role === "assistant")
+      if (!matched) return item
+      const existingIdx = item.parts.findIndex(
+        (part) => part.type === "tool_call" && part.toolCallId === toolCallId
+      )
+      const existing = existingIdx >= 0 ? item.parts[existingIdx] : undefined
+      let nextPart: ChatMessagePart
+      if (event.type === "tool.start") {
+        nextPart = {
+          type: "tool_call",
+          toolCallId,
+          toolName,
+          argsJson: event.data?.argsJson ?? existing?.argsJson,
+          output: existing?.output,
+          status: "running",
+        }
+      } else if (event.type === "tool.update") {
+        const chunk = event.data?.chunk ?? ""
+        nextPart = {
+          type: "tool_call",
+          toolCallId,
+          toolName: existing?.toolName ?? toolName,
+          argsJson: existing?.argsJson,
+          output: (existing?.output ?? "") + chunk,
+          status: "running",
+        }
+      } else {
+        const isError = Boolean(event.data?.isError)
+        const finalOutput = event.data?.output || existing?.output || ""
+        nextPart = {
+          type: "tool_call",
+          toolCallId,
+          toolName: existing?.toolName ?? toolName,
+          argsJson: existing?.argsJson,
+          output: finalOutput || undefined,
+          isError,
+          status: isError ? "error" : "completed",
+        }
+      }
+      const nextParts =
+        existingIdx >= 0
+          ? item.parts.map((part, idx) => (idx === existingIdx ? nextPart : part))
+          : [...item.parts, nextPart]
+      return {
+        ...item,
+        status: "streaming",
+        parts: nextParts,
+      }
+    })
+
+    return {
+      ...base,
+      messages,
+      runStartedAtByMessage: previous.runStartedAtByMessage[messageId]
+        ? previous.runStartedAtByMessage
+        : { ...previous.runStartedAtByMessage, [messageId]: Date.now() },
+      activeRun: { id: event.runId, status: "running" },
+    }
+  }
+
+  if (event.type === "tool.approval_required") {
+    const approvalId = event.data?.approvalId
+    if (!approvalId) return base
+    const toolName = event.data?.toolName ?? "tool"
+    const label = TOOL_TITLES[toolName] ?? toolName
+    const detail = parseToolDetail(event.data?.argsJson)
+    return {
+      ...base,
+      pendingApproval: {
+        id: approvalId,
+        runId: event.runId,
+        toolCallId: event.data?.toolCallId ?? approvalId,
+        title: `确认${label}`,
+        items: detail ? [`${label}：${detail}`] : [label],
+        approveLabel: "允许执行",
+        rejectLabel: "拒绝",
+      },
+      activeRun: { id: event.runId, status: "running" },
+    }
+  }
+
+  // 终态事件：收敛助手消息状态、记录耗时并清理活动 Run。
   const finalStatus = event.type.replace("run.", "")
   const fallbackText = event.data?.text
+  const messageId = resolveAssistantMessageId(previous.messages, event)
+  const startedAt = previous.runStartedAtByMessage[messageId]
+  const resolvedDurationMs =
+    typeof event.data?.durationMs === "number" && event.data.durationMs > 0
+      ? event.data.durationMs
+      : startedAt
+        ? Math.max(0, Date.now() - startedAt)
+        : undefined
   const messages = previous.messages.map((item) => {
     const matched =
       (event.messageId && item.id === event.messageId) ||
       (item.runId === event.runId && item.role === "assistant")
     if (!matched) return item
-    const existingText = textOf(item)
-    const nextText = existingText || fallbackText || ""
+    const settledParts: ChatMessagePart[] = item.parts.map((part) =>
+      part.type === "tool_call" && part.status === "running"
+        ? {
+            ...part,
+            isError: finalStatus !== "completed" || part.isError,
+            status: finalStatus === "completed" ? "completed" : "error",
+          }
+        : part
+    )
+    const hasText = settledParts.some(
+      (part) => part.type === "text" && Boolean(part.text?.trim())
+    )
+    const nextParts =
+      !hasText && fallbackText
+        ? [...settledParts, { type: "text", text: fallbackText }]
+        : settledParts
     return {
       ...item,
       status: finalStatus,
-      parts: nextText ? [{ type: "text", text: nextText }] : item.parts,
+      ...(resolvedDurationMs !== undefined
+        ? { durationMs: resolvedDurationMs }
+        : {}),
+      parts: nextParts,
     }
   })
   return {
     ...base,
     messages,
+    durationMsByMessage:
+      resolvedDurationMs !== undefined
+        ? { ...previous.durationMsByMessage, [messageId]: resolvedDurationMs }
+        : previous.durationMsByMessage,
+    pendingApproval:
+      previous.pendingApproval?.runId === event.runId
+        ? null
+        : previous.pendingApproval,
     activeRun:
       previous.activeRun?.id === event.runId ? null : previous.activeRun,
   }
@@ -340,7 +586,8 @@ export function useLiveChat(sessionId: string | null) {
   async function send(
     modelId: string,
     text: string,
-    targetSessionId?: string
+    targetSessionId?: string,
+    approvalMode?: "ask" | "auto" | "full"
   ): Promise<boolean> {
     const targetId = targetSessionId ?? sessionId
     if (!targetId) return false
@@ -396,7 +643,12 @@ export function useLiveChat(sessionId: string | null) {
     try {
       const data = await chatApi.send(
         targetId,
-        { clientRequestId: id, modelConfigId: modelId, text },
+        {
+          clientRequestId: id,
+          modelConfigId: modelId,
+          text,
+          ...(approvalMode ? { approvalMode } : {}),
+        },
         controller.signal
       )
       apply(targetId, data)
@@ -474,12 +726,17 @@ export function useLiveChat(sessionId: string | null) {
       setView((current) => {
         if (current.sessionId !== sessionId) return current
         const seen = new Set(current.messages.map((item) => item.id))
+        const olderItems = data.messages.items.filter(
+          (item) => !seen.has(item.id)
+        )
+        const durationMsByMessage = hydrateDurations(
+          olderItems,
+          current.durationMsByMessage
+        )
         return {
           ...current,
-          messages: [
-            ...data.messages.items.filter((item) => !seen.has(item.id)),
-            ...current.messages,
-          ],
+          messages: [...olderItems, ...current.messages],
+          durationMsByMessage,
           nextCursor: data.messages.nextCursor,
         }
       })
@@ -502,8 +759,38 @@ export function useLiveChat(sessionId: string | null) {
     }
   }
 
+  const [resolvingApproval, setResolvingApproval] = useState(false)
+
+  const resolveApproval = async (approved: boolean) => {
+    const current = view.pendingApproval
+    if (!sessionId || !current || resolvingApproval) return
+    setResolvingApproval(true)
+    try {
+      await chatApi.resolveApproval(
+        sessionId,
+        current.runId,
+        current.id,
+        approved
+      )
+      setView((prev) =>
+        prev.pendingApproval?.id === current.id
+          ? { ...prev, pendingApproval: null }
+          : prev
+      )
+    } catch (cause) {
+      setView((prev) => ({
+        ...prev,
+        error: cause instanceof Error ? cause.message : "提交审批失败，请重试",
+      }))
+    } finally {
+      setResolvingApproval(false)
+    }
+  }
+
   return {
     ...view,
+    resolvingApproval,
+    resolveApproval,
     models,
     providers,
     modelsLoading,

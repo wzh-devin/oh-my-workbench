@@ -113,6 +113,8 @@ export type AgentToolCall = {
   name: string
   title: string
   detail?: string
+  /** 执行命令类工具的完整原始命令，供终端卡片展示与复制。 */
+  command?: string
   state: ToolPart["state"]
   output?: AgentToolOutput
   readFile?: { name: string; content: string }

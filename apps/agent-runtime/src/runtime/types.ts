@@ -1,3 +1,4 @@
+import type { WorkspaceToolsConfig } from "@workbench/agent-tools"
 import type { ModelSnapshot } from "../providers/types.ts"
 
 export const RUN_EVENT_SCHEMA_VERSION = 1
@@ -22,6 +23,9 @@ export const RUN_EVENT_TYPE = {
   COMPLETED: "completed",
   FAILED: "failed",
   CANCELLED: "cancelled",
+  TOOL_START: "tool_start",
+  TOOL_UPDATE: "tool_update",
+  TOOL_END: "tool_end",
 } as const
 
 /** Agent Loop 返回的终态结果枚举（仅包含最终结局，不含过程事件）。 */
@@ -98,6 +102,7 @@ export type RunInput = {
   context: RunContextMessage[]
   promptVersion?: string
   deadlineUnixMs: number
+  workspace?: WorkspaceToolsConfig
 }
 
 export type RunUsage = {
@@ -112,6 +117,25 @@ export type RunPayload =
   | { type: typeof RUN_EVENT_TYPE.TEXT_DELTA; partIndex: number; text: string }
   | { type: typeof RUN_EVENT_TYPE.MESSAGE_END }
   | { type: typeof RUN_EVENT_TYPE.USAGE; usage: RunUsage }
+  | {
+      type: typeof RUN_EVENT_TYPE.TOOL_START
+      toolCallId: string
+      toolName: string
+      argsJson: string
+    }
+  | {
+      type: typeof RUN_EVENT_TYPE.TOOL_UPDATE
+      toolCallId: string
+      toolName: string
+      chunk: string
+    }
+  | {
+      type: typeof RUN_EVENT_TYPE.TOOL_END
+      toolCallId: string
+      toolName: string
+      output: string
+      isError: boolean
+    }
 
 /** 单次 Run 结束时对外发布的终态事件载荷。 */
 export type TerminalRunEvent =

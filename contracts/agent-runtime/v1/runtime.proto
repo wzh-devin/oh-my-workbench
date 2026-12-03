@@ -52,8 +52,30 @@ message TestResponse {
 }
 
 service RunRuntime {
-  rpc ExecuteRun(ExecuteRunRequest) returns (stream RuntimeEvent);
+  rpc ExecuteRun(stream RunClientMessage) returns (stream RuntimeEvent);
   rpc CancelRun(CancelRunRequest) returns (CancelRunResponse);
+}
+
+// Go API -> Node Runtime 双向流上行消息（启动 Run / 回传沙箱租约 / 后续审批决议）
+message RunClientMessage {
+  oneof payload {
+    ExecuteRunRequest start = 1;
+    SandboxLeaseResponse sandbox_lease = 2;
+    ToolApprovalDecision tool_approval = 3;
+  }
+}
+
+message SandboxLeaseRequest {
+  string request_id = 1;
+  string workspace_id = 2;
+  string root_key = 3;
+}
+
+message SandboxLeaseResponse {
+  string request_id = 1;
+  string base_url = 2;
+  string token = 3;
+  string error = 4;
 }
 
 message ExecuteRunRequest {
@@ -65,6 +87,8 @@ message ExecuteRunRequest {
   repeated ContextMessage context = 6;
   string prompt_version = 7;
   int64 deadline_unix_ms = 8;
+  WorkspaceBinding workspace = 9;
+  string approval_mode = 10; // "ask" | "auto" | "full"
 }
 
 message ContextMessage {
@@ -85,14 +109,19 @@ message RuntimeEvent {
   string run_id = 2;
   int64 runtime_seq = 3;
 
-  oneof payload {
-    RunStarted started = 4;
-    RunTextDelta text_delta = 5;
-    RunMessageEnd message_end = 6;
-    RunUsage usage = 7;
-    RunCompleted completed = 8;
-    RunFailed failed = 9;
-    RunCancelled cancelled = 10;
+    oneof payload {
+      RunStarted started = 4;
+      RunTextDelta text_delta = 5;
+      RunMessageEnd message_end = 6;
+      RunUsage usage = 7;
+      RunCompleted completed = 8;
+      RunFailed failed = 9;
+      RunCancelled cancelled = 10;
+      RunToolStart tool_start = 11;
+      RunToolUpdate tool_update = 12;
+      RunToolEnd tool_end = 13;
+      SandboxLeaseRequest sandbox_lease_request = 14;
+      ToolApprovalRequest tool_approval_request = 15;
   }
 }
 
@@ -130,4 +159,46 @@ message CancelRunRequest {
 message CancelRunResponse {
   // true 表示已接受取消请求；实际结束由 cancelled 事件确认。
   bool accepted = 1;
+}
+
+// 工作区绑定快照：文件工具直连 workspace-storage，命令工具通过双向流按需申请沙箱租约。
+message WorkspaceBinding {
+  string workspace_id = 1;
+  string root_key = 2;
+  string storage_base_url = 3;
+  string storage_token = 4;
+  string sandbox_base_url = 5;
+  string sandbox_token = 6;
+}
+
+message RunToolStart {
+  string tool_call_id = 1;
+  string tool_name = 2;
+  string args_json = 3;
+}
+
+message RunToolUpdate {
+  string tool_call_id = 1;
+  string tool_name = 2;
+  string chunk = 3;
+}
+
+message RunToolEnd {
+  string tool_call_id = 1;
+  string tool_name = 2;
+  string output = 3;
+  bool is_error = 4;
+}
+
+message ToolApprovalRequest {
+  string approval_id = 1;
+  string tool_call_id = 2;
+  string tool_name = 3;
+  string args_json = 4;
+}
+
+message ToolApprovalDecision {
+  string approval_id = 1;
+  bool approved = 2;
+  string reason = 3;
 }

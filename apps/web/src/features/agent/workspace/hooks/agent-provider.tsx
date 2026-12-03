@@ -28,6 +28,7 @@ import {
   type WorkspaceOption,
 } from "../model/composer-options"
 import { chatApi, type SessionSummary } from "../api/chat-api"
+import { workspaceApi, type WorkspaceSummary } from "../api/workspace-api"
 import { useLiveChat } from "./use-live-chat"
 import { FolderIcon } from "lucide-react"
 
@@ -54,7 +55,16 @@ function savePinnedIds(ids: string[]) {
   }
 }
 
+const toWorkspaceOption = (item: WorkspaceSummary): WorkspaceOption => ({
+  id: item.id,
+  name: item.name,
+  path: item.rootKey,
+  version: item.version,
+  icon: FolderIcon,
+})
+
 const useWorkspaceState = () => {
+  const { user } = useAuth()
   const [state, dispatch] = useReducer(
     agentReducer,
     undefined,
@@ -80,22 +90,92 @@ const useWorkspaceState = () => {
   }
   const [panelOpen, setPanelOpen] = useState(false)
   const [creating, setCreating] = useState(false)
+  const [creatingWorkspace, setCreatingWorkspace] = useState(false)
   const [workspaces, setWorkspaces] =
     useState<WorkspaceOption[]>(WORKSPACE_OPTIONS)
   const [selectedWorkspaceId, setSelectedWorkspaceId] = useState("default")
-  const createWorkspace = (name: string, path?: string) => {
-    const trimmed = name.trim().slice(0, 60)
-    if (!trimmed) return null
-    const id = `ws-${crypto.randomUUID().slice(0, 8)}`
-    const next: WorkspaceOption = {
-      id,
-      name: trimmed,
-      path: path?.trim().slice(0, 200) || `~/${trimmed}`,
-      icon: FolderIcon,
+
+  useEffect(() => {
+    if (!user) {
+      setWorkspaces(WORKSPACE_OPTIONS)
+      return
     }
-    setWorkspaces((current) => [...current, next])
-    setSelectedWorkspaceId(id)
-    return next
+    const controller = new AbortController()
+    workspaceApi
+      .list(controller.signal)
+      .then((items) => {
+        if (controller.signal.aborted) return
+        setWorkspaces([...WORKSPACE_OPTIONS, ...items.map(toWorkspaceOption)])
+      })
+      .catch(() => {
+        // 首次加载失败时保留默认工作区，避免阻塞聊天主界面。
+      })
+    return () => controller.abort()
+  }, [user])
+
+  const createWorkspace = async (
+    name: string
+  ): Promise<WorkspaceOption | null> => {
+    const trimmed = name.trim().slice(0, 60)
+    if (!trimmed || creatingWorkspace) return null
+    setCreatingWorkspace(true)
+    try {
+      const record = await workspaceApi.create(trimmed)
+      const next = toWorkspaceOption(record)
+      setWorkspaces((current) => [
+        ...current.filter((item) => item.id !== next.id),
+        next,
+      ])
+      setSelectedWorkspaceId(next.id)
+      return next
+    } catch (error) {
+      toast.error(
+        error instanceof Error ? error.message : "创建工作区失败，请重试"
+      )
+      return null
+    } finally {
+      setCreatingWorkspace(false)
+    }
+  }
+
+  /** 将活跃工作区移入归档桶（保留工作区文件，仅在归档桶永久删除时才清理文件）。 */
+  const archiveWorkspace = async (
+    id: string
+  ): Promise<WorkspaceOption | null> => {
+    const target = workspaces.find((item) => item.id === id)
+    if (!target || target.id === "default" || !target.version) return null
+    try {
+      const record = await workspaceApi.archive(target.id, target.version)
+      setWorkspaces((current) => current.filter((item) => item.id !== id))
+      setSelectedWorkspaceId((current) => (current === id ? "default" : current))
+      return toWorkspaceOption(record)
+    } catch (error) {
+      toast.error(
+        error instanceof Error ? error.message : "归档工作区失败，请重试"
+      )
+      return null
+    }
+  }
+
+  /** 将已归档工作区恢复回活跃工作区列表。 */
+  const restoreWorkspace = async (
+    id: string,
+    version: number
+  ): Promise<WorkspaceOption | null> => {
+    try {
+      const record = await workspaceApi.restore(id, version)
+      const next = toWorkspaceOption(record)
+      setWorkspaces((current) => [
+        ...current.filter((item) => item.id !== next.id),
+        next,
+      ])
+      return next
+    } catch (error) {
+      toast.error(
+        error instanceof Error ? error.message : "恢复工作区失败，请重试"
+      )
+      return null
+    }
   }
   const requestId = useRef("")
   const pending = useRef<{
@@ -138,6 +218,21 @@ const useWorkspaceState = () => {
     )
       dispatch({ type: "rename", id: active.id, value: live.title })
   }, [active?.id, active?.saved, active?.title, live.sessionId, live.title])
+  useEffect(() => {
+    if (
+      active?.saved &&
+      live.sessionId === active.id &&
+      live.workspaceId &&
+      live.workspaceId !== active.workspaceId
+    )
+      dispatch({ type: "workspace", id: active.id, value: live.workspaceId })
+  }, [
+    active?.id,
+    active?.saved,
+    active?.workspaceId,
+    live.sessionId,
+    live.workspaceId,
+  ])
   const activeRun = active?.messages.find(isAgentMessageRunning) ?? null
 
   function openSession(
@@ -145,13 +240,14 @@ const useWorkspaceState = () => {
     source: "created" | "opened" = "opened",
     workspaceId?: string
   ) {
+    const resolvedWorkspaceId = workspaceId ?? record.workspaceId
     dispatch({
       type: "create",
       session: {
         ...createSession(record.id),
         title: record.title,
         saved: source,
-        ...(workspaceId ? { workspaceId } : {}),
+        ...(resolvedWorkspaceId ? { workspaceId: resolvedWorkspaceId } : {}),
       },
     })
     clearPreview()
@@ -170,10 +266,14 @@ const useWorkspaceState = () => {
         requestId.current ||= crypto.randomUUID()
       }
     }
+    const persistedWorkspaceId =
+      targetWorkspaceId && targetWorkspaceId !== "default"
+        ? targetWorkspaceId
+        : undefined
     const controller = new AbortController()
     setCreating(true)
     const result = chatApi
-      .create(requestId.current, controller.signal)
+      .create(requestId.current, controller.signal, persistedWorkspaceId)
       .then((record) => {
         if (controller.signal.aborted) return null
         openSession(record, "created", targetWorkspaceId)
@@ -256,6 +356,9 @@ const useWorkspaceState = () => {
     selectedWorkspaceId,
     selectWorkspace: setSelectedWorkspaceId,
     createWorkspace,
+    archiveWorkspace,
+    restoreWorkspace,
+    creatingWorkspace,
     selectPreview: (id: string) => updatePreview({ type: "select", id }),
     closePreview: (id: string) => updatePreview({ type: "close", id }),
     openPanel,

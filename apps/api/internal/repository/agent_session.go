@@ -14,6 +14,7 @@ import (
 // AgentSession 是单用户工作区的会话，Config 保存模型选择等配置。
 type AgentSession struct {
 	ID              int64 `gorm:"primaryKey;autoIncrement:false"`
+	WorkspaceID     *int64
 	CreateRequestID string
 	Title           string
 	Version         int
@@ -179,6 +180,15 @@ func (r *AgentSessionRepository) SetArchived(ctx context.Context, id int64, arch
 		return agentStorageError(gorm.ErrRecordNotFound)
 	}
 	return nil
+}
+
+// ClearWorkspace 解除指定工作区下所有会话的绑定，避免工作区永久删除后会话成为孤儿记录。
+func (r *AgentSessionRepository) ClearWorkspace(ctx context.Context, workspaceID int64) error {
+	err := r.db.WithContext(ctx).
+		Model(&AgentSession{}).
+		Where("workspace_id = ?", workspaceID).
+		Update("workspace_id", nil).Error
+	return agentStorageError(err)
 }
 
 // DeletePermanently 在同一事务中彻底删除会话及其关联的事件、执行和消息记录。

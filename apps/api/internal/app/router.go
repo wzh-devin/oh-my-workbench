@@ -29,10 +29,11 @@ import (
 	settings_service "github.com/devin/oh-my-workbench/api/internal/service/settings"
 	todo_service "github.com/devin/oh-my-workbench/api/internal/service/todos"
 	workbench_service "github.com/devin/oh-my-workbench/api/internal/service/workbench"
+	workspace_service "github.com/devin/oh-my-workbench/api/internal/service/workspace"
 	"github.com/devin/oh-my-workbench/api/internal/shared/response"
 )
 
-func newRouter(repos *repository.Store, mailService *mail_service.Service, proxySettings *settings_service.ProxyService, systemSettings *settings_service.SystemService, signingKey string, agentService *agent_service.Service, runRuntime agent_dto.RunRuntime, assetServices ...*asset_service.Service) (*gin.Engine, error) {
+func newRouter(repos *repository.Store, mailService *mail_service.Service, proxySettings *settings_service.ProxyService, systemSettings *settings_service.SystemService, signingKey string, agentService *agent_service.Service, runRuntime agent_dto.RunRuntime, workspaceService *workspace_service.Service, workspaceRuntime agent_chat.WorkspaceRuntimeConfig, assetServices ...*asset_service.Service) (*gin.Engine, error) {
 	accountService := auth_service.NewService(repos, signingKey)
 	accountRouter := auth_router.NewRouter(accountService)
 	r := gin.New()
@@ -59,8 +60,11 @@ func newRouter(repos *repository.Store, mailService *mail_service.Service, proxy
 	})
 	accountRouter.RegisterRoutes(api.Group("/auth"))
 	agent_router.NewRouter(agentService).RegisterRoutes(api.Group("/agent", accountRouter.RequireSession))
-	chatService := agent_chat.NewService(repos, agentService, runRuntime)
+	chatService := agent_chat.NewService(repos, agentService, runRuntime).WithWorkspaceRuntime(workspaceRuntime)
 	agent_router.NewChatRouter(chatService).RegisterRoutes(api.Group("/agent", accountRouter.RequireSession))
+	if workspaceService != nil {
+		agent_router.NewWorkspaceRouter(workspaceService).RegisterRoutes(api.Group("/agent", accountRouter.RequireSession))
+	}
 	accountRouter.RegisterSecurityRoutes(api.Group("/account/security", accountRouter.RequireSession))
 	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
 	defer cancel()

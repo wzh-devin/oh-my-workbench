@@ -16,6 +16,7 @@ func ActiveRun(source *repository.AgentRun) *agent.ActiveRunResponse {
 		agentActiveRunResponse.ID = (*source).ID
 		agentActiveRunResponse.InputMessageID = (*source).InputMessageID
 		agentActiveRunResponse.Status = (*source).Status
+		agentActiveRunResponse.CreatedAt = sessionTime((*source).CreatedAt)
 		pAgentActiveRunResponse = &agentActiveRunResponse
 	}
 	return pAgentActiveRunResponse
@@ -32,6 +33,7 @@ func Message(source repository.AgentMessage) (agent.MessageResponse, error) {
 		return agentMessageResponse, err
 	}
 	agentMessageResponse.Parts = agentMessagePartResponseList
+	agentMessageResponse.DurationMs = messageDurationMs(source.Content)
 	agentMessageResponse.CreatedAt = sessionTime(source.CreatedAt)
 	agentMessageResponse.UpdatedAt = sessionTime(source.UpdatedAt)
 	return agentMessageResponse, nil
@@ -51,6 +53,7 @@ func Messages(source []repository.AgentMessage) ([]agent.MessageResponse, error)
 func Session(source repository.AgentSession) agent.SessionResponse {
 	var agentSessionResponse agent.SessionResponse
 	agentSessionResponse.ID = source.ID
+	agentSessionResponse.WorkspaceID = source.WorkspaceID
 	agentSessionResponse.Title = source.Title
 	agentSessionResponse.Version = source.Version
 	agentSessionResponse.Config = source.Config
@@ -61,6 +64,7 @@ func Session(source repository.AgentSession) agent.SessionResponse {
 }
 func SessionRecord(source agent1.SaveSessionRequest) repository.AgentSession {
 	repositoryAgentSession := repository.AgentSessionInit()
+	repositoryAgentSession.WorkspaceID = source.WorkspaceID
 	repositoryAgentSession.CreateRequestID = source.ClientRequestID
 	return repositoryAgentSession
 }

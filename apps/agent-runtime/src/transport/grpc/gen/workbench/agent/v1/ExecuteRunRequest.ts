@@ -2,6 +2,7 @@
 
 import type { ModelSnapshot as _workbench_agent_v1_ModelSnapshot, ModelSnapshot__Output as _workbench_agent_v1_ModelSnapshot__Output } from '../../../workbench/agent/v1/ModelSnapshot.ts';
 import type { ContextMessage as _workbench_agent_v1_ContextMessage, ContextMessage__Output as _workbench_agent_v1_ContextMessage__Output } from '../../../workbench/agent/v1/ContextMessage.ts';
+import type { WorkspaceBinding as _workbench_agent_v1_WorkspaceBinding, WorkspaceBinding__Output as _workbench_agent_v1_WorkspaceBinding__Output } from '../../../workbench/agent/v1/WorkspaceBinding.ts';
 import type { Long } from '@grpc/proto-loader';
 
 export interface ExecuteRunRequest {
@@ -13,6 +14,8 @@ export interface ExecuteRunRequest {
   'context'?: (_workbench_agent_v1_ContextMessage)[];
   'promptVersion'?: (string);
   'deadlineUnixMs'?: (number | string | Long);
+  'workspace'?: (_workbench_agent_v1_WorkspaceBinding | null);
+  'approvalMode'?: (string);
 }
 
 export interface ExecuteRunRequest__Output {
@@ -24,4 +27,6 @@ export interface ExecuteRunRequest__Output {
   'context': (_workbench_agent_v1_ContextMessage__Output)[];
   'promptVersion': (string);
   'deadlineUnixMs': (string);
+  'workspace': (_workbench_agent_v1_WorkspaceBinding__Output | null);
+  'approvalMode': (string);
 }

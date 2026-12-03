@@ -39,6 +39,7 @@ func (h *ChatRouter) RegisterRoutes(group *gin.RouterGroup) {
 	group.DELETE("/sessions/:id", h.deleteSession)
 	group.POST("/sessions/:id/messages", h.sendMessage)
 	group.POST("/sessions/:id/runs/:runId/cancel", h.cancelRun)
+	group.POST("/sessions/:id/runs/:runId/approvals/:approvalId", h.resolveApproval)
 	group.GET("/sessions/:id/events", h.streamEvents)
 }
 
@@ -146,6 +147,37 @@ func (h *ChatRouter) deleteSession(c *gin.Context) {
 	}
 	err := h.service.DeleteSession(c.Request.Context(), path.ID)
 	finishChat(c, gin.H{"deleted": true}, err)
+}
+
+func (h *ChatRouter) resolveApproval(c *gin.Context) {
+	sessionID, err := strconv.ParseInt(c.Param("id"), 10, 64)
+	if err != nil || sessionID <= 0 {
+		response.Fail(c, http.StatusBadRequest, agent_domain.ErrSessionInvalid.Error())
+		return
+	}
+	runID, err := strconv.ParseInt(c.Param("runId"), 10, 64)
+	if err != nil || runID <= 0 {
+		response.Fail(c, http.StatusBadRequest, agent_domain.ErrSessionInvalid.Error())
+		return
+	}
+	approvalID := c.Param("approvalId")
+	if approvalID == "" {
+		response.Fail(c, http.StatusBadRequest, agent_domain.ErrSessionInvalid.Error())
+		return
+	}
+	var body agent_req.ResolveApprovalRequest
+	if !readChat(c, &body) {
+		return
+	}
+	if err := h.service.ResolveApproval(sessionID, runID, approvalID, body.Approved, body.Reason); err != nil {
+		if errors.Is(err, agent_chat.ErrApprovalNotFound) {
+			response.Fail(c, http.StatusNotFound, "审批请求不存在或已处理")
+			return
+		}
+		finishChat(c, nil, err)
+		return
+	}
+	response.Success(c, gin.H{"ok": true})
 }
 
 // streamEvents 建立会话 SSE 长连接：优先使用 Last-Event-ID 或 after 参数补读历史事件，再持续监听唤醒推送。
