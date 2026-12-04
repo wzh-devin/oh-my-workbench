@@ -10,6 +10,8 @@ import {
 } from "lucide-react"
 import { AnimatePresence, motion, useReducedMotion } from "motion/react"
 import { Skeleton } from "@/components/ui/skeleton"
+import { Button } from "@/components/ui/button"
+import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
 import { FileTypeIcon } from "@/components/shared/file-type-icon"
 import { motionTokens } from "@/components/arc/lib/motion-tokens"
 import { ArcTextShimmer } from "@/components/arc/text-shimmer/text-shimmer"
@@ -138,9 +140,11 @@ export function projectToolCall(
     name,
     title: TOOL_TITLES[name] ?? name,
     detail: parseToolDetail(part.argsJson),
-    command: name === "run_command" ? parseToolCommand(part.argsJson) : undefined,
+    argsJson: part.argsJson,
+    command:
+      name === "run_command" ? parseToolCommand(part.argsJson) : undefined,
     state: states[status === "completed" && part.isError ? "error" : status],
-    output: part.output ? { summary: part.output } : undefined,
+    output: part.output !== undefined ? { summary: part.output } : undefined,
     readFile,
     fileChange,
   }
@@ -217,7 +221,9 @@ function isActiveTool(tool: AgentToolCall) {
 }
 
 function activeToolTitle(tool: AgentToolCall) {
-  return tool.state === "input-streaming" ? `正在准备${tool.title}` : `正在${tool.title}`
+  return tool.state === "input-streaming"
+    ? `正在准备${tool.title}`
+    : `正在${tool.title}`
 }
 
 /**
@@ -280,7 +286,11 @@ export function AgentPlanToolActivity({
 }) {
   const visibleTools = tools.slice(-MAX_PLAN_TOOL_ITEMS)
   return (
-    <ul className="mt-0.5 flex flex-col gap-[3px]" aria-label="工具调用" role="list">
+    <ul
+      className="mt-0.5 flex flex-col gap-[3px]"
+      aria-label="工具调用"
+      role="list"
+    >
       {visibleTools.map((tool) => {
         const Icon = resolveIcon(tool.name)
         const running = isActiveTool(tool)
@@ -366,7 +376,9 @@ function ToolStatusMark({ state }: { state: ToolPart["state"] }) {
   }
   if (state === "output-denied") {
     return (
-      <span className={`inline-flex items-center gap-1 ${styles.toolStatusText}`}>
+      <span
+        className={`inline-flex items-center gap-1 ${styles.toolStatusText}`}
+      >
         <BanIcon aria-hidden="true" className="size-3" />
         未完成
       </span>
@@ -401,7 +413,7 @@ function formatBatchSummary(tools: AgentToolCall[]): string {
     : `已执行 ${tools.length} 个工具调用`
 }
 
-/** 轻量无框 ToolCall 行：单行紧凑展示，按需点击展开工具结果或文件 diff。 */
+/** 普通工具展开 JSON 入参与出参，命令工具保留终端；文件预览与 diff 仍可查看。 */
 export function AgentToolCallRow({
   tool,
   icon: Icon = WrenchIcon,
@@ -418,13 +430,15 @@ export function AgentToolCallRow({
     tool.state === "output-error" || (isShellTool && isRunning)
   )
 
-  if (tool.readFile) {
-    const file = tool.readFile
-    return (
-      <div className={styles.toolItem}>
-        <button
+  const file = tool.readFile
+  const fileName = file?.name ?? tool.fileChange?.newFile.name
+  const result = (
+    <AgentToolResult argsJson={tool.argsJson} output={tool.output}>
+      {file && (
+        <Button
           type="button"
-          className={styles.toolRow}
+          size="sm"
+          variant="ghost"
           onClick={() =>
             onPreview({
               id: `${tool.id}:${file.name}`,
@@ -434,24 +448,12 @@ export function AgentToolCallRow({
             })
           }
         >
-          <FileTypeIcon file={{ name: file.name, type: "" }} size="mini" />
-          <span className={styles.toolTitle}>
-            {isRunning ? <ArcTextShimmer>正在读取</ArcTextShimmer> : "读取"}
-          </span>
-          {tool.detail && (
-            <span className={styles.toolDetail}>{tool.detail}</span>
-          )}
-          <span className={styles.toolRowMeta}>
-            <ToolStatusMark state={tool.state} />
-            <ExternalLinkIcon
-              aria-hidden="true"
-              className="size-3 shrink-0 opacity-60"
-            />
-          </span>
-        </button>
-      </div>
-    )
-  }
+          <ExternalLinkIcon aria-hidden="true" />
+          打开文件
+        </Button>
+      )}
+    </AgentToolResult>
+  )
 
   return (
     <div className={styles.toolItem}>
@@ -461,13 +463,14 @@ export function AgentToolCallRow({
         aria-expanded={open}
         onClick={() => setOpen((value) => !value)}
       >
-        {tool.fileChange ? (
-          <FileTypeIcon
-            file={{ name: tool.fileChange.newFile.name, type: "" }}
-            size="mini"
-          />
+        {fileName ? (
+          <FileTypeIcon file={{ name: fileName, type: "" }} size="mini" />
         ) : (
-          <Icon className="size-3.5 shrink-0" strokeWidth={1.75} aria-hidden="true" />
+          <Icon
+            className="size-3.5 shrink-0"
+            strokeWidth={1.75}
+            aria-hidden="true"
+          />
         )}
         {isShellTool && tool.detail ? (
           <span className={`${styles.toolDetail} font-mono text-xs`}>
@@ -525,41 +528,55 @@ export function AgentToolCallRow({
                 output={tool.output?.summary}
                 state={tool.state}
               />
-            ) : tool.fileChange ? (
-              <div className="my-1.5 min-w-0">
-                <AgentFilePreview
-                  {...tool.fileChange}
-                  onOpenFile={(file) =>
-                    onPreview({
-                      id: `file:${file.name}`,
-                      kind: "file",
-                      name: file.name,
-                      content: file.contents,
-                    })
-                  }
-                />
-              </div>
             ) : (
-              <div className={styles.toolDetailPanel}>
-                {(tool.state === "output-available" ||
-                    tool.state === "approval-requested") &&
-                  tool.output ? (
-                  <AgentToolResult output={tool.output} />
-                ) : tool.state === "output-error" ? (
-                  tool.output ? (
-                    <div role="alert" className="flex flex-col gap-1">
-                      <AgentToolResult output={tool.output} />
-                    </div>
-                  ) : (
-                    <p role="alert" className="text-destructive">
-                      工具调用失败，请稍后重试。
-                    </p>
-                  )
-                ) : tool.state === "output-denied" ? (
-                  <p>本次调用未完成。</p>
-                ) : null}
+              <div className="my-1.5 flex min-w-0 flex-col gap-2">
+                {tool.fileChange ? (
+                  <Tabs defaultValue={false}>
+                    <TabsList variant="line">
+                      <TabsTrigger value={false}>JSON</TabsTrigger>
+                      <TabsTrigger value={true}>文件差异</TabsTrigger>
+                    </TabsList>
+                    <TabsContent
+                      value={false}
+                      className="min-w-0 animate-in duration-200 ease-[cubic-bezier(0.22,1,0.36,1)] fade-in motion-reduce:animate-none"
+                    >
+                      {result}
+                    </TabsContent>
+                    <TabsContent
+                      value={true}
+                      className="min-w-0 animate-in duration-200 ease-[cubic-bezier(0.22,1,0.36,1)] fade-in motion-reduce:animate-none"
+                    >
+                      <AgentFilePreview
+                        {...tool.fileChange}
+                        onOpenFile={(file) =>
+                          onPreview({
+                            id: `file:${file.name}`,
+                            kind: "file",
+                            name: file.name,
+                            content: file.contents,
+                          })
+                        }
+                      />
+                    </TabsContent>
+                  </Tabs>
+                ) : (
+                  result
+                )}
+                {tool.state === "output-error" && (
+                  <p role="alert" className="text-xs text-destructive">
+                    工具调用失败，请稍后重试。
+                  </p>
+                )}
+                {tool.state === "output-denied" && (
+                  <p className="text-xs text-muted-foreground">
+                    本次调用未完成。
+                  </p>
+                )}
                 {isRunning && (
-                  <div role="status" className="flex flex-col gap-2">
+                  <div
+                    role="status"
+                    className="flex flex-col gap-2 text-xs text-muted-foreground"
+                  >
                     <ArcTextShimmer>{`${activeToolTitle(tool)}…`}</ArcTextShimmer>
                     <Skeleton className="h-4 w-3/4 motion-reduce:animate-none" />
                   </div>
@@ -741,10 +758,15 @@ export function AgentToolCallGroup({
   if (items.length === 0) return null
 
   const tools = items
-    .filter((item): item is Extract<AgentProcessItem, { kind: "tool" }> => item.kind === "tool")
+    .filter(
+      (item): item is Extract<AgentProcessItem, { kind: "tool" }> =>
+        item.kind === "tool"
+    )
     .map((item) => item.tool)
   const errorCount = tools.filter((t) => t.state === "output-error").length
-  const unfinishedCount = tools.filter((t) => t.state === "output-denied").length
+  const unfinishedCount = tools.filter(
+    (t) => t.state === "output-denied"
+  ).length
   const displayDurationMs = isRunning
     ? elapsedMs
     : typeof durationMs === "number" && durationMs > 0
@@ -762,7 +784,9 @@ export function AgentToolCallGroup({
   const outcome = [
     errorCount ? `${errorCount} 项失败` : "",
     unfinishedCount ? `${unfinishedCount} 项未完成` : "",
-  ].filter(Boolean).join("，")
+  ]
+    .filter(Boolean)
+    .join("，")
   const completedSummary = `调用了 ${tools.length} 个工具${outcome ? `（${outcome}）` : ""}`
 
   return (

@@ -287,16 +287,6 @@
   color: var(--destructive);
 }
 
-.toolDetailPanel {
-  margin: 4px 0 6px;
-  padding: 8px 10px;
-  border: 1px solid var(--chat-border);
-  border-radius: 10px;
-  background: color-mix(in oklab, var(--muted) 45%, var(--card));
-  font-size: 12px;
-  color: var(--muted-foreground);
-}
-
 /* ----- Shell 终端执行卡片（命令缩略展开/复制 + ANSI 输出滚动渐隐/复制 + 状态底栏） ----- */
 .shellCard {
   margin: 4px 0 6px;

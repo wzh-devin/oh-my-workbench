@@ -117,6 +117,8 @@ export type AgentToolCall = {
   name: string
   title: string
   detail?: string
+  /** 工具的完整原始入参，详情展示时再解析，保留准备阶段的未完整 JSON。 */
+  argsJson?: string
   /** 执行命令类工具的完整原始命令，供终端卡片展示与复制。 */
   command?: string
   state: ToolPart["state"]
