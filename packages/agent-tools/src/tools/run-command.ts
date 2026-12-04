@@ -1,7 +1,7 @@
 import type { AgentTool } from "@mariozechner/pi-agent-core"
 import { Type } from "@mariozechner/pi-ai"
 import type { SandboxExecutor } from "../execution/sandbox-exec.ts"
-import { WORKSPACE_TOOL_NAME } from "../tool-names.ts"
+import { WORKSPACE_TOOL_NAME } from "../enums.ts"
 
 const paramsSchema = Type.Object({
   command: Type.String({ description: "在隔离沙箱容器内执行的 bash 命令" }),
@@ -11,7 +11,7 @@ const paramsSchema = Type.Object({
   timeoutSeconds: Type.Optional(Type.Integer({ minimum: 1, maximum: 600 })),
 })
 
-export function createRunCommandTool(
+export function runCommand(
   executor: SandboxExecutor
 ): AgentTool<typeof paramsSchema> {
   return {

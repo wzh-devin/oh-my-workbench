@@ -1,13 +1,13 @@
 import type { AgentTool } from "@mariozechner/pi-agent-core"
 import { Type } from "@mariozechner/pi-ai"
-import { WORKSPACE_TOOL_NAME } from "../tool-names.ts"
+import { WORKSPACE_TOOL_NAME } from "../enums.ts"
 import type { WorkspaceStorageClient } from "../workspace/client.ts"
 
 const paramsSchema = Type.Object({
   path: Type.String({ description: "相对工作区根目录的文件路径" }),
 })
 
-export function createReadFileTool(
+export function readFile(
   storage: WorkspaceStorageClient
 ): AgentTool<typeof paramsSchema> {
   return {

@@ -1,8 +1,17 @@
 import type { AgentTool } from "@mariozechner/pi-agent-core"
 import { Type } from "@mariozechner/pi-ai"
-import { RUN_EVENT_TYPE, type RunPayload } from "../types.ts"
+import {
+  PLAN_STEP_STATUS,
+  PLAN_TOOL_NAME,
+  type PlanStepStatus,
+} from "../enums.ts"
 
-export const PLAN_STEP_TOOL = "report_plan_step"
+export type PlanStepUpdate = {
+  step: number
+  status: PlanStepStatus
+}
+
+export type PlanStepReporter = (update: PlanStepUpdate) => Promise<void> | void
 
 const parameters = Type.Object({
   steps: Type.Array(Type.Integer({ minimum: 1 }), {
@@ -10,20 +19,20 @@ const parameters = Type.Object({
     maxItems: 30,
   }),
   status: Type.Union([
-    Type.Literal("in_progress"),
-    Type.Literal("completed"),
-    Type.Literal("failed"),
+    Type.Literal(PLAN_STEP_STATUS.IN_PROGRESS),
+    Type.Literal(PLAN_STEP_STATUS.COMPLETED),
+    Type.Literal(PLAN_STEP_STATUS.FAILED),
   ]),
 })
 
-/** 汇报当前执行所关联的已批准步骤，不从文件或命令调用数量推断进度。 */
-export function createPlanStepTool(
+/** 更新当前执行所关联的已批准计划步骤状态，通过回调解耦具体事件流传输层。 */
+export function updatePlan(
   steps: string[],
-  emit: (payload: RunPayload) => Promise<void>
+  onUpdate: PlanStepReporter
 ): AgentTool<typeof parameters> {
-  const states = new Map<number, string>()
+  const states = new Map<number, PlanStepStatus>()
   return {
-    name: PLAN_STEP_TOOL,
+    name: PLAN_TOOL_NAME.UPDATE_PLAN,
     label: "更新计划步骤",
     description: [
       "按计划中的序号汇报正在执行、已核实完成或失败的步骤。只在实际核实结果后标为完成。",
@@ -42,11 +51,7 @@ export function createPlanStepTool(
       for (const step of new Set(input.steps)) {
         signal?.throwIfAborted()
         if (states.get(step) === input.status) continue
-        await emit({
-          type: RUN_EVENT_TYPE.PLAN_STEP,
-          step,
-          status: input.status,
-        })
+        await onUpdate({ step, status: input.status })
         states.set(step, input.status)
       }
       return {

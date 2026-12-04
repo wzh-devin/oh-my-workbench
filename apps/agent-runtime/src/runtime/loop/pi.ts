@@ -20,8 +20,13 @@ import {
 } from "../types.ts"
 import { buildPiContext } from "../context.ts"
 import { Agent, type ThinkingLevel } from "@mariozechner/pi-agent-core"
-import { createWorkspaceTools, WORKSPACE_TOOL_NAME } from "@workbench/agent-tools"
-import { createPlanStepTool, PLAN_STEP_TOOL } from "./plan-steps.ts"
+import {
+  createWorkspaceTools,
+  PLAN_STEP_STATUS,
+  PLAN_TOOL_NAME,
+  updatePlan,
+  WORKSPACE_TOOL_NAME,
+} from "@workbench/agent-tools"
 import { createStreamIdleWatchdog } from "./stream-watchdog.ts"
 
 /** 根据项目模型快照与协议策略构造 Pi 所需的 Model 描述、连接信息与请求体改写钩子。 */
@@ -131,8 +136,12 @@ export const executePiLoop: RunLoopExecutor = async (input, signal, emit) => {
   if (input.planMode) {
     systemPrompt = "你处于只读 Plan 模式。必要时使用可用的只读工具了解现状。根据用户目标或修改意见，输出一份完整、可供确认的 Markdown 计划。使用「## 执行步骤」标题和有序列表列出计划步骤，每条先写简洁的步骤标题，再写具体要求。验证方式放在独立小节。不要写入文件、运行命令或声称已经执行。等用户确认后，系统才会发起执行。"
   } else if (input.planSteps?.length) {
-    tools.push(createPlanStepTool(input.planSteps, emit))
-    systemPrompt += "本轮执行用户已确认的计划。开始一项实际工作前调用 report_plan_step 报告 in_progress，核实成果后报告 completed；无法完成时报告 failed。一次工具操作覆盖多条计划时，可以一次汇报对应的多个序号。完成计划进度更新后总结实际结果。"
+    tools.push(
+      updatePlan(input.planSteps, async ({ step, status }) => {
+        await emit({ type: RUN_EVENT_TYPE.PLAN_STEP, step, status })
+      })
+    )
+    systemPrompt += `本轮执行用户已确认的计划。开始一项实际工作前调用 ${PLAN_TOOL_NAME.UPDATE_PLAN} 报告 ${PLAN_STEP_STATUS.IN_PROGRESS}，核实成果后报告 ${PLAN_STEP_STATUS.COMPLETED}；无法完成时报告 ${PLAN_STEP_STATUS.FAILED}。一次工具操作覆盖多条计划时，可以一次汇报对应的多个序号。完成计划进度更新后总结实际结果。`
   }
   let final: AssistantMessage | undefined
   let streamTimedOut = false
@@ -222,7 +231,7 @@ export const executePiLoop: RunLoopExecutor = async (input, signal, emit) => {
         },
       })
     }
-    if ("toolName" in event && event.toolName === PLAN_STEP_TOOL) return
+    if ("toolName" in event && event.toolName === PLAN_TOOL_NAME.UPDATE_PLAN) return
     if (event.type === "tool_execution_start") {
       await emit({
         type: RUN_EVENT_TYPE.TOOL_START,

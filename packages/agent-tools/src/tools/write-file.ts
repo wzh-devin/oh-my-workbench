@@ -1,6 +1,6 @@
 import type { AgentTool } from "@mariozechner/pi-agent-core"
 import { Type } from "@mariozechner/pi-ai"
-import { WORKSPACE_TOOL_NAME } from "../tool-names.ts"
+import { WORKSPACE_TOOL_NAME } from "../enums.ts"
 import type { WorkspaceStorageClient } from "../workspace/client.ts"
 
 const paramsSchema = Type.Object({
@@ -8,7 +8,7 @@ const paramsSchema = Type.Object({
   content: Type.String({ description: "完整的文本文件内容" }),
 })
 
-export function createWriteFileTool(
+export function writeFile(
   storage: WorkspaceStorageClient
 ): AgentTool<typeof paramsSchema> {
   return {

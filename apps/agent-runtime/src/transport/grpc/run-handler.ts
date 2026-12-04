@@ -1,6 +1,6 @@
 import crypto from "node:crypto"
 import * as grpc from "@grpc/grpc-js"
-import { ApprovalMode } from "@workbench/agent-tools"
+import { APPROVAL_MODE, type ApprovalMode } from "@workbench/agent-tools"
 import {
   RUN_ERROR_KIND,
   RUN_EVENT_SCHEMA_VERSION,
@@ -179,8 +179,8 @@ function streamError(error: unknown): grpc.ServerErrorResponse {
 }
 
 function parseApprovalMode(raw: string): ApprovalMode {
-  if (raw === ApprovalMode.AUTO || raw === ApprovalMode.FULL) return raw
-  return ApprovalMode.ASK
+  if (raw === APPROVAL_MODE.AUTO || raw === APPROVAL_MODE.FULL) return raw
+  return APPROVAL_MODE.ASK
 }
 
 export function createRunHandlers(runtime: AgentRuntime): RunRuntimeHandlers {

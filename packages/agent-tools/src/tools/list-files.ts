@@ -1,7 +1,7 @@
 import { Type } from "@mariozechner/pi-ai"
 import type { WorkspaceStorageClient } from "../workspace/client.ts"
 import type { AgentTool } from "@mariozechner/pi-agent-core"
-import { WORKSPACE_TOOL_NAME } from "../tool-names.ts"
+import { WORKSPACE_TOOL_NAME } from "../enums.ts"
 
 const paramsSchema = Type.Object({
   path: Type.Optional(
@@ -11,7 +11,7 @@ const paramsSchema = Type.Object({
   ),
 })
 
-export function createListFilesTool(
+export function listFiles(
   storage: WorkspaceStorageClient
 ): AgentTool<typeof paramsSchema> {
   return {

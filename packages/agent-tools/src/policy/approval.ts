@@ -1,8 +1,27 @@
 import type { AgentState } from "@mariozechner/pi-agent-core"
-import { WORKSPACE_TOOL_NAME } from "../tool-names.ts"
-import { ApprovalMode, type ApprovalRequester } from "../type.ts"
+import {
+  APPROVAL_MODE,
+  WORKSPACE_TOOL_NAME,
+  type ApprovalMode,
+} from "../enums.ts"
 
 export type AnyAgentTool = AgentState["tools"][number]
+
+export type ToolApprovalInput = {
+  toolCallId: string
+  toolName: string
+  argsJson: string
+}
+
+export type ToolApprovalDecision = {
+  approved: boolean
+  reason?: string
+}
+
+export type ApprovalRequester = (
+  input: ToolApprovalInput,
+  signal?: AbortSignal
+) => Promise<ToolApprovalDecision>
 
 /** 高危工具集合：会改写工作区文件或执行任意 shell 命令。 */
 const HIGH_RISK_TOOLS = new Set<string>([
@@ -12,10 +31,10 @@ const HIGH_RISK_TOOLS = new Set<string>([
 
 /** 判断指定工具在当前审批模式下是否需要人工确认。 */
 export function needApproval(toolName: string, mode: ApprovalMode): boolean {
-  if (mode === ApprovalMode.FULL) {
+  if (mode === APPROVAL_MODE.FULL) {
     return false
   }
-  if (mode === ApprovalMode.AUTO) {
+  if (mode === APPROVAL_MODE.AUTO) {
     return toolName === WORKSPACE_TOOL_NAME.RUN_COMMAND
   }
   return HIGH_RISK_TOOLS.has(toolName)
@@ -27,7 +46,7 @@ export function withApprovalPolicy<T extends AnyAgentTool>(
   mode: ApprovalMode,
   requestApproval?: ApprovalRequester
 ): T[] {
-  if (mode === ApprovalMode.FULL || !requestApproval) {
+  if (mode === APPROVAL_MODE.FULL || !requestApproval) {
     return [...tools]
   }
 
