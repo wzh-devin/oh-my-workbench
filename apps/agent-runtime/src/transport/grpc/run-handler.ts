@@ -50,6 +50,7 @@ function toRunInput(request: ExecuteRunRequest__Output): RunInput {
       })),
     })),
     promptVersion: request.promptVersion,
+    planSteps: request.planSteps,
     deadlineUnixMs: Number(request.deadlineUnixMs),
     workspace:
       request.workspace?.workspaceId &&
@@ -99,8 +100,11 @@ function toProtoEvent(event: RunEvent): RuntimeEvent {
           toolCallId: event.toolCallId,
           toolName: event.toolName,
           argsJson: event.argsJson,
+          preparing: event.preparing,
         },
       }
+    case RUN_EVENT_TYPE.PLAN_STEP:
+      return { ...base, planStepUpdate: { step: event.step, status: event.status } }
     case RUN_EVENT_TYPE.TOOL_UPDATE:
       return {
         ...base,
@@ -180,8 +184,8 @@ function parseApprovalMode(raw: string): ApprovalMode {
 }
 
 export function createRunHandlers(runtime: AgentRuntime): RunRuntimeHandlers {
-  return {
-    ExecuteRun(call) {
+  const handlers = {
+    execute(call: Parameters<RunRuntimeHandlers["ExecuteRun"]>[0], planMode: boolean) {
       const { signal, cleanup } = bindCallAbort(call)
       let started = false
       const pendingLeases = new Map<
@@ -247,7 +251,8 @@ export function createRunHandlers(runtime: AgentRuntime): RunRuntimeHandlers {
         void Promise.resolve()
           .then(() => {
             const input = toRunInput(startReq)
-            if (input.workspace) {
+            input.planMode = planMode
+            if (input.workspace && !planMode) {
               input.workspace.approvalMode = parseApprovalMode(
                 startReq.approvalMode
               )
@@ -293,7 +298,7 @@ export function createRunHandlers(runtime: AgentRuntime): RunRuntimeHandlers {
                   })
                 })
             }
-            if (input.workspace && !input.workspace.sandboxBaseUrl) {
+            if (input.workspace && !planMode && !input.workspace.sandboxBaseUrl) {
               const wsId = input.workspace.workspaceId
               const rootKey = input.workspace.rootKey
               input.workspace.acquireSandbox = (acqSignal) =>
@@ -362,12 +367,17 @@ export function createRunHandlers(runtime: AgentRuntime): RunRuntimeHandlers {
       })
     },
 
-    CancelRun(call, callback) {
+    cancel: ((call, callback) => {
       if (!call.request.runId) {
         callback(streamError(new RunError(RUN_ERROR_KIND.INVALID)))
         return
       }
       callback(null, { accepted: runtime.cancelRun(call.request.runId) })
-    },
+    }) satisfies RunRuntimeHandlers["CancelRun"],
+  }
+  return {
+    ExecuteRun: (call) => handlers.execute(call, false),
+    ExecutePlan: (call) => handlers.execute(call, true),
+    CancelRun: handlers.cancel,
   }
 }

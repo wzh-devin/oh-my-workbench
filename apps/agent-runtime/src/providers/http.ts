@@ -125,7 +125,8 @@ export async function postStream(
   body: unknown,
   signal: AbortSignal,
   format: "sse" | "ndjson",
-  onEvent: (value: unknown) => void
+  onEvent: (value: unknown) => void,
+  options?: { allowMissingContentType: boolean }
 ): Promise<void> {
   signal.throwIfAborted()
   let stream: Readable | undefined
@@ -146,15 +147,15 @@ export async function postStream(
       .split(";")[0]
       .trim()
       .toLowerCase()
-    if (
+    const matchesFormat =
       format === "sse"
-        ? type !== "text/event-stream"
-        : ![
+        ? type === "text/event-stream"
+        : [
             "application/x-ndjson",
             "application/ndjson",
             "application/json",
           ].includes(type)
-    ) {
+    if (!matchesFormat && (type || !options?.allowMissingContentType)) {
       throw new HttpError("INVALID_RESPONSE")
     }
     const decoder = new TextDecoder("utf-8", { fatal: true })

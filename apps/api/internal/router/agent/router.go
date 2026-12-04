@@ -46,6 +46,8 @@ func (h *Router) RegisterRoutes(group *gin.RouterGroup) {
 	group.POST("/providers/update", h.updateProvider)
 	group.POST("/providers/deleteBatch", h.deleteProviders)
 	group.POST("/providers/test", h.testProvider)
+	group.POST("/providers/codex/start", h.startCodexLogin)
+	group.POST("/providers/codex/poll", h.pollCodexLogin)
 	group.GET("/providers/:id/models", h.listCatalog)
 	group.GET("/models", h.listModels)
 	group.GET("/models/:id", h.getModel)
@@ -59,6 +61,12 @@ func fail(c *gin.Context, err error) {
 	switch {
 	case errors.Is(err, agent_domain.ErrProviderNameExists):
 		response.Fail(c, 409, agent_domain.ErrProviderNameExists.Error())
+	case errors.Is(err, agent_domain.ErrCodexDeviceExpired):
+		response.Fail(c, http.StatusGone, agent_domain.ErrCodexDeviceExpired.Error())
+	case errors.Is(err, agent_domain.ErrCodexReauth), errors.Is(err, agent_domain.ErrCodexDeviceDisabled):
+		response.Fail(c, http.StatusUnprocessableEntity, err.Error())
+	case errors.Is(err, agent_domain.ErrCodexUnavailable):
+		response.Fail(c, http.StatusServiceUnavailable, agent_domain.ErrCodexUnavailable.Error())
 	case errors.Is(err, agent_domain.ErrModelValidation):
 		response.Fail(c, 422, err.Error())
 	case errors.Is(err, agent_domain.ErrInvalid), errors.Is(err, jsonconfig.ErrInvalid):

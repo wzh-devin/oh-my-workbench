@@ -169,7 +169,7 @@ func (h *ChatRouter) resolveApproval(c *gin.Context) {
 	if !readChat(c, &body) {
 		return
 	}
-	if err := h.service.ResolveApproval(sessionID, runID, approvalID, body.Approved, body.Reason); err != nil {
+	if err := h.service.ResolveApproval(c.Request.Context(), sessionID, runID, approvalID, body.Approved, body.Reason); err != nil {
 		if errors.Is(err, agent_chat.ErrApprovalNotFound) {
 			response.Fail(c, http.StatusNotFound, "审批请求不存在或已处理")
 			return
@@ -277,7 +277,7 @@ func finishChat(c *gin.Context, value any, err error) {
 	switch {
 	case err == nil:
 		response.Success(c, value)
-	case errors.Is(err, cursor.ErrInvalid):
+	case errors.Is(err, cursor.ErrInvalid), errors.Is(err, agent_domain.ErrSessionInvalid):
 		response.Fail(c, http.StatusBadRequest, agent_domain.ErrSessionInvalid.Error())
 	case errors.Is(err, agent_domain.ErrSessionNotFound):
 		response.Fail(c, http.StatusNotFound, agent_domain.ErrSessionNotFound.Error())
@@ -287,8 +287,14 @@ func finishChat(c *gin.Context, value any, err error) {
 		response.Fail(c, http.StatusConflict, agent_domain.ErrSessionBusy.Error())
 	case errors.Is(err, agent_domain.ErrSessionConflict):
 		response.Fail(c, http.StatusConflict, agent_domain.ErrSessionConflict.Error())
+	case errors.Is(err, agent_domain.ErrPlanUnavailable):
+		response.Fail(c, http.StatusConflict, agent_domain.ErrPlanUnavailable.Error())
+	case errors.Is(err, agent_domain.ErrPlanDecisionRequired):
+		response.Fail(c, http.StatusConflict, agent_domain.ErrPlanDecisionRequired.Error())
 	case errors.Is(err, agent_domain.ErrChatModelUnavailable):
 		response.Fail(c, http.StatusUnprocessableEntity, agent_domain.ErrChatModelUnavailable.Error())
+	case errors.Is(err, agent_domain.ErrCodexReauth):
+		response.Fail(c, http.StatusUnprocessableEntity, agent_domain.ErrCodexReauth.Error())
 	default:
 		logging.Error(c.Request.Context(), "agent.chat.unavailable", agent_domain.ErrSessionUnavailable)
 		response.Fail(c, http.StatusServiceUnavailable, agent_domain.ErrSessionUnavailable.Error())

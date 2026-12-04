@@ -195,7 +195,13 @@ const useWorkspaceState = () => {
     if (reference?.kind === "page") return
     openTab(
       reference
-        ? { id: `file:${reference.name}`, kind: "file", reference }
+        ? {
+            id: reference.id.startsWith("plan:")
+              ? reference.id
+              : `file:${reference.name}`,
+            kind: "file",
+            reference,
+          }
         : { id: "document", kind: "document" }
     )
   }

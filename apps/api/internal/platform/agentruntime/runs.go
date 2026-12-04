@@ -29,9 +29,18 @@ func (c *Client) ExecuteRun(ctx context.Context, input agent_dto.RunInput, emit 
 			SandboxToken:   input.Workspace.SandboxToken,
 		}
 	}
-	stream, err := c.runRPC.ExecuteRun(ctx)
+	open := c.runRPC.ExecuteRun
+	if input.PlanMode {
+		// 规划使用独立 RPC，旧 Runtime 会拒绝该调用，无法降级为具备写权限的普通 Run。
+		open = c.runRPC.ExecutePlan
+	}
+	stream, err := open(ctx)
 	if err != nil {
 		return rpcError(err)
+	}
+	var deadlineUnixMs int64
+	if !input.Deadline.IsZero() {
+		deadlineUnixMs = input.Deadline.UnixMilli()
 	}
 	startReq := &runtime_v1.ExecuteRunRequest{
 		RunId: input.RunID, SessionId: input.SessionID, UserMessageId: input.UserMessageID,
@@ -39,8 +48,8 @@ func (c *Client) ExecuteRun(ctx context.Context, input agent_dto.RunInput, emit 
 			Provider: provider(input.Model.Provider), ModelConfigId: input.Model.ModelConfigID,
 			ModelId: input.Model.ModelID, ConfigRevision: input.Model.ConfigRevision,
 			ConfigJson: input.Model.Config, Checks: input.Model.Checks,
-		}, Context: contextMessages, PromptVersion: input.PromptVersion, DeadlineUnixMs: input.Deadline.UnixMilli(),
-		Workspace: workspace, ApprovalMode: input.ApprovalMode,
+		}, Context: contextMessages, PromptVersion: input.PromptVersion, DeadlineUnixMs: deadlineUnixMs,
+		Workspace: workspace, ApprovalMode: input.ApprovalMode, PlanSteps: input.PlanSteps,
 	}
 	if err := stream.Send(&runtime_v1.RunClientMessage{
 		Payload: &runtime_v1.RunClientMessage_Start{Start: startReq},
@@ -126,6 +135,9 @@ func (c *Client) ExecuteRun(ctx context.Context, input agent_dto.RunInput, emit 
 			event.Type = "cancelled"
 		case *runtime_v1.RuntimeEvent_ToolStart:
 			event.Type = agent_domain.RuntimeEventToolStart
+			if value.ToolStart.GetPreparing() {
+				event.Type = agent_domain.RuntimeEventToolPreparing
+			}
 			event.ToolCallID = value.ToolStart.GetToolCallId()
 			event.ToolName = value.ToolStart.GetToolName()
 			event.ToolArgs = value.ToolStart.GetArgsJson()
@@ -140,6 +152,10 @@ func (c *Client) ExecuteRun(ctx context.Context, input agent_dto.RunInput, emit 
 			event.ToolName = value.ToolEnd.GetToolName()
 			event.ToolOutput = value.ToolEnd.GetOutput()
 			event.ToolIsError = value.ToolEnd.GetIsError()
+		case *runtime_v1.RuntimeEvent_PlanStepUpdate:
+			event.Type = agent_domain.RuntimeEventPlanStep
+			event.PlanStep = int(value.PlanStepUpdate.GetStep())
+			event.StepStatus = value.PlanStepUpdate.GetStatus()
 		default:
 			return agent_domain.ErrUnavailable
 		}

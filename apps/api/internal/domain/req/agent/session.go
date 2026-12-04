@@ -33,6 +33,10 @@ type SendMessageRequest struct {
 	ModelConfigID   int64  `json:"modelConfigId,string" binding:"required,gt=0"`
 	Text            string `json:"text" binding:"required,max=8000"`
 	ApprovalMode    string `json:"approvalMode,omitempty" binding:"omitempty,oneof=ask auto full"`
+	ReasoningEffort string `json:"reasoningEffort,omitempty" binding:"omitempty,oneof=off minimal low medium high xhigh"`
+	PlanMode        bool   `json:"planMode,omitempty"`
+	PlanRunID       *int64 `json:"planRunId,string,omitempty" binding:"omitempty,gt=0"`
+	DiscardPlan     bool   `json:"discardPlan,omitempty"`
 }
 
 type ResolveApprovalRequest struct {

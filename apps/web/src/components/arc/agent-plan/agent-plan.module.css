@@ -1,14 +1,22 @@
-/* Arc (uiarc.dev) AgentPlan 卡片样式：草稿编辑/拖拽、运行进度线、子步骤、暂停/失败重试、完成总结 */
+/* Arc (uiarc.dev) AgentPlan 卡片样式：运行进度线、步骤列表、子活动折叠与底部状态条 */
 .card {
   --plan-surface: var(--card);
   --plan-muted: color-mix(in oklab, var(--muted) 72%, var(--background));
   --plan-border: var(--border);
-  --plan-border-strong: color-mix(in oklab, var(--foreground) 18%, var(--border));
+  --plan-border-strong: color-mix(
+    in oklab,
+    var(--foreground) 18%,
+    var(--border)
+  );
   --plan-hover: color-mix(in oklab, var(--foreground) 5.5%, transparent);
-  --plan-fast: 160ms;
+  --plan-fast: 150ms;
   --plan-ease: cubic-bezier(0.2, 0, 0, 1);
 
+  display: flex;
   width: 100%;
+  min-height: 0;
+  min-width: 0;
+  flex-direction: column;
   overflow: hidden;
   border: 1px solid var(--plan-border);
   border-radius: 16px;
@@ -19,6 +27,7 @@
 
 .header {
   display: flex;
+  flex-shrink: 0;
   flex-direction: column;
   gap: 4px;
   padding: 10px 12px;
@@ -53,15 +62,13 @@
   transition: color var(--plan-fast) var(--plan-ease);
 }
 
-.headerToggle:hover {
-  color: var(--foreground);
+.headerToggle:focus-visible {
+  outline: 2px solid var(--ring);
+  outline-offset: 2px;
 }
 
-.headerActions {
-  display: inline-flex;
-  flex: none;
-  align-items: center;
-  gap: 2px;
+.headerToggle:hover {
+  color: var(--foreground);
 }
 
 .headerChevron {
@@ -85,12 +92,14 @@
   font-size: 14px;
   font-weight: 500;
   line-height: 1.4;
+  overflow-wrap: anywhere;
 }
 
 .progressTrack {
   position: relative;
   height: 2px;
   width: 100%;
+  flex-shrink: 0;
   overflow: hidden;
   background: var(--plan-muted);
 }
@@ -102,8 +111,16 @@
   background: var(--foreground);
 }
 
+.content {
+  display: flex;
+  min-height: 0;
+  flex-direction: column;
+  overflow: hidden;
+}
+
 .body {
   display: flex;
+  min-height: 0;
   flex-direction: column;
   padding: 6px 8px;
 }
@@ -122,10 +139,6 @@
   transition: background-color var(--plan-fast) var(--plan-ease);
 }
 
-.stepItem[data-inserted="true"] {
-  background: color-mix(in oklab, var(--primary) 6%, transparent);
-}
-
 .stepGrid {
   display: grid;
   grid-template-columns: 24px minmax(0, 1fr) auto;
@@ -140,29 +153,6 @@
   height: 22px;
   place-items: center;
   color: var(--muted-foreground);
-}
-
-.grip {
-  display: inline-grid;
-  width: 22px;
-  height: 22px;
-  place-items: center;
-  border: 0;
-  border-radius: 6px;
-  background: transparent;
-  color: var(--muted-foreground);
-  cursor: grab;
-  transition: background-color var(--plan-fast) var(--plan-ease),
-    color var(--plan-fast) var(--plan-ease);
-}
-
-.grip:hover {
-  background: var(--plan-hover);
-  color: var(--foreground);
-}
-
-.grip:active {
-  cursor: grabbing;
 }
 
 .ringPending {
@@ -185,13 +175,6 @@
   to {
     transform: rotate(360deg);
   }
-}
-
-.ringSkipped {
-  width: 14px;
-  height: 14px;
-  border: 1.5px dashed var(--plan-border-strong);
-  border-radius: 9999px;
 }
 
 .doneDisc {
@@ -221,26 +204,6 @@
   gap: 4px;
 }
 
-.stepInput {
-  width: 100%;
-  min-width: 0;
-  padding: 1px 4px;
-  margin: -1px -4px;
-  border: 0;
-  border-radius: 6px;
-  background: transparent;
-  color: var(--foreground);
-  font-size: 13px;
-  line-height: 1.5;
-  transition: background-color var(--plan-fast) var(--plan-ease);
-}
-
-.stepInput:hover,
-.stepInput:focus {
-  background: var(--plan-muted);
-  outline: none;
-}
-
 .stepTitle {
   color: var(--foreground);
   font-size: 13px;
@@ -250,19 +213,6 @@
 
 .stepTitleDone {
   color: var(--muted-foreground);
-}
-
-.stepTitleSkipped {
-  color: var(--muted-foreground);
-  text-decoration: line-through;
-}
-
-.stepNote {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  color: var(--muted-foreground);
-  font-size: 11px;
 }
 
 .substeps {
@@ -283,20 +233,6 @@
   line-height: 1.4;
 }
 
-.errorBox {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-  margin-top: 4px;
-  padding: 6px 8px;
-  border: 1px solid color-mix(in oklab, var(--destructive) 30%, var(--plan-border));
-  border-radius: 8px;
-  background: color-mix(in oklab, var(--destructive) 6%, var(--plan-surface));
-  font-size: 12px;
-}
-
 .trailCell {
   display: inline-flex;
   height: 22px;
@@ -307,54 +243,20 @@
   font-variant-numeric: tabular-nums;
 }
 
-.removeBtn {
-  display: inline-grid;
-  width: 22px;
-  height: 22px;
-  place-items: center;
-  padding: 0;
-  border: 0;
-  border-radius: 6px;
-  background: transparent;
-  color: var(--muted-foreground);
-  opacity: 0;
-  cursor: pointer;
-  transition: opacity var(--plan-fast) var(--plan-ease),
-    background-color var(--plan-fast) var(--plan-ease),
-    color var(--plan-fast) var(--plan-ease);
-}
-
-.stepItem:hover .removeBtn,
-.stepItem:focus-within .removeBtn {
-  opacity: 1;
-}
-
-.removeBtn:hover {
-  background: var(--plan-hover);
-  color: var(--foreground);
-}
-
-.addStepBtn {
-  display: inline-flex;
-  width: fit-content;
-  height: 28px;
+.errorBox {
+  display: flex;
+  flex-wrap: wrap;
   align-items: center;
-  gap: 6px;
-  margin: 2px 6px 4px;
-  padding: 0 8px;
-  border: 0;
+  justify-content: space-between;
+  gap: 8px;
+  margin-top: 4px;
+  padding: 6px 8px;
+  border: 1px solid
+    color-mix(in oklab, var(--destructive) 30%, var(--plan-border));
   border-radius: 8px;
-  background: transparent;
-  color: var(--muted-foreground);
+  background: color-mix(in oklab, var(--destructive) 6%, var(--plan-surface));
+  color: var(--destructive);
   font-size: 12px;
-  cursor: pointer;
-  transition: background-color var(--plan-fast) var(--plan-ease),
-    color var(--plan-fast) var(--plan-ease);
-}
-
-.addStepBtn:hover {
-  background: var(--plan-hover);
-  color: var(--foreground);
 }
 
 .footer {
@@ -363,7 +265,7 @@
   align-items: center;
   justify-content: space-between;
   gap: 8px;
-  padding: 10px 14px;
+  padding: 8px 14px;
   border-top: 1px solid var(--plan-border);
   background: color-mix(in oklab, var(--muted) 45%, var(--card));
 }
@@ -376,24 +278,14 @@
   line-height: 1.45;
 }
 
-.footerActions {
-  display: inline-flex;
-  flex: none;
-  align-items: center;
-  gap: 6px;
-  margin-left: auto;
-}
-
 @media (prefers-reduced-motion: reduce) {
   .ringActive {
     animation: none;
   }
 
   .stepItem,
-  .grip,
-  .stepInput,
-  .removeBtn,
-  .addStepBtn {
+  .headerToggle,
+  .headerChevron {
     transition: none;
   }
 }

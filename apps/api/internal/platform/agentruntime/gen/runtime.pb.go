@@ -734,6 +734,7 @@ type ExecuteRunRequest struct {
 	DeadlineUnixMs     int64                  `protobuf:"varint,8,opt,name=deadline_unix_ms,json=deadlineUnixMs,proto3" json:"deadline_unix_ms,omitempty"`
 	Workspace          *WorkspaceBinding      `protobuf:"bytes,9,opt,name=workspace,proto3" json:"workspace,omitempty"`
 	ApprovalMode       string                 `protobuf:"bytes,10,opt,name=approval_mode,json=approvalMode,proto3" json:"approval_mode,omitempty"` // "ask" | "auto" | "full"
+	PlanSteps          []string               `protobuf:"bytes,11,rep,name=plan_steps,json=planSteps,proto3" json:"plan_steps,omitempty"`
 	unknownFields      protoimpl.UnknownFields
 	sizeCache          protoimpl.SizeCache
 }
@@ -836,6 +837,13 @@ func (x *ExecuteRunRequest) GetApprovalMode() string {
 		return x.ApprovalMode
 	}
 	return ""
+}
+
+func (x *ExecuteRunRequest) GetPlanSteps() []string {
+	if x != nil {
+		return x.PlanSteps
+	}
+	return nil
 }
 
 type ContextMessage struct {
@@ -985,6 +993,7 @@ type RuntimeEvent struct {
 	//	*RuntimeEvent_ToolEnd
 	//	*RuntimeEvent_SandboxLeaseRequest
 	//	*RuntimeEvent_ToolApprovalRequest
+	//	*RuntimeEvent_PlanStepUpdate
 	Payload       isRuntimeEvent_Payload `protobuf_oneof:"payload"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
@@ -1156,6 +1165,15 @@ func (x *RuntimeEvent) GetToolApprovalRequest() *ToolApprovalRequest {
 	return nil
 }
 
+func (x *RuntimeEvent) GetPlanStepUpdate() *RunPlanStepUpdate {
+	if x != nil {
+		if x, ok := x.Payload.(*RuntimeEvent_PlanStepUpdate); ok {
+			return x.PlanStepUpdate
+		}
+	}
+	return nil
+}
+
 type isRuntimeEvent_Payload interface {
 	isRuntimeEvent_Payload()
 }
@@ -1208,6 +1226,10 @@ type RuntimeEvent_ToolApprovalRequest struct {
 	ToolApprovalRequest *ToolApprovalRequest `protobuf:"bytes,15,opt,name=tool_approval_request,json=toolApprovalRequest,proto3,oneof"`
 }
 
+type RuntimeEvent_PlanStepUpdate struct {
+	PlanStepUpdate *RunPlanStepUpdate `protobuf:"bytes,16,opt,name=plan_step_update,json=planStepUpdate,proto3,oneof"`
+}
+
 func (*RuntimeEvent_Started) isRuntimeEvent_Payload() {}
 
 func (*RuntimeEvent_TextDelta) isRuntimeEvent_Payload() {}
@@ -1231,6 +1253,8 @@ func (*RuntimeEvent_ToolEnd) isRuntimeEvent_Payload() {}
 func (*RuntimeEvent_SandboxLeaseRequest) isRuntimeEvent_Payload() {}
 
 func (*RuntimeEvent_ToolApprovalRequest) isRuntimeEvent_Payload() {}
+
+func (*RuntimeEvent_PlanStepUpdate) isRuntimeEvent_Payload() {}
 
 type RunStarted struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
@@ -1735,6 +1759,7 @@ type RunToolStart struct {
 	ToolCallId    string                 `protobuf:"bytes,1,opt,name=tool_call_id,json=toolCallId,proto3" json:"tool_call_id,omitempty"`
 	ToolName      string                 `protobuf:"bytes,2,opt,name=tool_name,json=toolName,proto3" json:"tool_name,omitempty"`
 	ArgsJson      string                 `protobuf:"bytes,3,opt,name=args_json,json=argsJson,proto3" json:"args_json,omitempty"`
+	Preparing     bool                   `protobuf:"varint,4,opt,name=preparing,proto3" json:"preparing,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -1790,6 +1815,65 @@ func (x *RunToolStart) GetArgsJson() string {
 	return ""
 }
 
+func (x *RunToolStart) GetPreparing() bool {
+	if x != nil {
+		return x.Preparing
+	}
+	return false
+}
+
+type RunPlanStepUpdate struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Step          int32                  `protobuf:"varint,1,opt,name=step,proto3" json:"step,omitempty"` // 1-based position in the confirmed plan
+	Status        string                 `protobuf:"bytes,2,opt,name=status,proto3" json:"status,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *RunPlanStepUpdate) Reset() {
+	*x = RunPlanStepUpdate{}
+	mi := &file_runtime_proto_msgTypes[26]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *RunPlanStepUpdate) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*RunPlanStepUpdate) ProtoMessage() {}
+
+func (x *RunPlanStepUpdate) ProtoReflect() protoreflect.Message {
+	mi := &file_runtime_proto_msgTypes[26]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use RunPlanStepUpdate.ProtoReflect.Descriptor instead.
+func (*RunPlanStepUpdate) Descriptor() ([]byte, []int) {
+	return file_runtime_proto_rawDescGZIP(), []int{26}
+}
+
+func (x *RunPlanStepUpdate) GetStep() int32 {
+	if x != nil {
+		return x.Step
+	}
+	return 0
+}
+
+func (x *RunPlanStepUpdate) GetStatus() string {
+	if x != nil {
+		return x.Status
+	}
+	return ""
+}
+
 type RunToolUpdate struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	ToolCallId    string                 `protobuf:"bytes,1,opt,name=tool_call_id,json=toolCallId,proto3" json:"tool_call_id,omitempty"`
@@ -1801,7 +1885,7 @@ type RunToolUpdate struct {
 
 func (x *RunToolUpdate) Reset() {
 	*x = RunToolUpdate{}
-	mi := &file_runtime_proto_msgTypes[26]
+	mi := &file_runtime_proto_msgTypes[27]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1813,7 +1897,7 @@ func (x *RunToolUpdate) String() string {
 func (*RunToolUpdate) ProtoMessage() {}
 
 func (x *RunToolUpdate) ProtoReflect() protoreflect.Message {
-	mi := &file_runtime_proto_msgTypes[26]
+	mi := &file_runtime_proto_msgTypes[27]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1826,7 +1910,7 @@ func (x *RunToolUpdate) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RunToolUpdate.ProtoReflect.Descriptor instead.
 func (*RunToolUpdate) Descriptor() ([]byte, []int) {
-	return file_runtime_proto_rawDescGZIP(), []int{26}
+	return file_runtime_proto_rawDescGZIP(), []int{27}
 }
 
 func (x *RunToolUpdate) GetToolCallId() string {
@@ -1862,7 +1946,7 @@ type RunToolEnd struct {
 
 func (x *RunToolEnd) Reset() {
 	*x = RunToolEnd{}
-	mi := &file_runtime_proto_msgTypes[27]
+	mi := &file_runtime_proto_msgTypes[28]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1874,7 +1958,7 @@ func (x *RunToolEnd) String() string {
 func (*RunToolEnd) ProtoMessage() {}
 
 func (x *RunToolEnd) ProtoReflect() protoreflect.Message {
-	mi := &file_runtime_proto_msgTypes[27]
+	mi := &file_runtime_proto_msgTypes[28]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1887,7 +1971,7 @@ func (x *RunToolEnd) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RunToolEnd.ProtoReflect.Descriptor instead.
 func (*RunToolEnd) Descriptor() ([]byte, []int) {
-	return file_runtime_proto_rawDescGZIP(), []int{27}
+	return file_runtime_proto_rawDescGZIP(), []int{28}
 }
 
 func (x *RunToolEnd) GetToolCallId() string {
@@ -1930,7 +2014,7 @@ type ToolApprovalRequest struct {
 
 func (x *ToolApprovalRequest) Reset() {
 	*x = ToolApprovalRequest{}
-	mi := &file_runtime_proto_msgTypes[28]
+	mi := &file_runtime_proto_msgTypes[29]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1942,7 +2026,7 @@ func (x *ToolApprovalRequest) String() string {
 func (*ToolApprovalRequest) ProtoMessage() {}
 
 func (x *ToolApprovalRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_runtime_proto_msgTypes[28]
+	mi := &file_runtime_proto_msgTypes[29]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1955,7 +2039,7 @@ func (x *ToolApprovalRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ToolApprovalRequest.ProtoReflect.Descriptor instead.
 func (*ToolApprovalRequest) Descriptor() ([]byte, []int) {
-	return file_runtime_proto_rawDescGZIP(), []int{28}
+	return file_runtime_proto_rawDescGZIP(), []int{29}
 }
 
 func (x *ToolApprovalRequest) GetApprovalId() string {
@@ -1997,7 +2081,7 @@ type ToolApprovalDecision struct {
 
 func (x *ToolApprovalDecision) Reset() {
 	*x = ToolApprovalDecision{}
-	mi := &file_runtime_proto_msgTypes[29]
+	mi := &file_runtime_proto_msgTypes[30]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2009,7 +2093,7 @@ func (x *ToolApprovalDecision) String() string {
 func (*ToolApprovalDecision) ProtoMessage() {}
 
 func (x *ToolApprovalDecision) ProtoReflect() protoreflect.Message {
-	mi := &file_runtime_proto_msgTypes[29]
+	mi := &file_runtime_proto_msgTypes[30]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2022,7 +2106,7 @@ func (x *ToolApprovalDecision) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ToolApprovalDecision.ProtoReflect.Descriptor instead.
 func (*ToolApprovalDecision) Descriptor() ([]byte, []int) {
-	return file_runtime_proto_rawDescGZIP(), []int{29}
+	return file_runtime_proto_rawDescGZIP(), []int{30}
 }
 
 func (x *ToolApprovalDecision) GetApprovalId() string {
@@ -2102,7 +2186,7 @@ const file_runtime_proto_rawDesc = "" +
 	"request_id\x18\x01 \x01(\tR\trequestId\x12\x19\n" +
 	"\bbase_url\x18\x02 \x01(\tR\abaseUrl\x12\x14\n" +
 	"\x05token\x18\x03 \x01(\tR\x05token\x12\x14\n" +
-	"\x05error\x18\x04 \x01(\tR\x05error\"\xd4\x03\n" +
+	"\x05error\x18\x04 \x01(\tR\x05error\"\xf3\x03\n" +
 	"\x11ExecuteRunRequest\x12\x15\n" +
 	"\x06run_id\x18\x01 \x01(\tR\x05runId\x12\x1d\n" +
 	"\n" +
@@ -2115,7 +2199,9 @@ const file_runtime_proto_rawDesc = "" +
 	"\x10deadline_unix_ms\x18\b \x01(\x03R\x0edeadlineUnixMs\x12B\n" +
 	"\tworkspace\x18\t \x01(\v2$.workbench.agent.v1.WorkspaceBindingR\tworkspace\x12#\n" +
 	"\rapproval_mode\x18\n" +
-	" \x01(\tR\fapprovalMode\"z\n" +
+	" \x01(\tR\fapprovalMode\x12\x1d\n" +
+	"\n" +
+	"plan_steps\x18\v \x03(\tR\tplanSteps\"z\n" +
 	"\x0eContextMessage\x12\x1d\n" +
 	"\n" +
 	"message_id\x18\x01 \x01(\tR\tmessageId\x12\x12\n" +
@@ -2125,7 +2211,7 @@ const file_runtime_proto_rawDesc = "" +
 	"\x04type\x18\x01 \x01(\tR\x04type\x12\x12\n" +
 	"\x04text\x18\x02 \x01(\tR\x04text\x12\x12\n" +
 	"\x04name\x18\x03 \x01(\tR\x04name\x12\x12\n" +
-	"\x04href\x18\x04 \x01(\tR\x04href\"\xb4\a\n" +
+	"\x04href\x18\x04 \x01(\tR\x04href\"\x87\b\n" +
 	"\fRuntimeEvent\x12%\n" +
 	"\x0eschema_version\x18\x01 \x01(\x05R\rschemaVersion\x12\x15\n" +
 	"\x06run_id\x18\x02 \x01(\tR\x05runId\x12\x1f\n" +
@@ -2147,7 +2233,8 @@ const file_runtime_proto_rawDesc = "" +
 	"toolUpdate\x12;\n" +
 	"\btool_end\x18\r \x01(\v2\x1e.workbench.agent.v1.RunToolEndH\x00R\atoolEnd\x12]\n" +
 	"\x15sandbox_lease_request\x18\x0e \x01(\v2'.workbench.agent.v1.SandboxLeaseRequestH\x00R\x13sandboxLeaseRequest\x12]\n" +
-	"\x15tool_approval_request\x18\x0f \x01(\v2'.workbench.agent.v1.ToolApprovalRequestH\x00R\x13toolApprovalRequestB\t\n" +
+	"\x15tool_approval_request\x18\x0f \x01(\v2'.workbench.agent.v1.ToolApprovalRequestH\x00R\x13toolApprovalRequest\x12Q\n" +
+	"\x10plan_step_update\x18\x10 \x01(\v2%.workbench.agent.v1.RunPlanStepUpdateH\x00R\x0eplanStepUpdateB\t\n" +
 	"\apayload\"\f\n" +
 	"\n" +
 	"RunStarted\"A\n" +
@@ -2177,12 +2264,16 @@ const file_runtime_proto_rawDesc = "" +
 	"\x10storage_base_url\x18\x03 \x01(\tR\x0estorageBaseUrl\x12#\n" +
 	"\rstorage_token\x18\x04 \x01(\tR\fstorageToken\x12(\n" +
 	"\x10sandbox_base_url\x18\x05 \x01(\tR\x0esandboxBaseUrl\x12#\n" +
-	"\rsandbox_token\x18\x06 \x01(\tR\fsandboxToken\"j\n" +
+	"\rsandbox_token\x18\x06 \x01(\tR\fsandboxToken\"\x88\x01\n" +
 	"\fRunToolStart\x12 \n" +
 	"\ftool_call_id\x18\x01 \x01(\tR\n" +
 	"toolCallId\x12\x1b\n" +
 	"\ttool_name\x18\x02 \x01(\tR\btoolName\x12\x1b\n" +
-	"\targs_json\x18\x03 \x01(\tR\bargsJson\"d\n" +
+	"\targs_json\x18\x03 \x01(\tR\bargsJson\x12\x1c\n" +
+	"\tpreparing\x18\x04 \x01(\bR\tpreparing\"?\n" +
+	"\x11RunPlanStepUpdate\x12\x12\n" +
+	"\x04step\x18\x01 \x01(\x05R\x04step\x12\x16\n" +
+	"\x06status\x18\x02 \x01(\tR\x06status\"d\n" +
 	"\rRunToolUpdate\x12 \n" +
 	"\ftool_call_id\x18\x01 \x01(\tR\n" +
 	"toolCallId\x12\x1b\n" +
@@ -2212,11 +2303,12 @@ const file_runtime_proto_rawDesc = "" +
 	"\n" +
 	"ListModels\x12$.workbench.agent.v1.ProviderSnapshot\x1a#.workbench.agent.v1.CatalogResponse\x12V\n" +
 	"\fTestProvider\x12$.workbench.agent.v1.ProviderSnapshot\x1a .workbench.agent.v1.TestResponse\x12P\n" +
-	"\tTestModel\x12!.workbench.agent.v1.ModelSnapshot\x1a .workbench.agent.v1.TestResponse2\xc0\x01\n" +
+	"\tTestModel\x12!.workbench.agent.v1.ModelSnapshot\x1a .workbench.agent.v1.TestResponse2\x9b\x02\n" +
 	"\n" +
 	"RunRuntime\x12X\n" +
 	"\n" +
-	"ExecuteRun\x12$.workbench.agent.v1.RunClientMessage\x1a .workbench.agent.v1.RuntimeEvent(\x010\x01\x12X\n" +
+	"ExecuteRun\x12$.workbench.agent.v1.RunClientMessage\x1a .workbench.agent.v1.RuntimeEvent(\x010\x01\x12Y\n" +
+	"\vExecutePlan\x12$.workbench.agent.v1.RunClientMessage\x1a .workbench.agent.v1.RuntimeEvent(\x010\x01\x12X\n" +
 	"\tCancelRun\x12$.workbench.agent.v1.CancelRunRequest\x1a%.workbench.agent.v1.CancelRunResponseBSZQgithub.com/devin/oh-my-workbench/api/internal/platform/agentruntime/gen;runtimev1b\x06proto3"
 
 var (
@@ -2231,7 +2323,7 @@ func file_runtime_proto_rawDescGZIP() []byte {
 	return file_runtime_proto_rawDescData
 }
 
-var file_runtime_proto_msgTypes = make([]protoimpl.MessageInfo, 30)
+var file_runtime_proto_msgTypes = make([]protoimpl.MessageInfo, 31)
 var file_runtime_proto_goTypes = []any{
 	(*HealthRequest)(nil),        // 0: workbench.agent.v1.HealthRequest
 	(*HealthResponse)(nil),       // 1: workbench.agent.v1.HealthResponse
@@ -2259,10 +2351,11 @@ var file_runtime_proto_goTypes = []any{
 	(*CancelRunResponse)(nil),    // 23: workbench.agent.v1.CancelRunResponse
 	(*WorkspaceBinding)(nil),     // 24: workbench.agent.v1.WorkspaceBinding
 	(*RunToolStart)(nil),         // 25: workbench.agent.v1.RunToolStart
-	(*RunToolUpdate)(nil),        // 26: workbench.agent.v1.RunToolUpdate
-	(*RunToolEnd)(nil),           // 27: workbench.agent.v1.RunToolEnd
-	(*ToolApprovalRequest)(nil),  // 28: workbench.agent.v1.ToolApprovalRequest
-	(*ToolApprovalDecision)(nil), // 29: workbench.agent.v1.ToolApprovalDecision
+	(*RunPlanStepUpdate)(nil),    // 26: workbench.agent.v1.RunPlanStepUpdate
+	(*RunToolUpdate)(nil),        // 27: workbench.agent.v1.RunToolUpdate
+	(*RunToolEnd)(nil),           // 28: workbench.agent.v1.RunToolEnd
+	(*ToolApprovalRequest)(nil),  // 29: workbench.agent.v1.ToolApprovalRequest
+	(*ToolApprovalDecision)(nil), // 30: workbench.agent.v1.ToolApprovalDecision
 }
 var file_runtime_proto_depIdxs = []int32{
 	2,  // 0: workbench.agent.v1.ModelSnapshot.provider:type_name -> workbench.agent.v1.ProviderSnapshot
@@ -2270,7 +2363,7 @@ var file_runtime_proto_depIdxs = []int32{
 	6,  // 2: workbench.agent.v1.TestResponse.checks:type_name -> workbench.agent.v1.TestCheck
 	11, // 3: workbench.agent.v1.RunClientMessage.start:type_name -> workbench.agent.v1.ExecuteRunRequest
 	10, // 4: workbench.agent.v1.RunClientMessage.sandbox_lease:type_name -> workbench.agent.v1.SandboxLeaseResponse
-	29, // 5: workbench.agent.v1.RunClientMessage.tool_approval:type_name -> workbench.agent.v1.ToolApprovalDecision
+	30, // 5: workbench.agent.v1.RunClientMessage.tool_approval:type_name -> workbench.agent.v1.ToolApprovalDecision
 	3,  // 6: workbench.agent.v1.ExecuteRunRequest.model:type_name -> workbench.agent.v1.ModelSnapshot
 	12, // 7: workbench.agent.v1.ExecuteRunRequest.context:type_name -> workbench.agent.v1.ContextMessage
 	24, // 8: workbench.agent.v1.ExecuteRunRequest.workspace:type_name -> workbench.agent.v1.WorkspaceBinding
@@ -2283,27 +2376,30 @@ var file_runtime_proto_depIdxs = []int32{
 	20, // 15: workbench.agent.v1.RuntimeEvent.failed:type_name -> workbench.agent.v1.RunFailed
 	21, // 16: workbench.agent.v1.RuntimeEvent.cancelled:type_name -> workbench.agent.v1.RunCancelled
 	25, // 17: workbench.agent.v1.RuntimeEvent.tool_start:type_name -> workbench.agent.v1.RunToolStart
-	26, // 18: workbench.agent.v1.RuntimeEvent.tool_update:type_name -> workbench.agent.v1.RunToolUpdate
-	27, // 19: workbench.agent.v1.RuntimeEvent.tool_end:type_name -> workbench.agent.v1.RunToolEnd
+	27, // 18: workbench.agent.v1.RuntimeEvent.tool_update:type_name -> workbench.agent.v1.RunToolUpdate
+	28, // 19: workbench.agent.v1.RuntimeEvent.tool_end:type_name -> workbench.agent.v1.RunToolEnd
 	9,  // 20: workbench.agent.v1.RuntimeEvent.sandbox_lease_request:type_name -> workbench.agent.v1.SandboxLeaseRequest
-	28, // 21: workbench.agent.v1.RuntimeEvent.tool_approval_request:type_name -> workbench.agent.v1.ToolApprovalRequest
-	0,  // 22: workbench.agent.v1.ModelRuntime.Health:input_type -> workbench.agent.v1.HealthRequest
-	2,  // 23: workbench.agent.v1.ModelRuntime.ListModels:input_type -> workbench.agent.v1.ProviderSnapshot
-	2,  // 24: workbench.agent.v1.ModelRuntime.TestProvider:input_type -> workbench.agent.v1.ProviderSnapshot
-	3,  // 25: workbench.agent.v1.ModelRuntime.TestModel:input_type -> workbench.agent.v1.ModelSnapshot
-	8,  // 26: workbench.agent.v1.RunRuntime.ExecuteRun:input_type -> workbench.agent.v1.RunClientMessage
-	22, // 27: workbench.agent.v1.RunRuntime.CancelRun:input_type -> workbench.agent.v1.CancelRunRequest
-	1,  // 28: workbench.agent.v1.ModelRuntime.Health:output_type -> workbench.agent.v1.HealthResponse
-	5,  // 29: workbench.agent.v1.ModelRuntime.ListModels:output_type -> workbench.agent.v1.CatalogResponse
-	7,  // 30: workbench.agent.v1.ModelRuntime.TestProvider:output_type -> workbench.agent.v1.TestResponse
-	7,  // 31: workbench.agent.v1.ModelRuntime.TestModel:output_type -> workbench.agent.v1.TestResponse
-	14, // 32: workbench.agent.v1.RunRuntime.ExecuteRun:output_type -> workbench.agent.v1.RuntimeEvent
-	23, // 33: workbench.agent.v1.RunRuntime.CancelRun:output_type -> workbench.agent.v1.CancelRunResponse
-	28, // [28:34] is the sub-list for method output_type
-	22, // [22:28] is the sub-list for method input_type
-	22, // [22:22] is the sub-list for extension type_name
-	22, // [22:22] is the sub-list for extension extendee
-	0,  // [0:22] is the sub-list for field type_name
+	29, // 21: workbench.agent.v1.RuntimeEvent.tool_approval_request:type_name -> workbench.agent.v1.ToolApprovalRequest
+	26, // 22: workbench.agent.v1.RuntimeEvent.plan_step_update:type_name -> workbench.agent.v1.RunPlanStepUpdate
+	0,  // 23: workbench.agent.v1.ModelRuntime.Health:input_type -> workbench.agent.v1.HealthRequest
+	2,  // 24: workbench.agent.v1.ModelRuntime.ListModels:input_type -> workbench.agent.v1.ProviderSnapshot
+	2,  // 25: workbench.agent.v1.ModelRuntime.TestProvider:input_type -> workbench.agent.v1.ProviderSnapshot
+	3,  // 26: workbench.agent.v1.ModelRuntime.TestModel:input_type -> workbench.agent.v1.ModelSnapshot
+	8,  // 27: workbench.agent.v1.RunRuntime.ExecuteRun:input_type -> workbench.agent.v1.RunClientMessage
+	8,  // 28: workbench.agent.v1.RunRuntime.ExecutePlan:input_type -> workbench.agent.v1.RunClientMessage
+	22, // 29: workbench.agent.v1.RunRuntime.CancelRun:input_type -> workbench.agent.v1.CancelRunRequest
+	1,  // 30: workbench.agent.v1.ModelRuntime.Health:output_type -> workbench.agent.v1.HealthResponse
+	5,  // 31: workbench.agent.v1.ModelRuntime.ListModels:output_type -> workbench.agent.v1.CatalogResponse
+	7,  // 32: workbench.agent.v1.ModelRuntime.TestProvider:output_type -> workbench.agent.v1.TestResponse
+	7,  // 33: workbench.agent.v1.ModelRuntime.TestModel:output_type -> workbench.agent.v1.TestResponse
+	14, // 34: workbench.agent.v1.RunRuntime.ExecuteRun:output_type -> workbench.agent.v1.RuntimeEvent
+	14, // 35: workbench.agent.v1.RunRuntime.ExecutePlan:output_type -> workbench.agent.v1.RuntimeEvent
+	23, // 36: workbench.agent.v1.RunRuntime.CancelRun:output_type -> workbench.agent.v1.CancelRunResponse
+	30, // [30:37] is the sub-list for method output_type
+	23, // [23:30] is the sub-list for method input_type
+	23, // [23:23] is the sub-list for extension type_name
+	23, // [23:23] is the sub-list for extension extendee
+	0,  // [0:23] is the sub-list for field type_name
 }
 
 func init() { file_runtime_proto_init() }
@@ -2329,6 +2425,7 @@ func file_runtime_proto_init() {
 		(*RuntimeEvent_ToolEnd)(nil),
 		(*RuntimeEvent_SandboxLeaseRequest)(nil),
 		(*RuntimeEvent_ToolApprovalRequest)(nil),
+		(*RuntimeEvent_PlanStepUpdate)(nil),
 	}
 	type x struct{}
 	out := protoimpl.TypeBuilder{
@@ -2336,7 +2433,7 @@ func file_runtime_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_runtime_proto_rawDesc), len(file_runtime_proto_rawDesc)),
 			NumEnums:      0,
-			NumMessages:   30,
+			NumMessages:   31,
 			NumExtensions: 0,
 			NumServices:   2,
 		},

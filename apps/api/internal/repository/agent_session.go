@@ -2,6 +2,7 @@ package repository
 
 import (
 	"context"
+	"database/sql"
 	"encoding/json"
 	"time"
 
@@ -30,6 +31,13 @@ func (AgentSession) TableName() string { return "omw_agent_session" }
 
 // AgentSessionRepository 通过 Store 装配，会话存取与事务方法后续按业务入口补充。
 type AgentSessionRepository struct{ *Store }
+
+// ReadSnapshot 在同一个数据库视图中读取消息、Run 和事件水位。
+func (r *AgentSessionRepository) ReadSnapshot(ctx context.Context, fn func(*Store) error) error {
+	return agentStorageError(r.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		return fn(New(tx, r.rdb))
+	}, &sql.TxOptions{Isolation: sql.LevelRepeatableRead, ReadOnly: true}))
+}
 
 func (r *AgentSessionRepository) Write(ctx context.Context, fn func(*Store) error) error {
 	return agentStorageError(r.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {

@@ -1,14 +1,18 @@
 import { z } from "zod"
 import type { ToolPart } from "@/components/ai-elements/tool"
 
-export const REASONING_EFFORTS = ["off", "low", "medium", "high"] as const
+export const REASONING_EFFORTS = [
+  "off",
+  "minimal",
+  "low",
+  "medium",
+  "high",
+  "xhigh",
+] as const
 export type ReasoningEffort = (typeof REASONING_EFFORTS)[number]
 
 export const APPROVAL_MODES = ["ask", "auto", "full"] as const
 export type ApprovalMode = (typeof APPROVAL_MODES)[number]
-
-export const PLAN_PHASES = ["idle", "proposed", "executing"] as const
-export type PlanPhase = (typeof PLAN_PHASES)[number]
 
 const referenceSchema = z.discriminatedUnion("kind", [
   z.object({
@@ -46,8 +50,6 @@ export const sessionSchema = z.object({
   workspaceId: z.string().max(100).optional(),
   pinned: z.boolean().optional(),
   planMode: z.boolean().optional(),
-  planPhase: z.enum(PLAN_PHASES).optional(),
-  planGoal: z.string().max(400).optional(),
   steerQueue: z.array(steerItemSchema).max(5).optional(),
   references: z.array(referenceSchema).max(8),
   messages: z
@@ -182,7 +184,6 @@ type AgentAction =
   | { type: "reasoning"; id: string; value: ReasoningEffort }
   | { type: "approvalMode"; id: string; value: ApprovalMode }
   | { type: "planMode"; id: string; value: boolean }
-  | { type: "planPhase"; id: string; value: PlanPhase; goal?: string }
   | {
       type: "updatePlan"
       id: string
@@ -293,12 +294,6 @@ export const agentReducer = (
           return { ...session, pinned: !session.pinned }
         case "planMode":
           return { ...session, planMode: action.value }
-        case "planPhase":
-          return {
-            ...session,
-            planPhase: action.value,
-            ...(action.goal !== undefined ? { planGoal: action.goal } : {}),
-          }
         case "updatePlan":
           return {
             ...session,

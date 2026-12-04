@@ -12,6 +12,17 @@ const provider = z.object({
   configRevision: z.number().int().positive(),
 })
 const providerDetail = provider.extend({ config, validation: config })
+const pollAfterMs = z.number().int().min(1).max(60_000)
+const codexDevice = z.object({
+  flowId: z.string().min(1),
+  userCode: z.string().min(1),
+  verificationUrl: z.literal("https://auth.openai.com/codex/device"),
+  pollAfterMs,
+})
+const codexLogin = z.union([
+  z.object({ provider: providerDetail }),
+  z.object({ pollAfterMs }),
+])
 const model = z.object({
   id,
   providerId: id,
@@ -50,6 +61,7 @@ const preferences = z.object({
 export type ModelPreferences = z.infer<typeof preferences>
 export type Provider = z.infer<typeof provider>
 export type ProviderDetail = z.infer<typeof providerDetail>
+export type CodexDevice = z.infer<typeof codexDevice>
 export type Model = z.infer<typeof model>
 export type ModelDetail = z.infer<typeof modelDetail>
 export type CatalogModel = z.infer<typeof catalog>
@@ -129,6 +141,12 @@ async function request<T>(
 }
 
 export const modelApi = {
+  startCodexLogin: (
+    input: { name: string; id?: string; version?: number },
+    signal: AbortSignal
+  ) => request("/providers/codex/start", codexDevice, signal, input),
+  pollCodexLogin: (flowId: string, signal: AbortSignal) =>
+    request("/providers/codex/poll", codexLogin, signal, { flowId }),
   workspaceCatalog: (provider: WorkspaceProviderInput, signal: AbortSignal) =>
     request("/providers/catalog", z.array(catalog), signal, provider),
   testWorkspaceModel: (

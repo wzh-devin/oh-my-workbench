@@ -27,14 +27,30 @@ type State = ReturnType<typeof useModelServices>
 
 /** 一个连接与其模型共用草稿；选择与展开只改本地，统一保存由后端事务提交。 */
 export function useProviderWorkspace(state: State, editor: Editor) {
-  const [rows, setRows] = useState<WorkspaceModel[]>([])
+  const initialModels = editor.providerDraft.id
+    ? []
+    : presetModels(editor.providerDraft.presetId)
+  const sequence = useRef(initialModels.length)
+  const [rows, setRows] = useState<WorkspaceModel[]>(() =>
+    initialModels.map((model, index) => ({
+      key: `draft:${index + 1}`,
+      input: {
+        modelId: model.modelId,
+        name: model.name || model.modelId,
+        enabled: true,
+        config: model.config,
+        checks: ["generation"],
+      },
+      results: [],
+      error: "",
+    }))
+  )
   const [removedRows, setRemovedRows] = useState<WorkspaceModel[]>([])
   const [expanded, setExpanded] = useState<string[]>([])
   const [loadedFor, setLoadedFor] = useState("")
   const [loadError, setLoadError] = useState("")
   const [attempt, setAttempt] = useState(0)
   const [activeTest, setActiveTest] = useState("")
-  const sequence = useRef(0)
   const saveAction = useSettingsAction()
   const testAction = useSettingsAction()
   const original =
@@ -92,6 +108,7 @@ export function useProviderWorkspace(state: State, editor: Editor) {
               modelId: model.modelId,
               name: model.name,
               enabled: model.enabled,
+              config: model.config,
               checks: ["generation"],
             },
             original: model,
@@ -218,13 +235,12 @@ export function useProviderWorkspace(state: State, editor: Editor) {
     if (!result) return
     if ("error" in result) toast.error(result.error)
     else {
-      const failures = result.data.checks.filter(
-        (check) => check.status === "failed"
+      const failures = new Set(
+        result.data.checks
+          .filter((check) => check.status === "failed")
+          .map((check) => check.message || "模型测试未通过")
       )
-      if (failures.length)
-        toast.error(
-          failures.map((check) => check.message || "模型测试未通过").join("；")
-        )
+      if (failures.size) toast.error([...failures].join("；"))
       else toast.success("模型测试通过")
     }
     setRows((current) =>
@@ -244,11 +260,18 @@ export function useProviderWorkspace(state: State, editor: Editor) {
   const removed = removedRows.flatMap((row) =>
     row.original ? [{ id: row.original.id, version: row.original.version }] : []
   )
+  /** Revalidate previously checked models against the newly authorized account. */
+  const requiresAccountValidation = (row: WorkspaceModel) =>
+    draft.authType === "codex_oauth" &&
+    row.input.enabled &&
+    typeof row.original?.validation.providerRevision === "number" &&
+    row.original.validation.providerRevision !== original?.configRevision
   const save = async () => {
     if (
       !editor.providerReady ||
       saveAction.pending ||
       testAction.pending ||
+      editor.codexLogin.pending ||
       loading ||
       loadError
     )
@@ -256,7 +279,11 @@ export function useProviderWorkspace(state: State, editor: Editor) {
     const result = await saveAction.run((signal) =>
       modelApi.saveWorkspace(
         provider,
-        rows.map((row) => row.input),
+        rows.map((row) =>
+          requiresAccountValidation(row)
+            ? { ...row.input, verify: true }
+            : row.input
+        ),
         removed,
         signal
       )
@@ -297,6 +324,7 @@ export function useProviderWorkspace(state: State, editor: Editor) {
       (row) =>
         !row.original ||
         row.input.verify ||
+        requiresAccountValidation(row) ||
         row.input.modelId !== row.original.modelId
     ) || connectionChanged
   const valid =
@@ -322,6 +350,7 @@ export function useProviderWorkspace(state: State, editor: Editor) {
     remove,
     test,
     save,
+    requiresAccountValidation,
     saveAction,
     testAction,
     activeTest,

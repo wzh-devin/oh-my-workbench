@@ -128,17 +128,17 @@
   --menu-x: 0px;
   --menu-y: -6px;
   position: relative;
-  width: 304px;
-  max-width: min(304px, calc(100vw - 24px));
+  width: 264px;
+  max-width: min(264px, calc(100vw - 24px));
   padding: 0;
   overflow: hidden;
   border: 1px solid var(--border);
-  border-radius: 16px;
+  border-radius: 12px;
   background: var(--popover);
   box-shadow: 0 10px 30px -8px color-mix(in oklab, var(--foreground) 12%, transparent),
     0 2px 8px -2px color-mix(in oklab, var(--foreground) 6%, transparent);
   color: var(--popover-foreground);
-  font-size: 13px;
+  font-size: 12px;
   letter-spacing: -0.01em;
   transform-origin: var(--transform-origin);
   outline: none;
@@ -167,11 +167,11 @@
 }
 
 .effortMenu {
-  width: 264px;
+  width: 232px;
 }
 
 .moreMenu {
-  width: 280px;
+  width: 248px;
 }
 
 .searchWrap {
@@ -218,7 +218,7 @@
 .list {
   position: relative;
   max-height: min(360px, calc(var(--available-height, 360px) - 2px));
-  padding: 6px;
+  padding: 4px;
   overflow-y: auto;
   overscroll-behavior: contain;
   scrollbar-width: thin;
@@ -235,9 +235,9 @@
 .highlight {
   position: absolute;
   top: 0;
-  right: 6px;
-  left: 6px;
-  border-radius: 10px;
+  right: 4px;
+  left: 4px;
+  border-radius: 8px;
   background: color-mix(in oklab, var(--foreground) 6%, transparent);
   opacity: 0;
   pointer-events: none;
@@ -248,9 +248,9 @@
   position: relative;
   display: flex;
   align-items: center;
-  gap: 11px;
-  padding: 0 10px;
-  border-radius: 10px;
+  gap: 8px;
+  padding: 0 8px;
+  border-radius: 8px;
   color: var(--popover-foreground);
   cursor: pointer;
   outline: none;
@@ -264,17 +264,19 @@
 }
 
 .item {
-  min-height: 50px;
+  min-height: 40px;
+  padding-top: 5px;
+  padding-bottom: 5px;
 }
 
 .row {
-  min-height: 38px;
+  min-height: 32px;
 }
 
 .itemMark {
   display: grid;
-  width: 18px;
-  height: 18px;
+  width: 16px;
+  height: 16px;
   flex: none;
   place-items: center;
 }

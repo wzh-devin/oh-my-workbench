@@ -392,7 +392,12 @@ export function AgentSidebar({
       <Separator className="my-1" />
 
       <nav aria-label="会话列表" className={styles.scroll}>
-        <div className={styles.topSections}>
+        <div
+          className={cn(
+            styles.topSections,
+            !isDefaultExpanded && styles.topSectionsExpanded
+          )}
+        >
         <AnimatePresence initial={false}>
           {pinnedSessions.length > 0 && (
             <motion.section

@@ -25,7 +25,156 @@ import (
 func modelSummary(provider repository.AgentModelProvider, record repository.AgentModel) agent_resp.ModelResponse {
 	result := mapping.Model(record)
 	result.Status = modelStatus(provider, record)
+	result.Reasoning = extractReasoningCapability(provider, record)
 	return result
+}
+
+// extractReasoningCapability 优先读取供应商目录写入的思考能力；目录未声明时按协议与模型特征自动推断，无需用户手动配置。
+func extractReasoningCapability(provider repository.AgentModelProvider, record repository.AgentModel) *agent_resp.ReasoningCapability {
+	root, err := jsonconfig.Parse(record.Config)
+	if err == nil {
+		if capsRaw, ok := root["capabilities"]; ok && !jsonconfig.IsNull(capsRaw) {
+			if caps, err := jsonconfig.Parse(capsRaw); err == nil {
+				if flag, ok := caps["reasoning"]; ok && !jsonconfig.IsNull(flag) {
+					var enabled bool
+					if json.Unmarshal(flag, &enabled) == nil {
+						if !enabled {
+							return nil
+						}
+						return buildReasoningCapability(caps, root)
+					}
+				}
+			}
+		}
+	}
+	return inferProtocolReasoningCapability(provider, record)
+}
+
+func buildReasoningCapability(caps, root map[string]json.RawMessage) *agent_resp.ReasoningCapability {
+	allowed := map[string]bool{
+		"off": true, "minimal": true, "low": true, "medium": true, "high": true, "xhigh": true,
+	}
+	var levels []string
+	if listRaw, ok := caps["reasoningEfforts"]; ok && !jsonconfig.IsNull(listRaw) {
+		var parsed []string
+		if json.Unmarshal(listRaw, &parsed) == nil {
+			seen := make(map[string]bool, len(parsed))
+			for _, item := range parsed {
+				if allowed[item] && !seen[item] {
+					seen[item] = true
+					levels = append(levels, item)
+				}
+			}
+		}
+	}
+	if len(levels) == 0 {
+		levels = []string{"low", "medium", "high"}
+	}
+	defaultLevel := levels[0]
+	if slices.Contains(levels, "medium") {
+		defaultLevel = "medium"
+	}
+	if defaultsRaw, ok := root["defaults"]; ok && !jsonconfig.IsNull(defaultsRaw) {
+		if defaults, err := jsonconfig.Parse(defaultsRaw); err == nil {
+			if candidate := jsonconfig.String(defaults, "reasoningEffort"); candidate != "" && slices.Contains(levels, candidate) {
+				defaultLevel = candidate
+			}
+		}
+	}
+	return &agent_resp.ReasoningCapability{
+		Levels:       levels,
+		DefaultLevel: defaultLevel,
+	}
+}
+
+// inferProtocolReasoningCapability 参照 Pi Agent 对各协议模型的推理定义，在目录未返回能力字段时提供自动兜底。
+func inferProtocolReasoningCapability(provider repository.AgentModelProvider, record repository.AgentModel) *agent_resp.ReasoningCapability {
+	token := strings.ToLower(record.ModelID + " " + record.Name)
+	protocol := ""
+	if cfg, err := jsonconfig.Parse(record.Config); err == nil {
+		protocol = jsonconfig.String(cfg, "protocol")
+	}
+	if protocol == "" {
+		if pcfg, err := jsonconfig.Parse(provider.Config); err == nil {
+			protocol = jsonconfig.String(pcfg, "defaultProtocol")
+		}
+	}
+	if provider.PresetID == agent_domain.CodexPreset || protocol == agent_domain.CodexProtocol {
+		return &agent_resp.ReasoningCapability{
+			Levels:       []string{"minimal", "low", "medium", "high", "xhigh"},
+			DefaultLevel: "medium",
+		}
+	}
+	isOpenAIReasoning := func(s string) bool {
+		return strings.Contains(s, "gpt-5") || strings.Contains(s, "gpt-6") ||
+			strings.Contains(s, "o1") || strings.Contains(s, "o3") || strings.Contains(s, "o4")
+	}
+	switch provider.PresetID {
+	case "openai":
+		if isOpenAIReasoning(token) {
+			return &agent_resp.ReasoningCapability{
+				Levels:       []string{"low", "medium", "high"},
+				DefaultLevel: "medium",
+			}
+		}
+		return nil
+	case "anthropic":
+		if strings.Contains(token, "claude-3-7") || strings.Contains(token, "claude-3.7") ||
+			strings.Contains(token, "claude-4") || strings.Contains(token, "claude-5") ||
+			strings.Contains(token, "sonnet-4") || strings.Contains(token, "opus-4") || strings.Contains(token, "haiku-4") ||
+			strings.Contains(token, "sonnet-5") || strings.Contains(token, "opus-5") || strings.Contains(token, "haiku-5") {
+			return &agent_resp.ReasoningCapability{
+				Levels:       []string{"off", "low", "medium", "high"},
+				DefaultLevel: "medium",
+			}
+		}
+		return nil
+	case "deepseek":
+		if strings.Contains(token, "r1") || strings.Contains(token, "reasoner") {
+			return &agent_resp.ReasoningCapability{
+				Levels:       []string{"low", "medium", "high"},
+				DefaultLevel: "medium",
+			}
+		}
+		if strings.Contains(token, "v4") || strings.Contains(token, "v3.2") || strings.Contains(token, "pro") {
+			return &agent_resp.ReasoningCapability{
+				Levels:       []string{"off", "low", "medium", "high"},
+				DefaultLevel: "medium",
+			}
+		}
+		return nil
+	case "gemini":
+		if strings.Contains(token, "2.5-pro") || strings.Contains(token, "3-pro") {
+			return &agent_resp.ReasoningCapability{
+				Levels:       []string{"low", "medium", "high"},
+				DefaultLevel: "medium",
+			}
+		}
+		if strings.Contains(token, "2.5-flash") || strings.Contains(token, "thinking") {
+			return &agent_resp.ReasoningCapability{
+				Levels:       []string{"off", "low", "medium", "high"},
+				DefaultLevel: "low",
+			}
+		}
+		return nil
+	case "ollama":
+		if strings.Contains(token, "qwen3") || strings.Contains(token, "deepseek-r1") || strings.Contains(token, "qwq") {
+			return &agent_resp.ReasoningCapability{
+				Levels:       []string{"off", "medium", "high"},
+				DefaultLevel: "medium",
+			}
+		}
+		return nil
+	default:
+		if isOpenAIReasoning(token) || strings.Contains(token, "reasoner") ||
+			strings.Contains(token, "thinking") || strings.Contains(token, "r1") {
+			return &agent_resp.ReasoningCapability{
+				Levels:       []string{"low", "medium", "high"},
+				DefaultLevel: "medium",
+			}
+		}
+		return nil
+	}
 }
 
 func modelDetail(provider repository.AgentModelProvider, record repository.AgentModel) agent_resp.ModelDetailResponse {
@@ -283,15 +432,16 @@ func modelExecution(provider repository.AgentModelProvider, model repository.Age
 	if err != nil {
 		return nil, "", err
 	}
+	providerConfig, err := jsonconfig.Parse(provider.Config)
+	if err != nil {
+		return nil, "", err
+	}
+	providerProtocol := jsonconfig.String(providerConfig, "defaultProtocol")
 	protocol := jsonconfig.String(value, "protocol")
 	if protocol == "" {
-		providerConfig, err := jsonconfig.Parse(provider.Config)
-		if err != nil {
-			return nil, "", err
-		}
-		protocol = jsonconfig.String(providerConfig, "defaultProtocol")
+		protocol = providerProtocol
 	}
-	if !agent_domain.KnownProtocol(protocol) {
+	if !agent_domain.KnownProtocol(protocol) || (protocol == agent_domain.CodexProtocol) != (providerProtocol == agent_domain.CodexProtocol) {
 		return nil, "", agent_domain.ErrInvalid
 	}
 	value["protocol"], err = json.Marshal(protocol)

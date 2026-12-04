@@ -24,6 +24,7 @@ export const RUN_EVENT_TYPE = {
   FAILED: "failed",
   CANCELLED: "cancelled",
   TOOL_START: "tool_start",
+  PLAN_STEP: "plan_step",
   TOOL_UPDATE: "tool_update",
   TOOL_END: "tool_end",
 } as const
@@ -39,6 +40,7 @@ export const RUN_RESULT_STATUS = {
 export const RUN_FAILURE_CODE = {
   EXECUTION_FAILED: "EXECUTION_FAILED",
   UPSTREAM_ERROR: "UPSTREAM_ERROR",
+  TIMEOUT: "RUN_TIMEOUT",
 } as const
 
 /** Run 入口校验与调度层的错误分类。 */
@@ -101,6 +103,8 @@ export type RunInput = {
   model: ModelSnapshot
   context: RunContextMessage[]
   promptVersion?: string
+  planMode?: boolean
+  planSteps?: string[]
   deadlineUnixMs: number
   workspace?: WorkspaceToolsConfig
 }
@@ -122,7 +126,9 @@ export type RunPayload =
       toolCallId: string
       toolName: string
       argsJson: string
+      preparing?: boolean
     }
+  | { type: typeof RUN_EVENT_TYPE.PLAN_STEP; step: number; status: string }
   | {
       type: typeof RUN_EVENT_TYPE.TOOL_UPDATE
       toolCallId: string

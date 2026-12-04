@@ -53,6 +53,7 @@ message TestResponse {
 
 service RunRuntime {
   rpc ExecuteRun(stream RunClientMessage) returns (stream RuntimeEvent);
+  rpc ExecutePlan(stream RunClientMessage) returns (stream RuntimeEvent);
   rpc CancelRun(CancelRunRequest) returns (CancelRunResponse);
 }
 
@@ -89,6 +90,7 @@ message ExecuteRunRequest {
   int64 deadline_unix_ms = 8;
   WorkspaceBinding workspace = 9;
   string approval_mode = 10; // "ask" | "auto" | "full"
+  repeated string plan_steps = 11;
 }
 
 message ContextMessage {
@@ -122,6 +124,7 @@ message RuntimeEvent {
       RunToolEnd tool_end = 13;
       SandboxLeaseRequest sandbox_lease_request = 14;
       ToolApprovalRequest tool_approval_request = 15;
+      RunPlanStepUpdate plan_step_update = 16;
   }
 }
 
@@ -175,6 +178,12 @@ message RunToolStart {
   string tool_call_id = 1;
   string tool_name = 2;
   string args_json = 3;
+  bool preparing = 4;
+}
+
+message RunPlanStepUpdate {
+  int32 step = 1; // 1-based position in the confirmed plan
+  string status = 2;
 }
 
 message RunToolUpdate {

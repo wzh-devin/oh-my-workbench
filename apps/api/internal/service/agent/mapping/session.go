@@ -26,8 +26,11 @@ type SessionMapper interface {
 
 	// goverter:map Content Parts | messageParts
 	// goverter:map Content DurationMs | messageDurationMs
+	// goverter:ignore IsPlan PlanSteps ErrorCode
 	Message(repository.AgentMessage) (agent_resp.MessageResponse, error)
 	Messages([]repository.AgentMessage) ([]agent_resp.MessageResponse, error)
+
+	// goverter:ignore PendingApproval PlanMode
 	ActiveRun(*repository.AgentRun) *agent_resp.ActiveRunResponse
 }
 

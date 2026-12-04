@@ -17,6 +17,11 @@ export interface RunRuntimeClient extends grpc.Client {
   cancelRun(argument: _workbench_agent_v1_CancelRunRequest, options: grpc.CallOptions, callback: grpc.requestCallback<_workbench_agent_v1_CancelRunResponse__Output>): grpc.ClientUnaryCall;
   cancelRun(argument: _workbench_agent_v1_CancelRunRequest, callback: grpc.requestCallback<_workbench_agent_v1_CancelRunResponse__Output>): grpc.ClientUnaryCall;
 
+  ExecutePlan(metadata: grpc.Metadata, options?: grpc.CallOptions): grpc.ClientDuplexStream<_workbench_agent_v1_RunClientMessage, _workbench_agent_v1_RuntimeEvent__Output>;
+  ExecutePlan(options?: grpc.CallOptions): grpc.ClientDuplexStream<_workbench_agent_v1_RunClientMessage, _workbench_agent_v1_RuntimeEvent__Output>;
+  executePlan(metadata: grpc.Metadata, options?: grpc.CallOptions): grpc.ClientDuplexStream<_workbench_agent_v1_RunClientMessage, _workbench_agent_v1_RuntimeEvent__Output>;
+  executePlan(options?: grpc.CallOptions): grpc.ClientDuplexStream<_workbench_agent_v1_RunClientMessage, _workbench_agent_v1_RuntimeEvent__Output>;
+
   ExecuteRun(metadata: grpc.Metadata, options?: grpc.CallOptions): grpc.ClientDuplexStream<_workbench_agent_v1_RunClientMessage, _workbench_agent_v1_RuntimeEvent__Output>;
   ExecuteRun(options?: grpc.CallOptions): grpc.ClientDuplexStream<_workbench_agent_v1_RunClientMessage, _workbench_agent_v1_RuntimeEvent__Output>;
   executeRun(metadata: grpc.Metadata, options?: grpc.CallOptions): grpc.ClientDuplexStream<_workbench_agent_v1_RunClientMessage, _workbench_agent_v1_RuntimeEvent__Output>;
@@ -27,11 +32,14 @@ export interface RunRuntimeClient extends grpc.Client {
 export interface RunRuntimeHandlers extends grpc.UntypedServiceImplementation {
   CancelRun: grpc.handleUnaryCall<_workbench_agent_v1_CancelRunRequest__Output, _workbench_agent_v1_CancelRunResponse>;
 
+  ExecutePlan: grpc.handleBidiStreamingCall<_workbench_agent_v1_RunClientMessage__Output, _workbench_agent_v1_RuntimeEvent>;
+
   ExecuteRun: grpc.handleBidiStreamingCall<_workbench_agent_v1_RunClientMessage__Output, _workbench_agent_v1_RuntimeEvent>;
 
 }
 
 export interface RunRuntimeDefinition extends grpc.ServiceDefinition {
   CancelRun: MethodDefinition<_workbench_agent_v1_CancelRunRequest, _workbench_agent_v1_CancelRunResponse, _workbench_agent_v1_CancelRunRequest__Output, _workbench_agent_v1_CancelRunResponse__Output>
+  ExecutePlan: MethodDefinition<_workbench_agent_v1_RunClientMessage, _workbench_agent_v1_RuntimeEvent, _workbench_agent_v1_RunClientMessage__Output, _workbench_agent_v1_RuntimeEvent__Output>
   ExecuteRun: MethodDefinition<_workbench_agent_v1_RunClientMessage, _workbench_agent_v1_RuntimeEvent, _workbench_agent_v1_RunClientMessage__Output, _workbench_agent_v1_RuntimeEvent__Output>
 }

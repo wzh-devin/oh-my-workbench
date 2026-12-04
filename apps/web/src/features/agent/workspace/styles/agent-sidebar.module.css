@@ -90,6 +90,13 @@
   scrollbar-width: none;
 }
 
+/* 默认会话折叠贴底时，上方置顶与工作区解除 48% 上限并占满剩余空间 */
+.topSectionsExpanded {
+  min-height: 0;
+  flex: 1;
+  max-height: none;
+}
+
 .topSections::-webkit-scrollbar {
   display: none;
 }

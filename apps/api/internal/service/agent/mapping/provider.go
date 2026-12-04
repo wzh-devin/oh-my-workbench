@@ -16,7 +16,7 @@ type ProviderMapper interface {
 	// goverter:map CredentialCiphertext CredentialConfigured | credentialConfigured
 	Provider(repository.AgentModelProvider) agent_resp.ProviderResponse
 	Providers([]repository.AgentModelProvider) []agent_resp.ProviderResponse
-	// goverter:ignore Status
+	// goverter:ignore Status Reasoning
 	Model(repository.AgentModel) agent_resp.ModelResponse
 }
 

@@ -12,6 +12,7 @@ import type { RunToolUpdate as _workbench_agent_v1_RunToolUpdate, RunToolUpdate_
 import type { RunToolEnd as _workbench_agent_v1_RunToolEnd, RunToolEnd__Output as _workbench_agent_v1_RunToolEnd__Output } from '../../../workbench/agent/v1/RunToolEnd.ts';
 import type { SandboxLeaseRequest as _workbench_agent_v1_SandboxLeaseRequest, SandboxLeaseRequest__Output as _workbench_agent_v1_SandboxLeaseRequest__Output } from '../../../workbench/agent/v1/SandboxLeaseRequest.ts';
 import type { ToolApprovalRequest as _workbench_agent_v1_ToolApprovalRequest, ToolApprovalRequest__Output as _workbench_agent_v1_ToolApprovalRequest__Output } from '../../../workbench/agent/v1/ToolApprovalRequest.ts';
+import type { RunPlanStepUpdate as _workbench_agent_v1_RunPlanStepUpdate, RunPlanStepUpdate__Output as _workbench_agent_v1_RunPlanStepUpdate__Output } from '../../../workbench/agent/v1/RunPlanStepUpdate.ts';
 import type { Long } from '@grpc/proto-loader';
 
 export interface RuntimeEvent {
@@ -30,7 +31,8 @@ export interface RuntimeEvent {
   'toolEnd'?: (_workbench_agent_v1_RunToolEnd | null);
   'sandboxLeaseRequest'?: (_workbench_agent_v1_SandboxLeaseRequest | null);
   'toolApprovalRequest'?: (_workbench_agent_v1_ToolApprovalRequest | null);
-  'payload'?: "started"|"textDelta"|"messageEnd"|"usage"|"completed"|"failed"|"cancelled"|"toolStart"|"toolUpdate"|"toolEnd"|"sandboxLeaseRequest"|"toolApprovalRequest";
+  'planStepUpdate'?: (_workbench_agent_v1_RunPlanStepUpdate | null);
+  'payload'?: "started"|"textDelta"|"messageEnd"|"usage"|"completed"|"failed"|"cancelled"|"toolStart"|"toolUpdate"|"toolEnd"|"sandboxLeaseRequest"|"toolApprovalRequest"|"planStepUpdate";
 }
 
 export interface RuntimeEvent__Output {
@@ -49,5 +51,6 @@ export interface RuntimeEvent__Output {
   'toolEnd'?: (_workbench_agent_v1_RunToolEnd__Output | null);
   'sandboxLeaseRequest'?: (_workbench_agent_v1_SandboxLeaseRequest__Output | null);
   'toolApprovalRequest'?: (_workbench_agent_v1_ToolApprovalRequest__Output | null);
-  'payload'?: "started"|"textDelta"|"messageEnd"|"usage"|"completed"|"failed"|"cancelled"|"toolStart"|"toolUpdate"|"toolEnd"|"sandboxLeaseRequest"|"toolApprovalRequest";
+  'planStepUpdate'?: (_workbench_agent_v1_RunPlanStepUpdate__Output | null);
+  'payload'?: "started"|"textDelta"|"messageEnd"|"usage"|"completed"|"failed"|"cancelled"|"toolStart"|"toolUpdate"|"toolEnd"|"sandboxLeaseRequest"|"toolApprovalRequest"|"planStepUpdate";
 }

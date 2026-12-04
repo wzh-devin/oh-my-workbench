@@ -6,6 +6,7 @@ import (
 	"errors"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	agent_domain "github.com/devin/oh-my-workbench/api/internal/domain/agent"
@@ -15,10 +16,10 @@ import (
 )
 
 const (
-	chatRunTimeout  = 90 * time.Second
-	staleRunAfter   = 2 * time.Minute
-	deltaFlushDelay = 50 * time.Millisecond
-	deltaFlushBytes = 128
+	runFinishGrace   = 10 * time.Second
+	orphanedRunGrace = 10 * time.Second
+	deltaFlushDelay  = 50 * time.Millisecond
+	deltaFlushBytes  = 128
 )
 
 type storedEventPayload struct {
@@ -34,6 +35,9 @@ type storedEventPayload struct {
 	Chunk        string `json:"chunk,omitempty"`
 	Output       string `json:"output,omitempty"`
 	IsError      bool   `json:"isError,omitempty"`
+	PlanReady    bool   `json:"planReady,omitempty"`
+	PlanStep     int    `json:"step,omitempty"`
+	StepStatus   string `json:"stepStatus,omitempty"`
 }
 
 // runExecutor 负责单次 Run 的后台执行、流式事件落盘、唤醒 SSE 订阅者与终态收敛。
@@ -42,14 +46,48 @@ type runExecutor struct {
 	runtime    agent_dto.RunRuntime
 	hub        *eventHub
 	approvals  *approvalHub
+	mu         sync.Mutex
+	activeRuns map[int64]struct{}
+}
+
+// track 登记当前进程正在执行的 Run，避免长任务被僵尸回收逻辑误杀。
+func (e *runExecutor) track(runID int64) {
+	e.mu.Lock()
+	if e.activeRuns == nil {
+		e.activeRuns = make(map[int64]struct{})
+	}
+	e.activeRuns[runID] = struct{}{}
+	e.mu.Unlock()
+}
+
+// untrack 在 Run 执行结束时移除内存活跃登记。
+func (e *runExecutor) untrack(runID int64) {
+	e.mu.Lock()
+	delete(e.activeRuns, runID)
+	e.mu.Unlock()
+}
+
+// isRunning 判断指定 Run 是否仍在当前进程中活跃执行。
+func (e *runExecutor) isRunning(runID int64) bool {
+	e.mu.Lock()
+	_, ok := e.activeRuns[runID]
+	e.mu.Unlock()
+	return ok
 }
 
 // execute 后台驱动一次已持久化的 Run 走完完整生命周期，脱离客户端 HTTP 取消影响。
 func (e *runExecutor) execute(ctx context.Context, sessionID, runID, assistantID int64, input agent_dto.RunInput) {
-	runCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), chatRunTimeout+10*time.Second)
-	defer cancel()
+	e.track(runID)
+	defer e.untrack(runID)
 
-	var acc runAccumulator
+	runCtx := context.WithoutCancel(ctx)
+	var cancel context.CancelFunc
+	if !input.Deadline.IsZero() {
+		runCtx, cancel = context.WithDeadline(runCtx, input.Deadline.Add(runFinishGrace))
+		defer cancel()
+	}
+
+	acc := runAccumulator{planMode: input.PlanMode, planStepStates: make([]string, len(input.PlanSteps))}
 	var pending strings.Builder
 	lastFlush := time.Now()
 	assistantIDStr := strconv.FormatInt(assistantID, 10)
@@ -83,19 +121,28 @@ func (e *runExecutor) execute(ctx context.Context, sessionID, runID, assistantID
 				return err
 			}
 			switch event.Type {
+			case agent_domain.RuntimeEventPlanStep:
+				return e.appendEvent(runCtx, sessionID, runID, agent_domain.SSEEventPlanStep, storedEventPayload{
+					MessageID: assistantIDStr, PlanStep: event.PlanStep, StepStatus: event.StepStatus,
+				})
 			case agent_domain.RuntimeEventTextDelta:
 				pending.WriteString(event.Text)
 				if pending.Len() >= deltaFlushBytes || time.Since(lastFlush) >= deltaFlushDelay {
 					return flushDelta()
 				}
-			case agent_domain.RuntimeEventToolStart:
+			case agent_domain.RuntimeEventToolPreparing, agent_domain.RuntimeEventToolStart:
 				if err := flushDelta(); err != nil {
 					return err
 				}
-				return e.appendEvent(runCtx, sessionID, runID, agent_domain.SSEEventToolStart, storedEventPayload{
+				eventType := agent_domain.SSEEventToolStart
+				if event.Type == agent_domain.RuntimeEventToolPreparing {
+					eventType = agent_domain.SSEEventToolPreparing
+				}
+				return e.appendEvent(runCtx, sessionID, runID, eventType, storedEventPayload{
 					MessageID:  assistantIDStr,
 					ToolCallID: event.ToolCallID,
 					ToolName:   event.ToolName,
+					PlanStep:   acc.toolPlanStep(event.ToolCallID),
 					ArgsJSON:   event.ToolArgs,
 				})
 			case agent_domain.RuntimeEventToolUpdate:
@@ -106,6 +153,7 @@ func (e *runExecutor) execute(ctx context.Context, sessionID, runID, assistantID
 					MessageID:  assistantIDStr,
 					ToolCallID: event.ToolCallID,
 					ToolName:   event.ToolName,
+					PlanStep:   acc.toolPlanStep(event.ToolCallID),
 					Chunk:      event.ToolChunk,
 				})
 			case agent_domain.RuntimeEventToolEnd:
@@ -116,6 +164,7 @@ func (e *runExecutor) execute(ctx context.Context, sessionID, runID, assistantID
 					MessageID:  assistantIDStr,
 					ToolCallID: event.ToolCallID,
 					ToolName:   event.ToolName,
+					PlanStep:   acc.toolPlanStep(event.ToolCallID),
 					Output:     event.ToolOutput,
 					IsError:    event.ToolIsError,
 				})
@@ -128,6 +177,9 @@ func (e *runExecutor) execute(ctx context.Context, sessionID, runID, assistantID
 
 	if err != nil || acc.status == "" {
 		acc.markInterrupted()
+		if errors.Is(runCtx.Err(), context.DeadlineExceeded) {
+			acc.status, acc.errorCode = agent_domain.RunStatusFailed, agent_domain.RunErrorCodeTimeout
+		}
 	}
 
 	finishCtx, finishCancel := context.WithTimeout(context.WithoutCancel(ctx), 10*time.Second)
@@ -156,10 +208,21 @@ func (e *runExecutor) appendEvent(
 	return err
 }
 
-// recoverStaleRun 检查并收敛超过执行时限的遗留活动 Run，避免会话永久锁死。
+// recoverStaleRun 检查并收敛进程异常退出后遗留的孤儿活动 Run，避免会话永久锁死；
+// 仍在当前进程活跃执行的 Run 不受总时长限制，绝不误杀。
 func (e *runExecutor) recoverStaleRun(ctx context.Context, sessionID int64) error {
 	active, err := e.repository.AgentRun.GetActiveBySession(ctx, sessionID)
-	if err != nil || active == nil || time.Since(active.CreatedAt) < staleRunAfter {
+	if err != nil || active == nil {
+		return err
+	}
+	if e.isRunning(active.ID) {
+		return nil
+	}
+	if time.Since(active.CreatedAt) < orphanedRunGrace {
+		return nil
+	}
+	var request storedRunRequest
+	if err := json.Unmarshal(active.Request, &request); err != nil {
 		return err
 	}
 	assistant, err := e.repository.AgentMessage.AssistantByRun(ctx, active.ID)
@@ -167,6 +230,16 @@ func (e *runExecutor) recoverStaleRun(ctx context.Context, sessionID int64) erro
 		return err
 	}
 	var acc runAccumulator
+	if err := e.repository.AgentSession.ReadSnapshot(ctx, func(tx *repository.Store) error {
+		session, err := tx.AgentSession.Get(ctx, sessionID)
+		if err != nil {
+			return err
+		}
+		acc, _, err = replayRunOutput(ctx, tx, sessionID, active.ID, session.LastEventSeq, len(request.PlanSteps))
+		return err
+	}); err != nil {
+		return err
+	}
 	acc.markInterrupted()
 	err = e.finishRun(ctx, sessionID, active.ID, assistant.ID, acc)
 	if errors.Is(err, agent_domain.ErrNotFound) {
@@ -184,7 +257,15 @@ func (e *runExecutor) finishRun(ctx context.Context, sessionID, runID, assistant
 	if err != nil {
 		return err
 	}
-	result, err := acc.marshalResult(durationMs)
+	planReady := false
+	if acc.planMode && acc.status == agent_domain.RunStatusCompleted && acc.finishReason != "length" {
+		text, err := mapping.AssistantFinalText(content)
+		if err != nil {
+			return err
+		}
+		planReady = strings.TrimSpace(text) != ""
+	}
+	result, err := acc.marshalResult(durationMs, planReady)
 	if err != nil {
 		return err
 	}
@@ -195,6 +276,7 @@ func (e *runExecutor) finishRun(ctx context.Context, sessionID, runID, assistant
 		FinishReason: acc.finishReason,
 		ErrorCode:    acc.errorCode,
 		DurationMs:   durationMs,
+		PlanReady:    planReady,
 	})
 	if err != nil {
 		return err

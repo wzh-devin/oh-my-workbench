@@ -7,6 +7,7 @@ import {
   type ClipboardEvent,
   type DragEvent,
   type KeyboardEvent,
+  type ReactNode,
   type Ref,
 } from "react"
 import {
@@ -15,22 +16,28 @@ import {
   FileTextIcon,
   LinkIcon,
   ListChecksIcon,
-  PlusIcon,
   UploadIcon,
   XIcon,
 } from "lucide-react"
 import { AnimatePresence, motion, useReducedMotion } from "motion/react"
 import { Link, useLocation, useNavigate } from "react-router"
 import { toast } from "sonner"
+import {
+  AgentPlan,
+  type AgentPlanStep,
+} from "@/components/arc/agent-plan/agent-plan"
 import { Button, buttonVariants } from "@/components/ui/button"
 import {
   Tooltip,
   TooltipContent,
   TooltipTrigger,
 } from "@/components/ui/tooltip"
-import { AgentPlan } from "@/components/arc/agent-plan/agent-plan"
 import { motionTokens } from "@/components/arc/lib/motion-tokens"
-import { AgentApprovalPicker, AgentComposerTray } from "./agent-composer-bar"
+import {
+  AgentApprovalPicker,
+  AgentComposerPlusMenu,
+  AgentComposerTray,
+} from "./agent-composer-bar"
 import { AgentPlanConfirm } from "../chat/agent-plan-confirm"
 import { AgentSteerQueue } from "./agent-steer-queue"
 import {
@@ -39,6 +46,7 @@ import {
   type MentionCandidate,
 } from "./agent-mention-popover"
 import { AgentModelPicker } from "./agent-model-picker"
+import { snapReasoningEffort } from "../../model/composer-options"
 import { AGENT_PAGE_ICONS } from "../../model/composer-options"
 import { useAgentWorkspace } from "../../hooks/agent-provider"
 import type { AgentReference, AgentSteerItem } from "../../model/agent-state"
@@ -271,13 +279,27 @@ function ArcSendButton({
   )
 }
 
+type SendOptions = {
+  clearDraft?: boolean
+  planMode?: boolean
+  planRunId?: string
+}
+
 /** Arc 双层 AI 对话输入工作台：上层主卡片承载附件预览、输入、上传/@/审批/模型/发送，下层融合托盘承载工作区与快捷视图。 */
 export function AgentComposer({
   onPreview,
   inputRef,
+  executionPlan,
 }: {
   onPreview: (reference: AgentReference) => void
   inputRef?: Ref<HTMLTextAreaElement>
+  executionPlan?: {
+    id: string
+    steps: readonly AgentPlanStep[]
+    goal?: string
+    footerActivity?: ReactNode
+    collapsedSummary?: string
+  }
 }) {
   const {
     active,
@@ -297,17 +319,8 @@ export function AgentComposer({
   const wasGeneratingRef = useRef(false)
   const manualStopRef = useRef(false)
   const steeringItemIdRef = useRef<string | null>(null)
-  const sendRef = useRef<
-    (
-      text: string,
-      options?: {
-        clearDraft?: boolean
-        nextPlanPhase?: "idle" | "proposed" | "executing"
-        nextPlanMode?: boolean
-        planGoal?: string
-      }
-    ) => void
-  >(() => {})
+  const sendRef = useRef<(text: string, options?: SendOptions) => void>(() => {})
+  const [dismissedPlanId, setDismissedPlanId] = useState<string | null>(null)
   const [reading, setReading] = useState(0)
   const [dragging, setDragging] = useState(false)
   const [fileError, setFileError] = useState<string | null>(null)
@@ -331,82 +344,82 @@ export function AgentComposer({
       ? Boolean(live.activeRun)
       : Boolean(activeRun)
     : false
+  const planning = live.sessionId === sessionId && live.activeRun?.planMode
+  const pendingPlanId = active?.saved && live.sessionId === sessionId
+    ? live.pendingPlanRunId
+    : null
   const steeringId =
     generating && steeringState?.sessionId === sessionId
       ? steeringState.itemId
       : null
 
-  /** 统一发送入口：供输入框回车/按钮、Codex 计划确认、计划调整与 Steer 出队共用。 */
-  const sendMessageText = (
-    text: string,
-    options?: {
-      clearDraft?: boolean
-      nextPlanPhase?: "idle" | "proposed" | "executing"
-      nextPlanMode?: boolean
-      planGoal?: string
-    }
-  ) => {
-    if (!active || !text.trim()) return
+  /** 普通聊天、规划与确认共用发送入口，实际执行模式交给后端。 */
+  const sendMessageText = async (text: string, options?: SendOptions) => {
+    if (!active || !text.trim()) return false
     if (reading > 0) {
       toast.info("文件正在读取，请稍候")
-      return
+      return false
     }
-    const clearDraft = options?.clearDraft ?? true
-    if (active.saved) {
-      if (live.sending || live.activeRun) return
-      const modelId =
-        live.models.find((model) => model.id === active.model)?.id ??
-        live.models[0]?.id
-      if (!modelId) return
-      if (clearDraft) dispatch({ type: "draft", id: active.id, value: "" })
-      if (options?.nextPlanMode !== undefined) {
-        dispatch({ type: "planMode", id: active.id, value: options.nextPlanMode })
-      }
-      if (options?.nextPlanPhase) {
-        dispatch({
-          type: "planPhase",
-          id: active.id,
-          value: options.nextPlanPhase,
-          goal: options.planGoal,
-        })
-      }
-      const approvalMode = active.approvalMode ?? "ask"
-      void live.send(modelId, text, undefined, approvalMode).then((accepted) => {
-        if (!accepted && clearDraft)
-          dispatch({ type: "draft", id: active.id, value: text })
-      })
-      return
-    }
-    if (activeRun || creating) {
+    if (active.saved && (live.sending || live.activeRun)) return false
+    if (!active.saved && (activeRun || creating)) {
       toast.info("请先等待当前任务完成")
-      return
+      return false
     }
-    const modelId =
-      live.models.find((model) => model.id === active.model)?.id ??
-      live.models[0]?.id
+    const selectedModel =
+      live.models.find((model) => model.id === active.model) ?? live.models[0]
+    const modelId = selectedModel?.id
     if (!modelId) {
       toast.error("请先在 Agent 设置中配置并验证可用模型")
-      return
+      return false
     }
-    const draftSessionId = active.id
+
+    const clearDraft = options?.clearDraft ?? true
+    const planMode = options?.planMode ?? Boolean(active.planMode)
     const approvalMode = active.approvalMode ?? "ask"
-    if (clearDraft) dispatch({ type: "draft", id: draftSessionId, value: "" })
-    void newSession().then((createdId) => {
-      if (!createdId) {
-        if (clearDraft)
-          dispatch({ type: "draft", id: draftSessionId, value: text })
-        return
+    const reasoningEffort = snapReasoningEffort(
+      selectedModel?.reasoning,
+      active.reasoningEffort
+    )
+    const discardPlan =
+      !planMode && !options?.planRunId && pendingPlanId !== null &&
+      pendingPlanId === dismissedPlanId
+    const planRunId =
+      options?.planRunId ?? ((discardPlan || planMode) ? pendingPlanId ?? undefined : undefined)
+    const runOptions = {
+      approvalMode,
+      ...(reasoningEffort ? { reasoningEffort } : {}),
+      ...(planMode ? { planMode } : {}),
+      planRunId,
+      ...(discardPlan ? { discardPlan } : {}),
+    }
+    if (clearDraft) dispatch({ type: "draft", id: active.id, value: "" })
+    if (active.saved) {
+      const accepted = await live.send(modelId, text, undefined, runOptions)
+      if (!accepted && clearDraft) {
+        dispatch({ type: "draft", id: active.id, value: text })
       }
-      dispatch({ type: "model", id: createdId, value: modelId })
-      dispatch({ type: "approvalMode", id: createdId, value: approvalMode })
-      if (location.pathname === "/agent") {
-        navigate(`/agent/chat/${createdId}`, { replace: true })
-      }
-      void live.send(modelId, text, createdId, approvalMode).then((accepted) => {
-        if (!accepted && clearDraft)
-          dispatch({ type: "draft", id: createdId, value: text })
-      })
-    })
+      return accepted
+    }
+
+    const createdId = await newSession()
+    if (!createdId) {
+      if (clearDraft) dispatch({ type: "draft", id: active.id, value: text })
+      return false
+    }
+    dispatch({ type: "model", id: createdId, value: modelId })
+    dispatch({ type: "approvalMode", id: createdId, value: approvalMode })
+    if (reasoningEffort) {
+      dispatch({ type: "reasoning", id: createdId, value: reasoningEffort })
+    }
+    dispatch({ type: "planMode", id: createdId, value: planMode })
+    if (location.pathname === "/agent") {
+      navigate(`/agent/chat/${createdId}`, { replace: true })
+    }
+    const accepted = await live.send(modelId, text, createdId, runOptions)
+    if (!accepted && clearDraft) {
+      dispatch({ type: "draft", id: createdId, value: text })
+    }
+    return accepted
   }
 
   useEffect(() => {
@@ -566,6 +579,7 @@ export function AgentComposer({
       toast.info("最多排队 5 条引导指令")
       return
     }
+    if (planning) dispatch({ type: "planMode", id: active.id, value: true })
     dispatch({
       type: "steerEnqueue",
       id: active.id,
@@ -596,6 +610,7 @@ export function AgentComposer({
         })
       }
       steeringItemIdRef.current = targetId
+      if (planning) dispatch({ type: "planMode", id: active.id, value: true })
       setSteeringState({ sessionId: active.id, itemId: targetId })
       void live.cancel()
       return
@@ -623,30 +638,25 @@ export function AgentComposer({
     dispatch({ type: "steerRemove", id: active.id, itemId })
   }
 
-  const submitCurrentDraft = () => {
-    const text = active.draft
-    sendMessageText(text, {
-      clearDraft: true,
-      ...(active.planMode
-        ? { nextPlanPhase: "proposed", planGoal: text.trim().slice(0, 120) }
-        : {}),
-    })
-  }
+  const submitCurrentDraft = () => void sendMessageText(active.draft)
 
-  const implementPlan = () => {
-    sendMessageText("是的，执行此计划", {
+  /** 确认与修订绑定后端已保存的计划版本。 */
+  const implementPlan = async () => {
+    if (!pendingPlanId) return
+    const accepted = await sendMessageText("确认执行此计划", {
       clearDraft: false,
-      nextPlanMode: false,
-      nextPlanPhase: "executing",
+      planMode: false,
+      planRunId: pendingPlanId,
     })
+    if (accepted) dispatch({ type: "planMode", id: active.id, value: false })
   }
 
   const revisePlan = (feedback: string) => {
-    sendMessageText(feedback, {
+    if (!pendingPlanId) return Promise.resolve(false)
+    return sendMessageText(feedback, {
       clearDraft: false,
-      nextPlanMode: true,
-      nextPlanPhase: "proposed",
-      planGoal: feedback.slice(0, 120),
+      planMode: true,
+      planRunId: pendingPlanId,
     })
   }
 
@@ -742,24 +752,22 @@ export function AgentComposer({
     },
   }
 
-  const planMode = Boolean(active.planMode)
-  const planPhase = active.planPhase ?? "idle"
+  const planMode = generating ? Boolean(planning) : Boolean(active.planMode)
+  const showPlanConfirm =
+    pendingPlanId !== null && pendingPlanId !== dismissedPlanId && !generating
+
   const togglePlanMode = () => {
-    const next = !planMode
-    dispatch({ type: "planMode", id: active.id, value: next })
-    if (!next && planPhase === "proposed") {
-      dispatch({ type: "planPhase", id: active.id, value: "idle" })
-    }
+    if (!planMode && pendingPlanId) setDismissedPlanId(null)
+    dispatch({ type: "planMode", id: active.id, value: !planMode })
   }
-  const showPlanConfirm = planPhase === "proposed" && !generating && !live.sending
-  const showPlanProgress = planPhase === "executing"
 
   return (
-    <div className="flex flex-col gap-2">
+    <div className="flex min-h-0 flex-col gap-2">
       <AnimatePresence initial={false}>
-        {showPlanProgress && (
+        {executionPlan && (
           <motion.div
-            key={`plan-progress-${active.id}`}
+            key={`plan-progress-${executionPlan.id}`}
+            className="flex min-h-0 flex-col"
             initial={reduced ? { opacity: 0 } : { opacity: 0, y: 8 }}
             animate={{ opacity: 1, y: 0 }}
             exit={
@@ -774,25 +782,24 @@ export function AgentComposer({
             transition={reduced ? { duration: 0 } : motionTokens.spring.smooth}
           >
             <AgentPlan
-              autoStart
-              goal={active.planGoal || undefined}
-              onComplete={() =>
-                dispatch({ type: "planPhase", id: active.id, value: "idle" })
-              }
+              steps={executionPlan.steps}
+              goal={executionPlan.goal}
+              footerActivity={executionPlan.footerActivity}
+              collapsedSummary={executionPlan.collapsedSummary}
             />
           </motion.div>
         )}
       </AnimatePresence>
-
       {showPlanConfirm ? (
         <AgentPlanConfirm
-          key={`plan-confirm-${active.id}`}
-          disabled={liveBlocked}
-          onImplement={implementPlan}
+          key={pendingPlanId ?? ""}
+          disabled={liveBlocked || live.sending}
+          onImplement={() => void implementPlan()}
           onRevise={revisePlan}
-          onSkip={() =>
-            dispatch({ type: "planPhase", id: active.id, value: "idle" })
-          }
+          onSkip={() => {
+            setDismissedPlanId(pendingPlanId)
+            dispatch({ type: "planMode", id: active.id, value: false })
+          }}
         />
       ) : (
         <div className={styles.composerGroup}>
@@ -898,24 +905,13 @@ export function AgentComposer({
 
           <div className={styles.toolbar}>
             <div className={styles.toolGroup}>
-              <Tooltip>
-                <TooltipTrigger
-                  render={
-                    <button
-                      type="button"
-                      className={styles.iconBtn}
-                      aria-label="上传文件"
-                      disabled={atLimit}
-                      onClick={() => fileInputRef.current?.click()}
-                    />
-                  }
-                >
-                  <PlusIcon aria-hidden="true" className="size-4" />
-                </TooltipTrigger>
-                <TooltipContent side="top">
-                  上传文件（支持文本、代码与图片）
-                </TooltipContent>
-              </Tooltip>
+              <AgentComposerPlusMenu
+                uploadDisabled={atLimit}
+                planMode={planMode}
+                planDisabled={generating || live.sending}
+                onUploadFile={() => fileInputRef.current?.click()}
+                onTogglePlanMode={togglePlanMode}
+              />
 
               <AgentMentionPopover
                 open={mentionOpen}
@@ -933,27 +929,57 @@ export function AgentComposer({
 
               <AgentApprovalPicker />
 
-              <Tooltip>
-                <TooltipTrigger
-                  render={
-                    <button
-                      type="button"
-                      className={styles.pillBtn}
-                      aria-pressed={planMode}
-                      aria-label={planMode ? "关闭 Plan 模式" : "开启 Plan 模式"}
-                      onClick={togglePlanMode}
-                    />
-                  }
-                >
-                  <ListChecksIcon aria-hidden="true" className="size-4 shrink-0" />
-                  <span>Plan</span>
-                </TooltipTrigger>
-                <TooltipContent side="top">
-                  {planMode
-                    ? "关闭 Plan 模式"
-                    : "开启 Plan 模式（先规划编辑步骤再批准执行）"}
-                </TooltipContent>
-              </Tooltip>
+              <AnimatePresence initial={false}>
+                {planMode && (
+                  <motion.div
+                    key="plan-mode-active"
+                    initial={
+                      reduced ? { opacity: 0 } : { opacity: 0, scale: 0.94 }
+                    }
+                    animate={{ opacity: 1, scale: 1 }}
+                    exit={
+                      reduced
+                        ? { opacity: 0, transition: { duration: 0 } }
+                        : {
+                            opacity: 0,
+                            scale: 0.94,
+                            transition: {
+                              duration: motionTokens.duration.exit,
+                            },
+                          }
+                    }
+                    transition={
+                      reduced ? { duration: 0 } : motionTokens.spring.snappy
+                    }
+                  >
+                    <Tooltip>
+                      <TooltipTrigger
+                        render={
+                          <button
+                            type="button"
+                            className={styles.pillBtn}
+                            disabled={generating || live.sending}
+                            aria-pressed={true}
+                            aria-label="关闭计划模式"
+                            onClick={togglePlanMode}
+                          />
+                        }
+                      >
+                        <ListChecksIcon
+                          aria-hidden="true"
+                          className="size-4 shrink-0"
+                        />
+                        <span>计划模式</span>
+                        <XIcon
+                          aria-hidden="true"
+                          className="size-3.5 shrink-0 opacity-65"
+                        />
+                      </TooltipTrigger>
+                      <TooltipContent side="top">点击关闭计划模式</TooltipContent>
+                    </Tooltip>
+                  </motion.div>
+                )}
+              </AnimatePresence>
             </div>
 
             <div className={styles.toolGroup}>

@@ -30,8 +30,8 @@ func newApprovalHub() *approvalHub {
 	return &approvalHub{pending: make(map[string]*pendingApproval)}
 }
 
-// Wait 注册审批项并阻塞等待决议；ctx 取消（例如用户点停止）时立刻返回并清理。
-func (h *approvalHub) Wait(ctx context.Context, approvalID string, sessionID, runID int64) (ApprovalDecision, error) {
+// Wait 先注册审批再发布通知，保证客户端收到通知后可以立即提交决议。
+func (h *approvalHub) Wait(ctx context.Context, approvalID string, sessionID, runID int64, publish func() error) (ApprovalDecision, error) {
 	item := &pendingApproval{
 		sessionID: sessionID,
 		runID:     runID,
@@ -47,6 +47,10 @@ func (h *approvalHub) Wait(ctx context.Context, approvalID string, sessionID, ru
 		h.mu.Unlock()
 	}()
 
+	if err := publish(); err != nil {
+		return ApprovalDecision{Reason: "发送审批通知失败"}, err
+	}
+
 	select {
 	case decision := <-item.ch:
 		return decision, nil
@@ -55,16 +59,18 @@ func (h *approvalHub) Wait(ctx context.Context, approvalID string, sessionID, ru
 	}
 }
 
-// Resolve 由前端 HTTP 审批接口调用，唤醒挂起的 gRPC 双向流。
-func (h *approvalHub) Resolve(sessionID, runID int64, approvalID string, decision ApprovalDecision) error {
+// Resolve 先提交审批已处理事件，再唤醒挂起的 gRPC 流。写入失败时保留待审批项供重试。
+func (h *approvalHub) Resolve(sessionID, runID int64, approvalID string, decision ApprovalDecision, publish func() error) error {
 	h.mu.Lock()
+	defer h.mu.Unlock()
 	item, ok := h.pending[approvalID]
 	if !ok || item.sessionID != sessionID || item.runID != runID {
-		h.mu.Unlock()
 		return ErrApprovalNotFound
 	}
+	if err := publish(); err != nil {
+		return err
+	}
 	delete(h.pending, approvalID)
-	h.mu.Unlock()
 
 	item.ch <- decision
 	return nil

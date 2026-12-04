@@ -24,7 +24,7 @@ type RunHandler = {
   settled: boolean
 }
 
-/** 校验 Run 必填字段与有效截止时间，防止无效任务进入调度。 */
+/** 校验 Run 必填字段与截止时间；deadlineUnixMs 为 0 表示不设整轮总时长上限（由单步空闲超时与用户取消控制）。 */
 function validateInput(input: RunInput): number {
   if (
     !input.runId ||
@@ -36,8 +36,8 @@ function validateInput(input: RunInput): number {
   ) {
     throw new RunError(RUN_ERROR_KIND.INVALID)
   }
-  const deadline = input.deadlineUnixMs
-  if (!Number.isSafeInteger(deadline) || deadline <= 0) {
+  const deadline = input.deadlineUnixMs ?? 0
+  if (!Number.isSafeInteger(deadline) || deadline < 0) {
     throw new RunError(RUN_ERROR_KIND.INVALID)
   }
   return deadline
@@ -60,6 +60,13 @@ function toTerminalEvent(result: RunResult): TerminalRunEvent {
     case RUN_RESULT_STATUS.CANCELLED:
       return { type: RUN_EVENT_TYPE.CANCELLED }
   }
+}
+
+/** 期限到达与用户取消分别发布，保留准确的终态原因。 */
+function abortedResult(signal: AbortSignal): RunResult {
+  return signal.reason === RUN_ABORT_REASON.DEADLINE
+    ? { status: RUN_RESULT_STATUS.FAILED, code: RUN_FAILURE_CODE.TIMEOUT, message: "执行超时" }
+    : { status: RUN_RESULT_STATUS.CANCELLED }
 }
 
 /**
@@ -144,18 +151,20 @@ export function createAgentRuntime(
         onTransportAbort()
       }
 
-      // 按绝对截止时间分段定时（规避 Node setTimeout 32 位上限），并 unref 避免阻塞退出。
+      // 仅在调用方显式指定截止时间（deadline > 0）时挂载强杀定时；长任务默认不设整轮总时长上限。
       let timer: ReturnType<typeof setTimeout> | undefined
-      const scheduleDeadline = () => {
-        const remaining = deadline - Date.now()
-        if (remaining <= 0) {
-          controller.abort(RUN_ABORT_REASON.DEADLINE)
-          return
+      if (deadline > 0) {
+        const scheduleDeadline = () => {
+          const remaining = deadline - Date.now()
+          if (remaining <= 0) {
+            controller.abort(RUN_ABORT_REASON.DEADLINE)
+            return
+          }
+          timer = setTimeout(scheduleDeadline, Math.min(remaining, 2_147_483_647))
+          timer.unref()
         }
-        timer = setTimeout(scheduleDeadline, Math.min(remaining, 2_147_483_647))
-        timer.unref()
+        scheduleDeadline()
       }
-      scheduleDeadline()
 
       try {
         if (transportSignal.aborted) {
@@ -172,9 +181,8 @@ export function createAgentRuntime(
           return
         }
 
-        // 若执行期间已触发取消/超时，即使 loop 返回了结果也统一收敛为 cancelled。
         const finalResult: RunResult = controller.signal.aborted
-          ? { status: RUN_RESULT_STATUS.CANCELLED }
+          ? abortedResult(controller.signal)
           : result
         handle.settled = true
         await send(toTerminalEvent(finalResult))
@@ -192,7 +200,7 @@ export function createAgentRuntime(
         }
         // 未知异常统一脱敏为固定错误码与文案，禁止暴露原始供应商错误或凭据。
         const result: RunResult = controller.signal.aborted
-          ? { status: RUN_RESULT_STATUS.CANCELLED }
+          ? abortedResult(controller.signal)
           : error instanceof RunError
             ? {
                 status: RUN_RESULT_STATUS.FAILED,

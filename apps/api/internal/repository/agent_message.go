@@ -65,6 +65,15 @@ func (r *AgentMessageRepository) AssistantByRun(ctx context.Context, runID int64
 	return record, agentStorageError(err)
 }
 
+// AssistantsByRuns 读取旧执行记录关联的计划原文，用于还原历史步骤标题。
+func (r *AgentMessageRepository) AssistantsByRuns(ctx context.Context, sessionID int64, runIDs []int64) ([]AgentMessage, error) {
+	var messages []AgentMessage
+	err := r.db.WithContext(ctx).Select("run_id", "content").
+		Where("session_id = ? AND run_id IN ? AND role = ?", sessionID, runIDs, "assistant").
+		Find(&messages).Error
+	return messages, agentStorageError(err)
+}
+
 func (r *AgentMessageRepository) Finish(ctx context.Context, id int64, status string, content json.RawMessage, now time.Time) error {
 	result := r.db.WithContext(ctx).Model(&AgentMessage{}).Where("id = ? AND status = ?", id, "pending").
 		Updates(map[string]any{"status": status, "content": content, "updated_at": now})

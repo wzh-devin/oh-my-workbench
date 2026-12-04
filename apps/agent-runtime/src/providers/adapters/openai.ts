@@ -28,17 +28,46 @@ const parameterMap = {
   reasoningEffort: "reasoning_effort",
 } as const
 
+/** 从兼容目录（如 OpenRouter）的 supported_parameters 中提取推理能力声明。 */
+function extractOpenAIReasoningConfig(
+  entry: Record<string, unknown>
+): Record<string, unknown> | undefined {
+  if (!Array.isArray(entry.supported_parameters)) return undefined
+  const supportsReasoning = entry.supported_parameters.some(
+    (item) => item === "reasoning" || item === "include_reasoning"
+  )
+  if (!supportsReasoning) return undefined
+  return {
+    capabilities: {
+      reasoning: true,
+      reasoningEfforts: ["off", "low", "medium", "high"],
+    },
+    defaults: { reasoningEffort: "medium" },
+  }
+}
+
 export const openaiAdapter: ProviderAdapter = {
   revision: "openai:1",
   piApi: "openai-completions",
   parameterMap,
+
+  normalizeOptions(options) {
+    if (options.reasoning_effort === "off") {
+      delete options.reasoning_effort
+    }
+  },
 
   async listModels(connection, signal) {
     const url = endpoint(connection.baseUrl, "models")
     return readCatalog(
       url,
       authHeaders(connection, "Authorization", "Bearer "),
-      { field: "data", id: "id", protocol: "openai" },
+      {
+        field: "data",
+        id: "id",
+        protocol: "openai",
+        extractConfig: extractOpenAIReasoningConfig,
+      },
       signal
     )
   },

@@ -19,7 +19,7 @@ import (
 	"github.com/devin/oh-my-workbench/api/internal/shared/jsonconfig"
 )
 
-func (s *Service) savedProviderSnapshot(record repository.AgentModelProvider) (agent_dto.ProviderSnapshot, error) {
+func (s *Service) savedProviderSnapshot(ctx context.Context, record repository.AgentModelProvider) (agent_dto.ProviderSnapshot, error) {
 	var snapshot agent_dto.ProviderSnapshot
 	if record.ConfigRevision <= 0 || record.ConfigRevision > math.MaxInt32 {
 		return snapshot, agent_domain.ErrUnavailable
@@ -27,16 +27,21 @@ func (s *Service) savedProviderSnapshot(record repository.AgentModelProvider) (a
 	if err := agent_domain.ValidateProvider(record.Config, len(record.CredentialCiphertext) > 0); err != nil {
 		return snapshot, err
 	}
-	credentials, err := s.providerCredentials(record, nil)
+	config, err := jsonconfig.Parse(record.Config)
+	if err != nil {
+		return snapshot, err
+	}
+	var credentials json.RawMessage
+	if jsonconfig.String(config, "authType") == agent_domain.CodexAuthType {
+		credentials, err = s.codexRuntimeCredentials(ctx, record)
+	} else {
+		credentials, err = s.providerCredentials(record, nil)
+	}
 	if err != nil {
 		return snapshot, err
 	}
 	if len(credentials) == 0 {
 		credentials = json.RawMessage(`{}`)
-	}
-	config, err := jsonconfig.Parse(record.Config)
-	if err != nil {
-		return snapshot, err
 	}
 	return agent_dto.ProviderSnapshot{ProviderID: strconv.FormatInt(record.ID, 10), ConfigRevision: int32(record.ConfigRevision),
 		Protocol: jsonconfig.String(config, "defaultProtocol"), Config: record.Config, Credentials: credentials}, nil
@@ -77,7 +82,7 @@ func (s *Service) TestModel(ctx context.Context, input agent_req.TestModelReques
 	if err != nil {
 		return response, err
 	}
-	snapshot, err := s.savedProviderSnapshot(provider)
+	snapshot, err := s.savedProviderSnapshot(ctx, provider)
 	if err != nil {
 		return response, err
 	}

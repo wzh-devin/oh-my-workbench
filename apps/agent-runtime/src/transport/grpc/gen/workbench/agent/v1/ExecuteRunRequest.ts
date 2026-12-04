@@ -16,6 +16,7 @@ export interface ExecuteRunRequest {
   'deadlineUnixMs'?: (number | string | Long);
   'workspace'?: (_workbench_agent_v1_WorkspaceBinding | null);
   'approvalMode'?: (string);
+  'planSteps'?: (string)[];
 }
 
 export interface ExecuteRunRequest__Output {
@@ -29,4 +30,5 @@ export interface ExecuteRunRequest__Output {
   'deadlineUnixMs': (string);
   'workspace': (_workbench_agent_v1_WorkspaceBinding__Output | null);
   'approvalMode': (string);
+  'planSteps': (string)[];
 }

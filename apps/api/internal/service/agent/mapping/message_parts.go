@@ -18,9 +18,11 @@ type StoredPart struct {
 	Href       string  `json:"href,omitempty"`
 	ToolCallID string  `json:"toolCallId,omitempty"`
 	ToolName   string  `json:"toolName,omitempty"`
+	PlanStep   int     `json:"planStep,omitempty"`
 	ArgsJSON   string  `json:"argsJson,omitempty"`
 	Output     string  `json:"output,omitempty"`
 	IsError    bool    `json:"isError,omitempty"`
+	Status     string  `json:"status,omitempty"`
 }
 
 type storedContent struct {
@@ -82,7 +84,11 @@ func messageParts(raw json.RawMessage) ([]agent_resp.MessagePartResponse, error)
 	if err != nil {
 		return nil, err
 	}
-	parts := content.Parts
+	return ProjectMessageParts(content.Parts)
+}
+
+// ProjectMessageParts 将有序片段转换为活动快照和历史消息共用的公开格式。
+func ProjectMessageParts(parts []StoredPart) ([]agent_resp.MessagePartResponse, error) {
 	result := make([]agent_resp.MessagePartResponse, len(parts))
 	for i, part := range parts {
 		switch part.Type {
@@ -97,15 +103,32 @@ func messageParts(raw json.RawMessage) ([]agent_resp.MessagePartResponse, error)
 				Type:       part.Type,
 				ToolCallID: part.ToolCallID,
 				ToolName:   part.ToolName,
+				PlanStep:   part.PlanStep,
 				ArgsJSON:   part.ArgsJSON,
 				Output:     part.Output,
 				IsError:    part.IsError,
+				Status:     part.Status,
 			}
 		default:
 			return nil, fmt.Errorf("消息片段 %d 的类型 %q 不受支持", i, part.Type)
 		}
 	}
 	return result, nil
+}
+
+// AssistantFinalText 读取最后一段正文，和聊天页面展示的最终回复保持一致。
+func AssistantFinalText(raw json.RawMessage) (string, error) {
+	content, err := parseContent(raw)
+	if err != nil {
+		return "", err
+	}
+	if n := len(content.Parts); n > 0 {
+		part := content.Parts[n-1]
+		if part.Type == agent_domain.PartTypeText && part.Text != nil {
+			return *part.Text, nil
+		}
+	}
+	return "", nil
 }
 
 // ContextParts 将持久化消息内容转换为发送给 Node Runtime 的文本上下文片段。

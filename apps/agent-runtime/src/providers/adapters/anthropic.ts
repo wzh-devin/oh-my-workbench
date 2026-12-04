@@ -25,7 +25,16 @@ const parameterMap = {
   topK: "top_k",
   stop: "stop_sequences",
   reasoningBudget: "thinking",
+  reasoningEffort: "reasoningEffort",
 } as const
+
+const EFFORT_BUDGETS: Record<string, number> = {
+  minimal: 1024,
+  low: 2048,
+  medium: 8192,
+  high: 16384,
+  xhigh: 32768,
+}
 
 function anthropicHeaders(connection: ProviderConnection): Headers {
   const result = authHeaders(connection, "x-api-key")
@@ -36,8 +45,19 @@ function anthropicHeaders(connection: ProviderConnection): Headers {
 }
 
 function normalizeOptions(options: Record<string, unknown>): void {
+  const effort =
+    typeof options.reasoningEffort === "string"
+      ? options.reasoningEffort
+      : undefined
+  delete options.reasoningEffort
+  if (effort === "off") {
+    delete options.thinking
+    return
+  }
   if (typeof options.thinking === "number") {
     options.thinking = { type: "enabled", budget_tokens: options.thinking }
+  } else if (effort && EFFORT_BUDGETS[effort]) {
+    options.thinking = { type: "enabled", budget_tokens: EFFORT_BUDGETS[effort] }
   }
 }
 

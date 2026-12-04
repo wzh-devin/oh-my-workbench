@@ -6,6 +6,7 @@ import {
   type ChatMessagePart,
   type ChatModel,
   type ChatProvider,
+  type ChatRunOptions,
   type ChatStreamEvent,
   type SessionDetail,
 } from "../api/chat-api"
@@ -24,6 +25,7 @@ type LiveState = {
   runStartedAtByMessage: Record<string, number>
   durationMsByMessage: Record<string, number>
   pendingApproval: PendingApprovalState | null
+  pendingPlanRunId: string | null
   activeRun: SessionDetail["activeRun"]
   snapshotSeq: string
   eventSeq: string
@@ -42,6 +44,7 @@ const empty: LiveState = {
   runStartedAtByMessage: {},
   durationMsByMessage: {},
   pendingApproval: null,
+  pendingPlanRunId: null,
   activeRun: null,
   snapshotSeq: "0",
   eventSeq: "0",
@@ -74,8 +77,14 @@ function hydrateDurations(
   return durationMsByMessage
 }
 
+/** 安装已覆盖到 eventSeq 的一致快照，忽略晚到的旧响应。 */
 function mergeDetail(previous: LiveState, data: SessionDetail): LiveState {
-  if (BigInt(data.snapshotSeq) < BigInt(previous.snapshotSeq)) return previous
+  const eventSeq = data.eventSeq ?? previous.eventSeq
+  if (
+    BigInt(data.snapshotSeq) < BigInt(previous.snapshotSeq) ||
+    BigInt(eventSeq) < BigInt(previous.eventSeq)
+  )
+    return previous
   const latest = data.messages.items
   const first = latest[0]
   const olderLoaded =
@@ -90,35 +99,14 @@ function mergeDetail(previous: LiveState, data: SessionDetail): LiveState {
       .filter((item) => !item.runId.startsWith("pending:"))
       .map((item) => [item.id, item])
   )
-  const terminal = (status: string) =>
-    ["completed", "failed", "cancelled", "interrupted"].includes(status)
   for (const item of latest) {
-    const prior = byId.get(item.id)
-    if (prior && terminal(prior.status) && !terminal(item.status)) continue
-    // 活动 Run 进行期间保留流式已累积的有序 parts，避免快照空数组覆盖实时轨迹。
-    if (prior && !terminal(item.status) && prior.parts.length > item.parts.length) {
-      byId.set(item.id, { ...item, parts: prior.parts })
-      continue
-    }
     byId.set(item.id, item)
   }
   const mergedMessages = [...byId.values()].sort((a, b) =>
     BigInt(a.messageSeq) < BigInt(b.messageSeq) ? -1 : 1
   )
-  const activeRun =
-    data.activeRun &&
-    mergedMessages.some(
-      (item) =>
-        item.runId === data.activeRun?.id &&
-        item.role === "assistant" &&
-        terminal(item.status)
-    )
-      ? null
-      : data.activeRun
-  const nextEventSeq =
-    data.eventSeq && BigInt(data.eventSeq) > BigInt(previous.eventSeq)
-      ? data.eventSeq
-      : previous.eventSeq
+  const activeRun = data.activeRun
+  const approval = activeRun?.pendingApproval
 
   const durationMsByMessage = hydrateDurations(
     latest,
@@ -151,8 +139,10 @@ function mergeDetail(previous: LiveState, data: SessionDetail): LiveState {
     runStartedAtByMessage,
     durationMsByMessage,
     activeRun,
+    pendingApproval: approval ? formatApproval(activeRun.id, approval) : null,
+    pendingPlanRunId: data.pendingPlanRunId ?? null,
     snapshotSeq: data.snapshotSeq,
-    eventSeq: nextEventSeq,
+    eventSeq,
     nextCursor: olderLoaded ? previous.nextCursor : data.messages.nextCursor,
     loading: false,
     error: "",
@@ -163,9 +153,12 @@ const STREAM_EVENT_TYPES = [
   "run.started",
   "message.delta",
   "tool.start",
+  "tool.preparing",
   "tool.update",
   "tool.end",
   "tool.approval_required",
+  "tool.approval_resolved",
+  "plan.step",
   "run.completed",
   "run.failed",
   "run.cancelled",
@@ -197,6 +190,30 @@ function parseToolDetail(argsJson?: string): string | undefined {
   }
 }
 
+/** 快照与实时事件共用待审批项的展示映射。 */
+function formatApproval(
+  runId: string,
+  approval: {
+    id: string
+    toolCallId: string
+    toolName?: string
+    argsJson?: string
+  }
+): PendingApprovalState {
+  const toolName = approval.toolName ?? "tool"
+  const label = TOOL_TITLES[toolName] ?? toolName
+  const detail = parseToolDetail(approval.argsJson)
+  return {
+    id: approval.id,
+    runId,
+    toolCallId: approval.toolCallId,
+    title: `确认${label}`,
+    items: detail ? [`${label}：${detail}`] : [label],
+    approveLabel: "允许执行",
+    rejectLabel: "拒绝",
+  }
+}
+
 function resolveAssistantMessageId(
   messages: ChatMessage[],
   event: ChatStreamEvent
@@ -220,6 +237,11 @@ function applyStreamEvent(
     return previous
   }
   const base = { ...previous, eventSeq: event.seq }
+  const activeRun = {
+    ...(previous.activeRun?.id === event.runId ? previous.activeRun : null),
+    id: event.runId,
+    status: "running",
+  }
 
   if (event.type === "run.started") {
     const messageId = resolveAssistantMessageId(previous.messages, event)
@@ -228,7 +250,7 @@ function applyStreamEvent(
       runStartedAtByMessage: previous.runStartedAtByMessage[messageId]
         ? previous.runStartedAtByMessage
         : { ...previous.runStartedAtByMessage, [messageId]: Date.now() },
-      activeRun: { id: event.runId, status: "running" },
+      activeRun,
     }
   }
 
@@ -261,11 +283,12 @@ function applyStreamEvent(
       runStartedAtByMessage: previous.runStartedAtByMessage[messageId]
         ? previous.runStartedAtByMessage
         : { ...previous.runStartedAtByMessage, [messageId]: Date.now() },
-      activeRun: { id: event.runId, status: "running" },
+      activeRun,
     }
   }
 
   if (
+    event.type === "tool.preparing" ||
     event.type === "tool.start" ||
     event.type === "tool.update" ||
     event.type === "tool.end"
@@ -285,7 +308,10 @@ function applyStreamEvent(
       )
       const existing = existingIdx >= 0 ? item.parts[existingIdx] : undefined
       let nextPart: ChatMessagePart
-      if (event.type === "tool.start") {
+      if (event.type === "tool.preparing") {
+        if (existing) return item
+        nextPart = { type: "tool_call", toolCallId, toolName, status: "preparing" }
+      } else if (event.type === "tool.start") {
         nextPart = {
           type: "tool_call",
           toolCallId,
@@ -317,10 +343,16 @@ function applyStreamEvent(
           status: isError ? "error" : "completed",
         }
       }
+      const toolPart = {
+        ...nextPart,
+        planStep: existing?.planStep ?? event.data?.step,
+      }
       const nextParts =
         existingIdx >= 0
-          ? item.parts.map((part, idx) => (idx === existingIdx ? nextPart : part))
-          : [...item.parts, nextPart]
+          ? item.parts.map((part, idx) =>
+              idx === existingIdx ? toolPart : part
+            )
+          : [...item.parts, toolPart]
       return {
         ...item,
         status: "streaming",
@@ -334,34 +366,54 @@ function applyStreamEvent(
       runStartedAtByMessage: previous.runStartedAtByMessage[messageId]
         ? previous.runStartedAtByMessage
         : { ...previous.runStartedAtByMessage, [messageId]: Date.now() },
-      activeRun: { id: event.runId, status: "running" },
+      activeRun,
+    }
+  }
+
+  if (event.type === "plan.step") {
+    const { step, stepStatus } = event.data ?? {}
+    if (!step || !stepStatus) return base
+    return {
+      ...base,
+      messages: previous.messages.map((item) => {
+        if (item.runId !== event.runId || item.role !== "assistant" || !item.planSteps?.[step - 1]) {
+          return item
+        }
+        return {
+          ...item,
+          planSteps: item.planSteps.map((entry, index) =>
+            index + 1 === step ? { ...entry, status: stepStatus } : entry
+          ),
+        }
+      }),
     }
   }
 
   if (event.type === "tool.approval_required") {
     const approvalId = event.data?.approvalId
     if (!approvalId) return base
-    const toolName = event.data?.toolName ?? "tool"
-    const label = TOOL_TITLES[toolName] ?? toolName
-    const detail = parseToolDetail(event.data?.argsJson)
     return {
       ...base,
-      pendingApproval: {
+      pendingApproval: formatApproval(event.runId, {
         id: approvalId,
-        runId: event.runId,
         toolCallId: event.data?.toolCallId ?? approvalId,
-        title: `确认${label}`,
-        items: detail ? [`${label}：${detail}`] : [label],
-        approveLabel: "允许执行",
-        rejectLabel: "拒绝",
-      },
-      activeRun: { id: event.runId, status: "running" },
+        toolName: event.data?.toolName,
+        argsJson: event.data?.argsJson,
+      }),
+      activeRun,
     }
+  }
+
+  if (event.type === "tool.approval_resolved") {
+    return previous.pendingApproval?.id === event.data?.approvalId
+      ? { ...base, pendingApproval: null }
+      : base
   }
 
   // 终态事件：收敛助手消息状态、记录耗时并清理活动 Run。
   const finalStatus = event.type.replace("run.", "")
   const fallbackText = event.data?.text
+  const isPlan = event.type === "run.completed" && event.data?.planReady === true
   const messageId = resolveAssistantMessageId(previous.messages, event)
   const startedAt = previous.runStartedAtByMessage[messageId]
   const resolvedDurationMs =
@@ -376,24 +428,29 @@ function applyStreamEvent(
       (item.runId === event.runId && item.role === "assistant")
     if (!matched) return item
     const settledParts: ChatMessagePart[] = item.parts.map((part) =>
-      part.type === "tool_call" && part.status === "running"
-        ? {
-            ...part,
-            isError: finalStatus !== "completed" || part.isError,
-            status: finalStatus === "completed" ? "completed" : "error",
-          }
+      part.type === "tool_call" && (part.status === "running" || part.status === "preparing")
+        ? { ...part, status: "interrupted" }
         : part
     )
     const hasText = settledParts.some(
       (part) => part.type === "text" && Boolean(part.text?.trim())
     )
-    const nextParts =
-      !hasText && fallbackText
-        ? [...settledParts, { type: "text", text: fallbackText }]
-        : settledParts
+    let nextParts = settledParts
+    if (isPlan && fallbackText) {
+      // 终态携带服务端保存的完整计划，确认和预览使用同一份正文。
+      const processParts =
+        settledParts.at(-1)?.type === "text"
+          ? settledParts.slice(0, -1)
+          : settledParts
+      nextParts = [...processParts, { type: "text", text: fallbackText }]
+    } else if (!hasText && fallbackText) {
+      nextParts = [...settledParts, { type: "text", text: fallbackText }]
+    }
     return {
       ...item,
       status: finalStatus,
+      errorCode: event.data?.errorCode,
+      isPlan,
       ...(resolvedDurationMs !== undefined
         ? { durationMs: resolvedDurationMs }
         : {}),
@@ -413,6 +470,7 @@ function applyStreamEvent(
         : previous.pendingApproval,
     activeRun:
       previous.activeRun?.id === event.runId ? null : previous.activeRun,
+    pendingPlanRunId: isPlan ? event.runId : previous.pendingPlanRunId,
   }
 }
 
@@ -428,8 +486,7 @@ export function useLiveChat(sessionId: string | null) {
     new Map<
       string,
       {
-        modelId: string
-        text: string
+        signature: string
         id: string
       }
     >()
@@ -437,11 +494,10 @@ export function useLiveChat(sessionId: string | null) {
   const sendControllers = useRef(new Set<AbortController>())
   const eventSeqRef = useRef("0")
   const [streamConnected, setStreamConnected] = useState(false)
-  const activeRunId = view.activeRun?.id
-  const shouldStream =
-    Boolean(sessionId) &&
-    view.sessionId === sessionId &&
-    (view.sending || Boolean(activeRunId))
+  const activeRunId =
+    view.sessionId === sessionId ? view.activeRun?.id : undefined
+  const shouldPoll =
+    view.sessionId === sessionId && (view.sending || activeRunId)
   eventSeqRef.current = view.eventSeq
 
   const apply = (id: string, data: SessionDetail) => {
@@ -501,9 +557,9 @@ export function useLiveChat(sessionId: string | null) {
     return () => controller.abort()
   }, [modelReload])
 
-  // 存在活动 Run 或发送中时建立单条 SSE 订阅；合并为 shouldStream 避免 sending->activeRun 切换时重复建连。
+  // 安装含真实消息 ID 和事件水位的快照后，再接续该 Run 的增量。
   useEffect(() => {
-    if (!sessionId || !shouldStream) {
+    if (!sessionId || !activeRunId) {
       setStreamConnected(false)
       return
     }
@@ -535,11 +591,11 @@ export function useLiveChat(sessionId: string | null) {
       setStreamConnected(false)
       source.close()
     }
-  }, [sessionId, shouldStream])
+  }, [sessionId, activeRunId])
 
   // 兜底轮询：仅在 SSE 未连通时生效，一旦 SSE 接管则停止轮询。
   useEffect(() => {
-    if (!sessionId || !shouldStream || streamConnected) return
+    if (!sessionId || !shouldPoll || streamConnected) return
     const controller = new AbortController()
     let inFlight = false
     const poll = () => {
@@ -574,7 +630,7 @@ export function useLiveChat(sessionId: string | null) {
       window.clearInterval(timer)
       controller.abort()
     }
-  }, [sessionId, shouldStream, streamConnected])
+  }, [sessionId, shouldPoll, streamConnected])
 
   useEffect(
     () => () => {
@@ -587,7 +643,7 @@ export function useLiveChat(sessionId: string | null) {
     modelId: string,
     text: string,
     targetSessionId?: string,
-    approvalMode?: "ask" | "auto" | "full"
+    options: ChatRunOptions = {}
   ): Promise<boolean> {
     const targetId = targetSessionId ?? sessionId
     if (!targetId) return false
@@ -597,11 +653,10 @@ export function useLiveChat(sessionId: string | null) {
     )
       return false
     const previous = attempts.current.get(targetId)
+    const signature = JSON.stringify([modelId, text, options])
     const id =
-      previous?.modelId === modelId && previous.text === text
-        ? previous.id
-        : crypto.randomUUID()
-    attempts.current.set(targetId, { modelId, text, id })
+      previous?.signature === signature ? previous.id : crypto.randomUUID()
+    attempts.current.set(targetId, { signature, id })
     const optimisticRun = `pending:${id}`
     const optimistic: ChatMessage[] = [
       {
@@ -647,7 +702,7 @@ export function useLiveChat(sessionId: string | null) {
           clientRequestId: id,
           modelConfigId: modelId,
           text,
-          ...(approvalMode ? { approvalMode } : {}),
+          ...options,
         },
         controller.signal
       )

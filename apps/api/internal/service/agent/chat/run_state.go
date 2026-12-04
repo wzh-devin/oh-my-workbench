@@ -21,17 +21,30 @@ const (
 
 // storedRunRequest 持久化在 omw_agent_run.request 中的不可变调用快照。
 type storedRunRequest struct {
-	SchemaVersion          int    `json:"schemaVersion"`
-	RequestHash            string `json:"requestHash"`
-	ModelConfigID          string `json:"modelConfigId"`
-	ModelID                string `json:"modelId"`
-	ModelConfigRevision    int32  `json:"modelConfigRevision"`
-	ProviderConfigRevision int32  `json:"providerConfigRevision"`
-	ContextLastMessageSeq  int64  `json:"contextLastMessageSeq"`
+	SchemaVersion          int      `json:"schemaVersion"`
+	RequestHash            string   `json:"requestHash"`
+	ModelConfigID          string   `json:"modelConfigId"`
+	ModelID                string   `json:"modelId"`
+	ModelConfigRevision    int32    `json:"modelConfigRevision"`
+	ProviderConfigRevision int32    `json:"providerConfigRevision"`
+	ContextLastMessageSeq  int64    `json:"contextLastMessageSeq"`
+	PlanMode               bool     `json:"planMode,omitempty"`
+	PlanRunID              *int64   `json:"planRunId,omitempty"`
+	DiscardPlan            bool     `json:"discardPlan,omitempty"`
+	PlanSteps              []string `json:"planSteps,omitempty"`
+	TimeoutMs              int64    `json:"timeoutMs,omitempty"`
+}
+
+type storedRunResult struct {
+	PlanReady      bool     `json:"planReady"`
+	PlanStepStates []string `json:"planStepStates"`
+	ErrorCode      string   `json:"errorCode"`
 }
 
 // runAccumulator 纯内存按时间顺序累加单次 Run 的文本片段与工具调用，校验序号连续性并收敛终态结果。
 type runAccumulator struct {
+	planMode       bool
+	planStepStates []string
 	startedAt      time.Time
 	status         string
 	finishReason   string
@@ -59,6 +72,13 @@ func (a *runAccumulator) accept(event agent_dto.RunEvent) error {
 			a.startedAt = time.Now().UTC()
 		}
 	case agent_domain.RuntimeEventMessageEnd:
+	case agent_domain.RuntimeEventPlanStep:
+		if event.PlanStep < 1 || event.PlanStep > len(a.planStepStates) || !validPlanStepStatus(event.StepStatus) {
+			return agent_domain.ErrUnavailable
+		}
+		a.planStepStates[event.PlanStep-1] = event.StepStatus
+	case agent_domain.RuntimeEventToolPreparing:
+		a.prepareTool(event.ToolCallID, event.ToolName)
 	case agent_domain.RuntimeEventToolStart:
 		a.upsertToolStart(event.ToolCallID, event.ToolName, event.ToolArgs)
 	case agent_domain.RuntimeEventToolUpdate:
@@ -86,6 +106,17 @@ func (a *runAccumulator) accept(event agent_dto.RunEvent) error {
 	return nil
 }
 
+// prepareTool 展示开始组装参数的工具，真实开始后仍使用同一个调用 ID。
+func (a *runAccumulator) prepareTool(toolCallID, toolName string) {
+	if toolCallID == "" {
+		return
+	}
+	idx := a.ensureToolCall(toolCallID, toolName)
+	if a.parts[idx].Status == "" {
+		a.parts[idx].Status = "preparing"
+	}
+}
+
 // appendTextDelta 将文本增量追加到末尾文本片段；若末尾不是文本片段（如刚发生工具调用），则开启新的文本片段以保留时间顺序。
 func (a *runAccumulator) appendTextDelta(delta string) {
 	if delta == "" {
@@ -104,6 +135,7 @@ func (a *runAccumulator) appendTextDelta(delta string) {
 	})
 }
 
+// ensureToolCall 固定调用首次出现时可确认的步骤归属，供实时事件和快照回放共用。
 func (a *runAccumulator) ensureToolCall(toolCallID, toolName string) int {
 	if a.toolCallIndex == nil {
 		a.toolCallIndex = make(map[string]int)
@@ -117,8 +149,32 @@ func (a *runAccumulator) ensureToolCall(toolCallID, toolName string) int {
 		Type:       agent_domain.PartTypeToolCall,
 		ToolCallID: toolCallID,
 		ToolName:   toolName,
+		PlanStep:   a.singleActivePlanStep(),
 	})
 	return idx
+}
+
+// singleActivePlanStep 仅在一个步骤执行时关联工具，并行期间保留为本轮活动。
+func (a *runAccumulator) singleActivePlanStep() int {
+	step := 0
+	for i, status := range a.planStepStates {
+		if status != "in_progress" {
+			continue
+		}
+		if step != 0 {
+			return 0
+		}
+		step = i + 1
+	}
+	return step
+}
+
+// toolPlanStep 返回已记录的归属，后续状态事件不会重新选择步骤。
+func (a *runAccumulator) toolPlanStep(toolCallID string) int {
+	if index, ok := a.toolCallIndex[toolCallID]; ok {
+		return a.parts[index].PlanStep
+	}
+	return 0
 }
 
 func (a *runAccumulator) upsertToolStart(toolCallID, toolName, argsJSON string) {
@@ -126,6 +182,7 @@ func (a *runAccumulator) upsertToolStart(toolCallID, toolName, argsJSON string) 
 		return
 	}
 	idx := a.ensureToolCall(toolCallID, toolName)
+	a.parts[idx].Status = "running"
 	if toolName != "" {
 		a.parts[idx].ToolName = toolName
 	}
@@ -139,6 +196,9 @@ func (a *runAccumulator) appendToolChunk(toolCallID, toolName, chunk string) {
 		return
 	}
 	idx := a.ensureToolCall(toolCallID, toolName)
+	if a.parts[idx].Status == "" {
+		a.parts[idx].Status = "running"
+	}
 	a.parts[idx].Output = appendCapped(a.parts[idx].Output, chunk, maxToolOutputBytes)
 }
 
@@ -154,6 +214,10 @@ func (a *runAccumulator) finishToolCall(toolCallID, toolName, output string, isE
 		a.parts[idx].Output = capString(output, maxToolOutputBytes)
 	}
 	a.parts[idx].IsError = isError
+	a.parts[idx].Status = "completed"
+	if isError {
+		a.parts[idx].Status = "error"
+	}
 }
 
 func appendCapped(existing, chunk string, limit int) string {
@@ -201,6 +265,9 @@ func (a *runAccumulator) fallbackText() string {
 	case agent_domain.RunStatusCancelled:
 		return "已停止生成"
 	case agent_domain.RunStatusFailed:
+		if a.errorCode == agent_domain.RunErrorCodeTimeout {
+			return "执行超时"
+		}
 		return "模型调用失败，请重试"
 	default:
 		return "生成中断，请重试"
@@ -234,6 +301,11 @@ func (a *runAccumulator) finalText() string {
 func (a *runAccumulator) finalParts() []mapping.StoredPart {
 	parts := make([]mapping.StoredPart, len(a.parts))
 	copy(parts, a.parts)
+	for i := range parts {
+		if parts[i].Status == "preparing" || parts[i].Status == "running" {
+			parts[i].Status = "interrupted"
+		}
+	}
 	if a.totalTextBytes == 0 {
 		if fb := a.fallbackText(); fb != "" {
 			parts = append(parts, mapping.StoredPart{
@@ -252,8 +324,8 @@ func (a *runAccumulator) finalParts() []mapping.StoredPart {
 }
 
 // marshalResult 序列化 omw_agent_run.result 的结构化检查点与用量结果。
-func (a *runAccumulator) marshalResult(durationMs int64) (json.RawMessage, error) {
-	return json.Marshal(map[string]any{
+func (a *runAccumulator) marshalResult(durationMs int64, planReady bool) (json.RawMessage, error) {
+	result := map[string]any{
 		"schemaVersion":  1,
 		"lastRuntimeSeq": a.lastSeq,
 		"finishReason":   a.finishReason,
@@ -265,12 +337,53 @@ func (a *runAccumulator) marshalResult(durationMs int64) (json.RawMessage, error
 			"cacheReadTokens":  a.cacheRead,
 			"cacheWriteTokens": a.cacheWrite,
 		},
-	})
+	}
+	if planReady {
+		result["planReady"] = true
+	}
+	if len(a.planStepStates) > 0 {
+		result["planStepStates"] = a.planStepStates
+	}
+	return json.Marshal(result)
+}
+
+// applyReasoningEffort 将本次对话选择的推理强度覆盖到发往 Runtime 的模型配置快照中。
+func applyReasoningEffort(raw json.RawMessage, effort string) json.RawMessage {
+	if effort == "" {
+		return raw
+	}
+	root := make(map[string]any)
+	if len(raw) > 0 && json.Unmarshal(raw, &root) != nil {
+		return raw
+	}
+	defaults, ok := root["defaults"].(map[string]any)
+	if !ok || defaults == nil {
+		defaults = make(map[string]any)
+	}
+	defaults["reasoningEffort"] = effort
+	root["defaults"] = defaults
+	encoded, err := json.Marshal(root)
+	if err != nil {
+		return raw
+	}
+	return encoded
 }
 
 // requestHash 计算发送命令的幂等摘要，用于区分重发与键冲突。
 func requestHash(input agent_req.SendMessageRequest) string {
-	return fmt.Sprintf("%x", sha256.Sum256([]byte(strconv.FormatInt(input.ModelConfigID, 10)+"\x00"+input.Text)))
+	modelID := strconv.FormatInt(input.ModelConfigID, 10)
+	// 普通聊天保留旧请求摘要，规划、修订、确认分别绑定各自的动作和计划版本。
+	if input.PlanMode || input.PlanRunID != nil {
+		planID := ""
+		if input.PlanRunID != nil {
+			planID = strconv.FormatInt(*input.PlanRunID, 10)
+		}
+		modelID += fmt.Sprintf("\x00%t\x00%s\x00%t\x00%s", input.PlanMode, planID, input.DiscardPlan, input.ApprovalMode)
+	}
+	if input.ReasoningEffort != "" {
+		modelID += "\x00r:" + input.ReasoningEffort
+	}
+	return fmt.Sprintf("%x", sha256.Sum256([]byte(modelID+"\x00"+input.Text)))
 }
 
 // isSameRequest 判断已有 Run 的请求摘要是否与当前发送命令一致。

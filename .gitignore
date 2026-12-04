@@ -120,3 +120,5 @@ todos.json
 /docs/
 /.agents/skills/devin-project-context/
 /.devin-project-harness/
+.omw-workspaces
+__debug_bin

@@ -25,7 +25,9 @@ const parameterMap = {
 } as const
 
 function normalizeOptions(options: Record<string, unknown>): void {
-  if (typeof options.reasoning === "string") {
+  if (options.reasoning === "off") {
+    delete options.reasoning
+  } else if (typeof options.reasoning === "string") {
     options.reasoning = { effort: options.reasoning }
   }
 }

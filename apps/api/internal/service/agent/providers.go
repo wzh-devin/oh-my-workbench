@@ -62,7 +62,7 @@ func (s *Service) SaveProvider(ctx context.Context, input agent_req.SaveProvider
 	if err != nil {
 		return agent_resp.ProviderDetailResponse{}, err
 	}
-	if err := agent_domain.ValidateProvider(record.Config, len(record.CredentialCiphertext) > 0); err != nil {
+	if err := validateProviderWrite("", record, false); err != nil {
 		return agent_resp.ProviderDetailResponse{}, err
 	}
 	if err := s.repository.AgentModelProvider.Create(ctx, &record); err != nil {
@@ -84,6 +84,7 @@ func (s *Service) UpdateProvider(ctx context.Context, input agent_req.UpdateProv
 		if record.Version != input.Version {
 			return agent_domain.ErrConflict
 		}
+		originalPreset := record.PresetID
 		before, err := agent_domain.ProviderExecutionConfig(record.Config)
 		if err != nil {
 			return err
@@ -110,7 +111,7 @@ func (s *Service) UpdateProvider(ctx context.Context, input agent_req.UpdateProv
 		if err != nil {
 			return err
 		}
-		if err := agent_domain.ValidateProvider(record.Config, len(record.CredentialCiphertext) > 0); err != nil {
+		if err := validateProviderWrite(originalPreset, record, credentialChanged); err != nil {
 			return err
 		}
 		after, err := agent_domain.ProviderExecutionConfig(record.Config)
@@ -221,7 +222,24 @@ func (s *Service) TestProvider(ctx context.Context, input agent_req.TestProvider
 		snapshot.ConfigRevision = int32(record.ConfigRevision)
 	}
 
-	snapshot.Credentials, err = s.providerCredentials(record, input.Credential)
+	isCodex := snapshot.Protocol == agent_domain.CodexProtocol
+	if isCodex || record.PresetID == agent_domain.CodexPreset {
+		if err := validateCredential(input.Credential); err != nil {
+			return response, err
+		}
+		savedConfig, e := agent_domain.ProviderExecutionConfig(record.Config)
+		if e != nil {
+			return response, agent_domain.ErrInvalid
+		}
+		testedConfig, e := agent_domain.ProviderExecutionConfig(config)
+		if e != nil || !isCodex || record.PresetID != agent_domain.CodexPreset ||
+			!bytes.Equal(savedConfig, testedConfig) || input.Credential != nil && input.Credential.Operation != "keep" {
+			return response, agent_domain.ErrInvalid
+		}
+		snapshot, err = s.savedProviderSnapshot(ctx, record)
+	} else {
+		snapshot.Credentials, err = s.providerCredentials(record, input.Credential)
+	}
 	if err != nil {
 		return response, err
 	}
@@ -268,12 +286,15 @@ func (s *Service) TestProvider(ctx context.Context, input agent_req.TestProvider
 		if err != nil {
 			return response, err
 		}
-		savedCredentials, err := s.providerCredentials(record, nil)
-		if err != nil {
-			return response, err
-		}
-		if len(savedCredentials) == 0 {
-			savedCredentials = json.RawMessage(`{}`)
+		savedCredentials := snapshot.Credentials
+		if !isCodex {
+			savedCredentials, err = s.providerCredentials(record, nil)
+			if err != nil {
+				return response, err
+			}
+			if len(savedCredentials) == 0 {
+				savedCredentials = json.RawMessage(`{}`)
+			}
 		}
 		if bytes.Equal(savedConfig, testedConfig) && bytes.Equal(savedCredentials, snapshot.Credentials) {
 			testedAt, err := time.Parse(time.RFC3339Nano, result.Checks[0].TestedAt)
@@ -341,7 +362,7 @@ func (s *Service) ListCatalog(ctx context.Context, providerID int64) ([]agent_re
 	if err != nil {
 		return nil, err
 	}
-	snapshot, err := s.savedProviderSnapshot(record)
+	snapshot, err := s.savedProviderSnapshot(ctx, record)
 	if err != nil {
 		return nil, err
 	}

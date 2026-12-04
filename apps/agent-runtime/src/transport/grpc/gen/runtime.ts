@@ -18,6 +18,7 @@ import type { RunClientMessage as _workbench_agent_v1_RunClientMessage, RunClien
 import type { RunCompleted as _workbench_agent_v1_RunCompleted, RunCompleted__Output as _workbench_agent_v1_RunCompleted__Output } from './workbench/agent/v1/RunCompleted.ts';
 import type { RunFailed as _workbench_agent_v1_RunFailed, RunFailed__Output as _workbench_agent_v1_RunFailed__Output } from './workbench/agent/v1/RunFailed.ts';
 import type { RunMessageEnd as _workbench_agent_v1_RunMessageEnd, RunMessageEnd__Output as _workbench_agent_v1_RunMessageEnd__Output } from './workbench/agent/v1/RunMessageEnd.ts';
+import type { RunPlanStepUpdate as _workbench_agent_v1_RunPlanStepUpdate, RunPlanStepUpdate__Output as _workbench_agent_v1_RunPlanStepUpdate__Output } from './workbench/agent/v1/RunPlanStepUpdate.ts';
 import type { RunRuntimeClient as _workbench_agent_v1_RunRuntimeClient, RunRuntimeDefinition as _workbench_agent_v1_RunRuntimeDefinition } from './workbench/agent/v1/RunRuntime.ts';
 import type { RunStarted as _workbench_agent_v1_RunStarted, RunStarted__Output as _workbench_agent_v1_RunStarted__Output } from './workbench/agent/v1/RunStarted.ts';
 import type { RunTextDelta as _workbench_agent_v1_RunTextDelta, RunTextDelta__Output as _workbench_agent_v1_RunTextDelta__Output } from './workbench/agent/v1/RunTextDelta.ts';
@@ -59,6 +60,7 @@ export interface ProtoGrpcType {
         RunCompleted: MessageTypeDefinition<_workbench_agent_v1_RunCompleted, _workbench_agent_v1_RunCompleted__Output>
         RunFailed: MessageTypeDefinition<_workbench_agent_v1_RunFailed, _workbench_agent_v1_RunFailed__Output>
         RunMessageEnd: MessageTypeDefinition<_workbench_agent_v1_RunMessageEnd, _workbench_agent_v1_RunMessageEnd__Output>
+        RunPlanStepUpdate: MessageTypeDefinition<_workbench_agent_v1_RunPlanStepUpdate, _workbench_agent_v1_RunPlanStepUpdate__Output>
         RunRuntime: SubtypeConstructor<typeof grpc.Client, _workbench_agent_v1_RunRuntimeClient> & { service: _workbench_agent_v1_RunRuntimeDefinition }
         RunStarted: MessageTypeDefinition<_workbench_agent_v1_RunStarted, _workbench_agent_v1_RunStarted__Output>
         RunTextDelta: MessageTypeDefinition<_workbench_agent_v1_RunTextDelta, _workbench_agent_v1_RunTextDelta__Output>

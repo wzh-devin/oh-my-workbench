@@ -1,5 +1,5 @@
 import { useId, useState } from "react"
-import { PlusIcon, Trash2Icon } from "lucide-react"
+import { BoxIcon, PlusIcon, StarIcon, Trash2Icon } from "lucide-react"
 import { Badge } from "@/components/reui/badge"
 import {
   Accordion,
@@ -10,6 +10,13 @@ import {
 import { Button } from "@/components/ui/button"
 import { Field, FieldLabel } from "@/components/ui/field"
 import { Input } from "@/components/ui/input"
+import {
+  Item,
+  ItemContent,
+  ItemDescription,
+  ItemMedia,
+  ItemTitle,
+} from "@/components/ui/item"
 import { Skeleton } from "@/components/ui/skeleton"
 import { ModelCatalogDialog } from "./model-catalog-dialog"
 import { ModelTestFields } from "./model-test-fields"
@@ -25,14 +32,17 @@ const labels: Record<string, string> = {
   needs_retest: "需重新测试",
   unverified: "未测试",
 }
+
 export function ProviderModels({
   workspace,
   state,
   ready,
+  canAdd,
 }: {
   workspace: Workspace
   state: ReturnType<typeof useModelServices>
   ready: boolean
+  canAdd: boolean
 }) {
   const id = useId(),
     [picker, setPicker] = useState(false),
@@ -41,7 +51,14 @@ export function ProviderModels({
   return (
     <section aria-label="模型配置" className="flex flex-col gap-3">
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <h3 className="text-sm font-medium">模型</h3>
+        <div className="flex items-center gap-2">
+          <h3 className="text-sm font-medium">模型</h3>
+          {workspace.rows.length > 0 && (
+            <Badge variant="outline" className="tabular-nums">
+              {workspace.rows.length}
+            </Badge>
+          )}
+        </div>
         <div className="flex items-center gap-2">
           <Button
             type="button"
@@ -63,7 +80,12 @@ export function ProviderModels({
           <Button
             type="button"
             size="sm"
-            disabled={busy || workspace.rows.length >= 50 || workspace.loading}
+            disabled={
+              !canAdd ||
+              busy ||
+              workspace.rows.length >= 50 ||
+              workspace.loading
+            }
             onClick={workspace.addManual}
           >
             <PlusIcon aria-hidden="true" />
@@ -105,6 +127,10 @@ export function ProviderModels({
             )
             const testing =
               workspace.testAction.pending && workspace.activeTest === row.key
+            const isDefault = Boolean(
+              row.original &&
+                state.preferences.defaultModelId === row.original.id
+            )
             const status = testing
               ? "测试中"
               : generation?.status === "passed"
@@ -115,6 +141,7 @@ export function ProviderModels({
                     ? "测试失败"
                     : row.original &&
                         (workspace.connectionChanged ||
+                          workspace.requiresAccountValidation(row) ||
                           row.input.modelId !== row.original.modelId)
                       ? "需重新测试"
                       : row.original
@@ -137,13 +164,16 @@ export function ProviderModels({
                     <span className="min-w-0 flex-1 truncate">
                       {row.input.name || row.input.modelId || "新模型"}
                     </span>
+                    {isDefault && <Badge variant="outline">默认</Badge>}
                     <Badge
                       variant={
                         status === "测试通过"
                           ? "success-light"
                           : status === "测试失败"
                             ? "destructive-light"
-                            : "outline"
+                            : status === "测试中"
+                              ? "primary-light"
+                              : "outline"
                       }
                     >
                       {status}
@@ -161,7 +191,7 @@ export function ProviderModels({
                   </Button>
                 </div>
                 <AccordionContent>
-                  <div className="flex flex-col gap-4">
+                  <div className="flex flex-col gap-4 pt-1">
                     <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
                       <Field>
                         <FieldLabel htmlFor={`${id}-${row.key}-model`}>
@@ -234,10 +264,12 @@ export function ProviderModels({
                       }}
                     />
                     {row.original && (
-                      <div>
-                        {state.preferences.defaultModelId ===
-                        row.original.id ? (
-                          <Badge variant="secondary">默认模型</Badge>
+                      <div className="flex items-center justify-between gap-2">
+                        {isDefault ? (
+                          <Badge variant="outline">
+                            <StarIcon aria-hidden="true" />
+                            当前默认模型
+                          </Badge>
                         ) : (
                           <Button
                             type="button"
@@ -253,6 +285,7 @@ export function ProviderModels({
                               void state.preferences.select(row.original!.id)
                             }
                           >
+                            <StarIcon aria-hidden="true" />
                             设为默认模型
                           </Button>
                         )}
@@ -265,7 +298,19 @@ export function ProviderModels({
           })}
         </Accordion>
       ) : (
-        <p className="text-sm text-muted-foreground">选择模型或手动添加</p>
+        <Item variant="muted" size="sm">
+          <ItemMedia variant="icon">
+            <BoxIcon aria-hidden="true" className="text-muted-foreground" />
+          </ItemMedia>
+          <ItemContent>
+            <ItemTitle>暂无模型</ItemTitle>
+            <ItemDescription>
+              {canAdd
+                ? "从服务商获取模型列表，或手动添加模型"
+                : "完成上方授权后即可获取或添加模型"}
+            </ItemDescription>
+          </ItemContent>
+        </Item>
       )}
       <ModelCatalogDialog
         key={pickerSession}

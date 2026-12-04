@@ -59,16 +59,21 @@ export function parsePlanMarkdown(
   }
 }
 
-/** 对话流中的计划文档卡片：布局舒展、支持原地编辑 Markdown、下载、复制与一键放大/收起抽屉。 */
+type PlanCardProps = {
+  message: AgentMessage
+  onPreview: (reference: AgentReference) => void
+} & (
+  | { plan: PlanPayload; markdown?: never }
+  | { markdown: string; plan?: never }
+)
+
+/** 对话流共用计划卡片，服务端计划使用保存的 Markdown，修订交给计划确认区。 */
 export function AgentPlanMessageCard({
   message,
   plan,
+  markdown: savedMarkdown,
   onPreview,
-}: {
-  message: AgentMessage
-  plan: PlanPayload
-  onPreview: (reference: AgentReference) => void
-}) {
+}: PlanCardProps) {
   const {
     active,
     dispatch,
@@ -88,7 +93,11 @@ export function AgentPlanMessageCard({
 
   if (!active) return null
 
-  const markdown = formatPlanMarkdown(plan)
+  const markdown = plan ? formatPlanMarkdown(plan) : savedMarkdown
+  const heading = markdown.match(
+    /^ {0,3}#{1,6}[ \t]+(.+?)[ \t]*#*[ \t]*$/m
+  )?.[1]
+  const title = plan?.title ?? (heading?.slice(0, 200) || "计划")
   const planRefId = `plan:${message.id}`
   const isPlanOpen = documentOpen && previewReference?.id === planRefId
 
@@ -100,7 +109,7 @@ export function AgentPlanMessageCard({
     onPreview({
       id: planRefId,
       kind: "file",
-      name: `${plan.title}.md`,
+      name: `${title}.md`,
       content: markdown,
     })
   }
@@ -112,7 +121,7 @@ export function AgentPlanMessageCard({
 
   const saveEdit = () => {
     const trimmed = draft.trim()
-    if (!trimmed) return
+    if (!trimmed || !plan) return
     const nextPlan = parsePlanMarkdown(trimmed, plan)
     dispatch({
       type: "updatePlan",
@@ -146,7 +155,7 @@ export function AgentPlanMessageCard({
     )
     const anchor = window.document.createElement("a")
     anchor.href = url
-    anchor.download = `${plan.title}.md`
+    anchor.download = `${title}.md`
     anchor.click()
     window.setTimeout(() => URL.revokeObjectURL(url), 1000)
   }
@@ -154,7 +163,7 @@ export function AgentPlanMessageCard({
   return (
     <div className="flex w-full flex-col gap-2">
       <article
-        aria-label={plan.title}
+        aria-label={title}
         className="flex w-full flex-col gap-4 rounded-2xl border border-border bg-card px-5 py-4 transition-colors hover:border-foreground/15"
       >
         {/* 顶部轻量元信息与图标工具条 */}
@@ -165,7 +174,7 @@ export function AgentPlanMessageCard({
           </span>
 
           <div className="flex items-center gap-0.5">
-            {!editing && (
+            {plan && !editing && (
               <Tooltip>
                 <TooltipTrigger
                   render={
@@ -284,18 +293,27 @@ export function AgentPlanMessageCard({
             role="button"
             tabIndex={0}
             aria-label={isPlanOpen ? "点击收起计划详情" : "点击展开完整计划详情"}
-            onClick={togglePreview}
+            onClick={(event) => {
+              const control =
+                event.target instanceof Element
+                  ? event.target.closest("a, button, input, textarea, [role='button']")
+                  : null
+              if (!control || control === event.currentTarget) togglePreview()
+            }}
             onKeyDown={(event) => {
-              if (event.key === "Enter" || event.key === " ") {
+              if (
+                event.target === event.currentTarget &&
+                (event.key === "Enter" || event.key === " ")
+              ) {
                 event.preventDefault()
                 togglePreview()
               }
             }}
-            className="relative max-h-56 cursor-pointer overflow-hidden text-left outline-none"
+            className="relative max-h-56 cursor-pointer overflow-hidden text-left outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset"
           >
-            {plan.markdown ? (
+            {!plan || plan.markdown ? (
               <div className="text-sm leading-relaxed">
-                <MessageResponse mode="static">{plan.markdown}</MessageResponse>
+                <MessageResponse mode="static">{markdown}</MessageResponse>
               </div>
             ) : (
               <div className="flex flex-col gap-3">

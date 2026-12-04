@@ -34,7 +34,10 @@ import { AgentDocumentAttachment } from "../preview/agent-document-attachment"
 import { AgentAttachments } from "../composer/agent-attachments"
 import { AgentPlanMessageCard } from "./agent-plan-message"
 import {
+  AgentPlanToolActivity,
   AgentToolCallGroup,
+  getPlanToolActivity,
+  getToolGroupActivity,
   partitionMessageTimeline,
 } from "./agent-tool-call"
 import type { ChatMessagePart } from "../../api/chat-api"
@@ -118,12 +121,15 @@ export function AgentConversation({
   const input = useRef<HTMLTextAreaElement>(null)
   const surface = useRef<HTMLDivElement>(null)
   const conversationRef = useRef<StickToBottomContext>(null)
+  const isLiveSession = active?.saved && live.sessionId === active.id
   const messages: (AgentMessage & {
     status?: string
     durationMs?: number
     rawParts?: ChatMessagePart[]
+    isPlan?: boolean
+    errorCode?: string
   })[] =
-    active?.saved && live.sessionId === active.id
+    isLiveSession
       ? live.messages.map((message) => ({
           id: message.id,
           role: message.role,
@@ -135,9 +141,70 @@ export function AgentConversation({
           status: message.status,
           durationMs: message.durationMs,
           rawParts: message.parts,
+          isPlan: message.isPlan ?? (message.runId === live.pendingPlanRunId),
+          errorCode: message.errorCode,
         }))
       : (active?.messages ?? [])
   const count = messages.length
+  const activeRunId = isLiveSession ? live.activeRun?.id : undefined
+  const executionIndex = activeRunId
+    ? live.messages.findIndex(
+        (message) =>
+          message.runId === activeRunId &&
+          message.role === "assistant" &&
+          message.planSteps?.length
+      )
+    : -1
+  const activeExecution = live.messages[executionIndex]
+  const planTools =
+    activeExecution?.planSteps &&
+    getPlanToolActivity(
+      activeExecution.parts,
+      activeExecution.planSteps,
+      live.pendingApproval?.toolCallId
+    )
+  // 计划步骤与底部未归属工具活动使用同一个紧凑子行。
+  const renderPlanTools = (step: number) => {
+    const tools = planTools?.get(step)
+    return tools ? (
+      <AgentPlanToolActivity tools={tools} resolveIcon={resolveToolIcon} />
+    ) : undefined
+  }
+  const unattributedTools = planTools?.get(0)
+  const unattributedSummary = unattributedTools?.length
+    ? getToolGroupActivity(unattributedTools)
+    : undefined
+  // 执行面板优先使用已确认计划文档的真实标题（忽略“执行步骤”等通用小节名），无有效标题时回退原始请求。
+  const proposal = live.messages[executionIndex - 2]
+  const goalMessage = live.messages[executionIndex - 3]
+  const rawHeading =
+    proposal?.isPlan && live.messages[executionIndex - 1]?.runId === activeRunId
+      ? proposal.parts
+          .filter((part) => part.type === "text")
+          .map((part) => part.text ?? "")
+          .join("\n")
+          .match(/^ {0,3}#{1,2}[ \t]+(.+?)[ \t]*#*[ \t]*$/m)?.[1]
+          ?.trim()
+          .slice(0, 120)
+      : undefined
+  const proposalHeading =
+    rawHeading &&
+    !/^(执行步骤|实施步骤|步骤|计划|执行计划|plan|steps)$/i.test(rawHeading)
+      ? rawHeading
+      : undefined
+  const planGoal =
+    proposalHeading ||
+    (proposal?.isPlan &&
+    live.messages[executionIndex - 1]?.runId === activeRunId &&
+    goalMessage?.runId === proposal.runId &&
+    goalMessage.role === "user"
+      ? goalMessage.parts
+          .filter((part) => part.type === "text")
+          .map((part) => part.text ?? "")
+          .join("\n")
+          .trim()
+          .slice(0, 120) || undefined
+      : undefined)
   const started = count > 0
   const previousPhase = useRef(started)
 
@@ -267,7 +334,7 @@ export function AgentConversation({
                         message.rawParts?.some(
                           (part) =>
                             part.type === "tool_call" &&
-                            part.status === "running"
+                            (part.status === "running" || part.status === "preparing")
                         )
                       )
                       const isMessageActive =
@@ -283,6 +350,7 @@ export function AgentConversation({
                               finalText: message.text,
                             }
                       const copyText = timeline.finalText || message.text
+                      const planMarkdown = message.isPlan ? timeline.finalText : ""
                       return (
                         <>
                           {active.saved && timeline.processItems.length > 0 && (
@@ -314,6 +382,12 @@ export function AgentConversation({
                                 正在思考并生成回复…
                               </ArcTextShimmer>
                             </div>
+                          ) : planMarkdown ? (
+                            <AgentPlanMessageCard
+                              message={message}
+                              markdown={planMarkdown}
+                              onPreview={onPreview}
+                            />
                           ) : timeline.finalText ? (
                             <div className={chatStyles.assistantBody}>
                               <MessageResponse mode="static">
@@ -322,7 +396,9 @@ export function AgentConversation({
                             </div>
                           ) : null}
                           {active.saved && message.status === "failed" && (
-                            <Badge variant="destructive-light">失败</Badge>
+                            <Badge variant="destructive-light">
+                              {message.errorCode === "RUN_TIMEOUT" ? "已超时" : "失败"}
+                            </Badge>
                           )}
                           {active.saved && message.status === "interrupted" && (
                             <Badge variant="warning-light">已中断</Badge>
@@ -341,7 +417,7 @@ export function AgentConversation({
                               />
                             </ul>
                           )}
-                          {copyText && !isMessageActive && (
+                          {copyText && !isMessageActive && !planMarkdown && (
                             <AgentMessageActions
                               message={message}
                               text={copyText}
@@ -372,7 +448,8 @@ export function AgentConversation({
       <div
         className={cn(
           "mx-auto flex w-full max-w-3xl shrink-0 flex-col gap-6 p-4 sm:p-6",
-          !count && "my-auto lg:pb-16"
+          !count && "my-auto lg:pb-16",
+          activeExecution && "max-h-full"
         )}
       >
         {active.saved && live.loading && (
@@ -414,7 +491,7 @@ export function AgentConversation({
             有什么需要处理？
           </motion.h1>
         )}
-        <div className="flex min-w-0 flex-col gap-2">
+        <div className="flex min-h-0 min-w-0 flex-col gap-2">
           <AgentApproval
             key={`approval-${active.id}`}
             pending={
@@ -430,6 +507,16 @@ export function AgentConversation({
             key={active.id}
             inputRef={input}
             onPreview={onPreview}
+            executionPlan={activeExecution?.planSteps && {
+              id: activeExecution.id,
+              steps: activeExecution.planSteps.map((step, index) => ({
+                ...step,
+                toolActivity: renderPlanTools(index + 1),
+              })),
+              goal: planGoal,
+              footerActivity: renderPlanTools(0),
+              collapsedSummary: unattributedSummary,
+            }}
           />
         </div>
         {!count && !compact && (

@@ -15,10 +15,16 @@ const messagePart = z.object({
   href: z.string().optional(),
   toolCallId: z.string().optional(),
   toolName: z.string().optional(),
+  planStep: z.number().int().positive().optional(),
   argsJson: z.string().optional(),
   output: z.string().optional(),
   isError: z.boolean().optional(),
-  status: z.enum(["running", "completed", "error"]).optional(),
+  status: z.enum(["preparing", "running", "completed", "error", "interrupted"]).optional(),
+})
+
+const planStep = z.object({
+  title: z.string(),
+  status: z.enum(["pending", "in_progress", "completed", "failed", "unreported"]),
 })
 
 const message = z.object({
@@ -28,6 +34,9 @@ const message = z.object({
   role: z.enum(["user", "assistant"]),
   status: z.string(),
   durationMs: z.number().optional(),
+  isPlan: z.boolean().optional(),
+  planSteps: z.array(planStep).optional(),
+  errorCode: z.string().optional(),
   parts: z.array(messagePart),
 })
 
@@ -39,10 +48,20 @@ const detail = z.object({
       id: z.string(),
       status: z.string(),
       createdAt: z.string().optional(),
+      planMode: z.boolean().optional(),
+      pendingApproval: z
+        .object({
+          id: z.string(),
+          toolCallId: z.string(),
+          toolName: z.string(),
+          argsJson: z.string().optional(),
+        })
+        .optional(),
     })
     .nullable(),
   snapshotSeq: z.string(),
   eventSeq: z.string().optional(),
+  pendingPlanRunId: z.string().optional(),
 })
 
 const streamEvent = z.object({
@@ -55,9 +74,12 @@ const streamEvent = z.object({
     "run.started",
     "message.delta",
     "tool.start",
+    "tool.preparing",
     "tool.update",
     "tool.end",
     "tool.approval_required",
+    "tool.approval_resolved",
+    "plan.step",
     "run.completed",
     "run.failed",
     "run.cancelled",
@@ -76,8 +98,17 @@ const streamEvent = z.object({
       chunk: z.string().optional(),
       output: z.string().optional(),
       isError: z.boolean().optional(),
+      planReady: z.boolean().optional(),
+      step: z.number().int().positive().optional(),
+      stepStatus: planStep.shape.status.optional(),
     })
     .optional(),
+})
+
+const reasoningLevel = z.enum(["off", "minimal", "low", "medium", "high", "xhigh"])
+const reasoningCapability = z.object({
+  levels: z.array(reasoningLevel),
+  defaultLevel: reasoningLevel,
 })
 
 const model = z.object({
@@ -86,6 +117,7 @@ const model = z.object({
   name: z.string(),
   modelId: z.string(),
   status: z.literal("ready"),
+  reasoning: reasoningCapability.optional(),
 })
 
 const providerSummary = z.object({
@@ -95,11 +127,19 @@ const providerSummary = z.object({
 })
 
 export type ChatMessagePart = z.infer<typeof messagePart>
+export type ChatPlanStep = z.infer<typeof planStep>
 export type ChatMessage = z.infer<typeof message>
 export type SessionDetail = z.infer<typeof detail>
 export type ChatModel = z.infer<typeof model>
 export type ChatProvider = z.infer<typeof providerSummary>
 export type ChatStreamEvent = z.infer<typeof streamEvent>
+export type ChatRunOptions = {
+  approvalMode?: "ask" | "auto" | "full"
+  reasoningEffort?: "off" | "minimal" | "low" | "medium" | "high" | "xhigh"
+  planMode?: boolean
+  planRunId?: string
+  discardPlan?: boolean
+}
 
 /** 校验并解析服务端 SSE 推送的单条事件载荷。 */
 export function parseStreamEvent(raw: string): ChatStreamEvent | null {
@@ -189,11 +229,10 @@ export const chatApi = {
     ),
   send: (
     sessionId: string,
-    input: {
+    input: ChatRunOptions & {
       clientRequestId: string
       modelConfigId: string
       text: string
-      approvalMode?: "ask" | "auto" | "full"
     },
     signal: AbortSignal
   ) =>

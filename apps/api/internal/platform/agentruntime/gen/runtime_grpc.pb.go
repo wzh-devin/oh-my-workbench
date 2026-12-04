@@ -235,8 +235,9 @@ var ModelRuntime_ServiceDesc = grpc.ServiceDesc{
 }
 
 const (
-	RunRuntime_ExecuteRun_FullMethodName = "/workbench.agent.v1.RunRuntime/ExecuteRun"
-	RunRuntime_CancelRun_FullMethodName  = "/workbench.agent.v1.RunRuntime/CancelRun"
+	RunRuntime_ExecuteRun_FullMethodName  = "/workbench.agent.v1.RunRuntime/ExecuteRun"
+	RunRuntime_ExecutePlan_FullMethodName = "/workbench.agent.v1.RunRuntime/ExecutePlan"
+	RunRuntime_CancelRun_FullMethodName   = "/workbench.agent.v1.RunRuntime/CancelRun"
 )
 
 // RunRuntimeClient is the client API for RunRuntime service.
@@ -244,6 +245,7 @@ const (
 // For semantics around ctx use and closing/ending streaming RPCs, please refer to https://pkg.go.dev/google.golang.org/grpc/?tab=doc#ClientConn.NewStream.
 type RunRuntimeClient interface {
 	ExecuteRun(ctx context.Context, opts ...grpc.CallOption) (grpc.BidiStreamingClient[RunClientMessage, RuntimeEvent], error)
+	ExecutePlan(ctx context.Context, opts ...grpc.CallOption) (grpc.BidiStreamingClient[RunClientMessage, RuntimeEvent], error)
 	CancelRun(ctx context.Context, in *CancelRunRequest, opts ...grpc.CallOption) (*CancelRunResponse, error)
 }
 
@@ -268,6 +270,19 @@ func (c *runRuntimeClient) ExecuteRun(ctx context.Context, opts ...grpc.CallOpti
 // This type alias is provided for backwards compatibility with existing code that references the prior non-generic stream type by name.
 type RunRuntime_ExecuteRunClient = grpc.BidiStreamingClient[RunClientMessage, RuntimeEvent]
 
+func (c *runRuntimeClient) ExecutePlan(ctx context.Context, opts ...grpc.CallOption) (grpc.BidiStreamingClient[RunClientMessage, RuntimeEvent], error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	stream, err := c.cc.NewStream(ctx, &RunRuntime_ServiceDesc.Streams[1], RunRuntime_ExecutePlan_FullMethodName, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	x := &grpc.GenericClientStream[RunClientMessage, RuntimeEvent]{ClientStream: stream}
+	return x, nil
+}
+
+// This type alias is provided for backwards compatibility with existing code that references the prior non-generic stream type by name.
+type RunRuntime_ExecutePlanClient = grpc.BidiStreamingClient[RunClientMessage, RuntimeEvent]
+
 func (c *runRuntimeClient) CancelRun(ctx context.Context, in *CancelRunRequest, opts ...grpc.CallOption) (*CancelRunResponse, error) {
 	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
 	out := new(CancelRunResponse)
@@ -283,6 +298,7 @@ func (c *runRuntimeClient) CancelRun(ctx context.Context, in *CancelRunRequest, 
 // for forward compatibility.
 type RunRuntimeServer interface {
 	ExecuteRun(grpc.BidiStreamingServer[RunClientMessage, RuntimeEvent]) error
+	ExecutePlan(grpc.BidiStreamingServer[RunClientMessage, RuntimeEvent]) error
 	CancelRun(context.Context, *CancelRunRequest) (*CancelRunResponse, error)
 	mustEmbedUnimplementedRunRuntimeServer()
 }
@@ -296,6 +312,9 @@ type UnimplementedRunRuntimeServer struct{}
 
 func (UnimplementedRunRuntimeServer) ExecuteRun(grpc.BidiStreamingServer[RunClientMessage, RuntimeEvent]) error {
 	return status.Error(codes.Unimplemented, "method ExecuteRun not implemented")
+}
+func (UnimplementedRunRuntimeServer) ExecutePlan(grpc.BidiStreamingServer[RunClientMessage, RuntimeEvent]) error {
+	return status.Error(codes.Unimplemented, "method ExecutePlan not implemented")
 }
 func (UnimplementedRunRuntimeServer) CancelRun(context.Context, *CancelRunRequest) (*CancelRunResponse, error) {
 	return nil, status.Error(codes.Unimplemented, "method CancelRun not implemented")
@@ -327,6 +346,13 @@ func _RunRuntime_ExecuteRun_Handler(srv interface{}, stream grpc.ServerStream) e
 
 // This type alias is provided for backwards compatibility with existing code that references the prior non-generic stream type by name.
 type RunRuntime_ExecuteRunServer = grpc.BidiStreamingServer[RunClientMessage, RuntimeEvent]
+
+func _RunRuntime_ExecutePlan_Handler(srv interface{}, stream grpc.ServerStream) error {
+	return srv.(RunRuntimeServer).ExecutePlan(&grpc.GenericServerStream[RunClientMessage, RuntimeEvent]{ServerStream: stream})
+}
+
+// This type alias is provided for backwards compatibility with existing code that references the prior non-generic stream type by name.
+type RunRuntime_ExecutePlanServer = grpc.BidiStreamingServer[RunClientMessage, RuntimeEvent]
 
 func _RunRuntime_CancelRun_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
 	in := new(CancelRunRequest)
@@ -362,6 +388,12 @@ var RunRuntime_ServiceDesc = grpc.ServiceDesc{
 		{
 			StreamName:    "ExecuteRun",
 			Handler:       _RunRuntime_ExecuteRun_Handler,
+			ServerStreams: true,
+			ClientStreams: true,
+		},
+		{
+			StreamName:    "ExecutePlan",
+			Handler:       _RunRuntime_ExecutePlan_Handler,
 			ServerStreams: true,
 			ClientStreams: true,
 		},

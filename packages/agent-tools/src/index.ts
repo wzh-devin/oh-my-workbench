@@ -1,4 +1,3 @@
-import type { AgentTool } from "@mariozechner/pi-agent-core"
 import {
   SandboxExecutor,
   type ExecCommandOptions,
@@ -54,20 +53,18 @@ export type WorkspaceToolsConfig = WorkspaceStorageConfig &
     requestApproval?: ApprovalRequester
   }
 
-/** 根据工作区绑定快照装配完整的 Pi 工具集：文件面与算力面各自独立，高危工具按审批策略拦截。 */
+/** 装配当前模式允许的工作区工具，只读规划不创建算力执行器。 */
 export function createWorkspaceTools(
-  cfg: WorkspaceToolsConfig
-): AgentTool<any>[] {
+  cfg: WorkspaceToolsConfig,
+  readOnly = false
+): AnyAgentTool[] {
   const storage = new WorkspaceStorageClient(cfg)
+  const readTools = [createListFilesTool(storage), createReadFileTool(storage)]
+  if (readOnly) return readTools
+
   const executor = new SandboxExecutor(cfg)
-  const tools: AgentTool<any>[] = [
-    createListFilesTool(storage),
-    createReadFileTool(storage),
-    createWriteFileTool(storage),
-    createRunCommandTool(executor),
-  ]
   return withApprovalPolicy(
-    tools,
+    [...readTools, createWriteFileTool(storage), createRunCommandTool(executor)],
     cfg.approvalMode ?? ApprovalMode.ASK,
     cfg.requestApproval
   )

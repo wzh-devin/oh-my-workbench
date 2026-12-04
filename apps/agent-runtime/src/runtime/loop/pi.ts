@@ -5,6 +5,7 @@ import {
   type Model,
 } from "@mariozechner/pi-ai"
 import { parseConnection, validObject } from "../../providers/connection.ts"
+import { CODEX_PROTOCOL } from "../../providers/codex.ts"
 import {
   resolveOutputLimit,
   resolveParameters,
@@ -18,8 +19,10 @@ import {
   type RunLoopExecutor,
 } from "../types.ts"
 import { buildPiContext } from "../context.ts"
-import { Agent } from "@mariozechner/pi-agent-core"
-import { createWorkspaceTools } from "@workbench/agent-tools"
+import { Agent, type ThinkingLevel } from "@mariozechner/pi-agent-core"
+import { createWorkspaceTools, WORKSPACE_TOOL_NAME } from "@workbench/agent-tools"
+import { createPlanStepTool, PLAN_STEP_TOOL } from "./plan-steps.ts"
+import { createStreamIdleWatchdog } from "./stream-watchdog.ts"
 
 /** 根据项目模型快照与协议策略构造 Pi 所需的 Model 描述、连接信息与请求体改写钩子。 */
 function resolvePiModel(input: RunInput) {
@@ -47,14 +50,56 @@ function resolvePiModel(input: RunInput) {
     ? adapter.resolvePiBaseUrl(connection.baseUrl)
     : connection.baseUrl.href.replace(/\/$/, "")
 
+  const defaults =
+    config.defaults &&
+    typeof config.defaults === "object" &&
+    !Array.isArray(config.defaults)
+      ? (config.defaults as Record<string, unknown>)
+      : {}
+  const rawEffort =
+    typeof defaults.reasoningEffort === "string"
+      ? defaults.reasoningEffort
+      : undefined
+  const thinkingLevel: ThinkingLevel | undefined =
+    rawEffort === "off" ||
+    rawEffort === "minimal" ||
+    rawEffort === "low" ||
+    rawEffort === "medium" ||
+    rawEffort === "high" ||
+    rawEffort === "xhigh"
+      ? rawEffort
+      : undefined
+
+  const capabilities =
+    config.capabilities &&
+    typeof config.capabilities === "object" &&
+    !Array.isArray(config.capabilities)
+      ? (config.capabilities as Record<string, unknown>)
+      : {}
+  const reasoningEnabled =
+    capabilities.reasoning === true ||
+    protocol === CODEX_PROTOCOL ||
+    (thinkingLevel !== undefined && thinkingLevel !== "off") ||
+    options.reasoning !== undefined ||
+    options.reasoning_effort !== undefined ||
+    options.thinking !== undefined ||
+    options.thinkingConfig !== undefined
+
+  const supportsXhigh =
+    protocol === CODEX_PROTOCOL ||
+    thinkingLevel === "xhigh" ||
+    (Array.isArray(capabilities.reasoningEfforts) &&
+      capabilities.reasoningEfforts.includes("xhigh"))
+
   // 显式构造 Model 对象，不读取 Pi 底层自带的模型目录。
   const model: Model<Api> = {
     id: snapshot.modelId,
     name: snapshot.modelId,
     api: adapter.piApi,
-    provider: "workbench",
+    provider: protocol === CODEX_PROTOCOL ? "openai-codex" : "workbench",
     baseUrl,
-    reasoning: false,
+    reasoning: reasoningEnabled,
+    ...(supportsXhigh ? { thinkingLevelMap: { xhigh: "xhigh" } } : {}),
     input: ["text"],
     cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
     contextWindow,
@@ -69,19 +114,30 @@ function resolvePiModel(input: RunInput) {
       ? adapter.applyPayloadOptions(body, options)
       : { ...body, ...options }
   }
-  return { model, connection, headers, onPayload }
+  return { model, connection, headers, onPayload, thinkingLevel }
 }
 
 /** 使用 Pi Agent 执行单次对话循环，将流式增量与用量映射为标准 RunPayload。 */
 export const executePiLoop: RunLoopExecutor = async (input, signal, emit) => {
-  const { model, connection, headers, onPayload } = resolvePiModel(input)
+  const { model, connection, headers, onPayload, thinkingLevel } = resolvePiModel(input)
   const { messages, prompt } = buildPiContext(input, model)
-  const tools = input.workspace ? createWorkspaceTools(input.workspace) : []
-  const systemPrompt =
-    tools.length > 0
+  const tools = input.workspace
+    ? createWorkspaceTools(input.workspace, input.planMode)
+    : []
+  let systemPrompt =
+    tools.length
       ? "你是个人工作台的助手。你可以使用工作区工具查看和修改文件，或在隔离沙箱中执行命令来验证改动。"
       : "你是个人工作台的助手，请直接回答用户的问题。"
+  if (input.planMode) {
+    systemPrompt = "你处于只读 Plan 模式。必要时使用可用的只读工具了解现状。根据用户目标或修改意见，输出一份完整、可供确认的 Markdown 计划。使用「## 执行步骤」标题和有序列表列出计划步骤，每条先写简洁的步骤标题，再写具体要求。验证方式放在独立小节。不要写入文件、运行命令或声称已经执行。等用户确认后，系统才会发起执行。"
+  } else if (input.planSteps?.length) {
+    tools.push(createPlanStepTool(input.planSteps, emit))
+    systemPrompt += "本轮执行用户已确认的计划。开始一项实际工作前调用 report_plan_step 报告 in_progress，核实成果后报告 completed；无法完成时报告 failed。一次工具操作覆盖多条计划时，可以一次汇报对应的多个序号。完成计划进度更新后总结实际结果。"
+  }
   let final: AssistantMessage | undefined
+  let streamTimedOut = false
+  const canWriteFile = tools.some((tool) => tool.name === WORKSPACE_TOOL_NAME.WRITE_FILE)
+  const preparingWrites = new Set<string>()
 
   const agent = new Agent({
     initialState: {
@@ -89,20 +145,39 @@ export const executePiLoop: RunLoopExecutor = async (input, signal, emit) => {
       messages,
       tools,
       systemPrompt,
+      ...(thinkingLevel ? { thinkingLevel } : {}),
     },
     sessionId: input.sessionId,
-    // 禁用底层自动重试，防止可能已触达供应商的请求重复计费。
-    streamFn: (selected, context, options) =>
-      streamSimple(selected, context, {
-        ...options,
-        apiKey:
-          connection.apiKey ??
-          (model.api === "openai-completions" ? "ollama" : undefined),
-        headers,
-        timeoutMs: connection.timeoutMs,
-        maxRetries: 0,
-        onPayload,
-      }),
+    // 禁用底层自动重试，防止可能已触达供应商的请求重复计费；流式请求改用空闲超时看门狗，避免正常长生成被总时长误杀。
+    streamFn: (selected, context, options) => {
+      streamTimedOut = false
+      const watchdog = createStreamIdleWatchdog(
+        connection.timeoutMs,
+        [signal, ...(options?.signal ? [options.signal] : [])],
+        () => {
+          streamTimedOut = true
+        }
+      )
+      try {
+        return watchdog.wrap(
+          streamSimple(selected, context, {
+            ...options,
+            apiKey:
+              connection.apiKey ??
+              (model.api === "openai-completions" ? "ollama" : undefined),
+            headers,
+            timeoutMs: connection.timeoutMs,
+            maxRetries: 0,
+            signal: watchdog.signal,
+            ...(model.api === CODEX_PROTOCOL ? { transport: "sse" } : {}),
+            onPayload,
+          })
+        )
+      } catch (error) {
+        watchdog.close()
+        throw error
+      }
+    },
   })
 
   // 订阅 Pi 内部事件并转换为统一的 Runtime 增量与阶段载荷。
@@ -115,6 +190,23 @@ export const executePiLoop: RunLoopExecutor = async (input, signal, emit) => {
           partIndex: update.contentIndex,
           text: update.delta,
         })
+      }
+      if (canWriteFile && (update.type === "toolcall_start" || update.type === "toolcall_delta")) {
+        const call = update.partial.content[update.contentIndex]
+        if (
+          call?.type === "toolCall" && call.id &&
+          call.name === WORKSPACE_TOOL_NAME.WRITE_FILE &&
+          !preparingWrites.has(call.id)
+        ) {
+          preparingWrites.add(call.id)
+          await emit({
+            type: RUN_EVENT_TYPE.TOOL_START,
+            toolCallId: call.id,
+            toolName: call.name,
+            argsJson: "",
+            preparing: true,
+          })
+        }
       }
     }
     if (event.type === "message_end" && event.message.role === "assistant") {
@@ -130,6 +222,7 @@ export const executePiLoop: RunLoopExecutor = async (input, signal, emit) => {
         },
       })
     }
+    if ("toolName" in event && event.toolName === PLAN_STEP_TOOL) return
     if (event.type === "tool_execution_start") {
       await emit({
         type: RUN_EVENT_TYPE.TOOL_START,
@@ -180,10 +273,17 @@ export const executePiLoop: RunLoopExecutor = async (input, signal, emit) => {
     signal.throwIfAborted()
     await agent.prompt(prompt)
 
-    if (signal.aborted || final?.stopReason === "aborted") {
+    if (signal.aborted) {
       return { status: RUN_RESULT_STATUS.CANCELLED }
     }
-    if (!final || final.stopReason === "error") {
+    if (streamTimedOut) {
+      return {
+        status: RUN_RESULT_STATUS.FAILED,
+        code: RUN_FAILURE_CODE.TIMEOUT,
+        message: "模型响应超时",
+      }
+    }
+    if (!final || final.stopReason === "error" || final.stopReason === "aborted") {
       return {
         status: RUN_RESULT_STATUS.FAILED,
         code: RUN_FAILURE_CODE.UPSTREAM_ERROR,

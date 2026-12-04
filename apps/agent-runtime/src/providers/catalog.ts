@@ -7,6 +7,8 @@ type CatalogShape = {
   id: string
   name?: string
   protocol: string
+  include?(entry: Record<string, unknown>): boolean
+  extractConfig?(entry: Record<string, unknown>): Record<string, unknown> | undefined
   pagination?: "anthropic" | "gemini"
 }
 
@@ -25,6 +27,7 @@ export async function readCatalog(
     const entries = array(body[shape.field])
     for (const value of entries) {
       const entry = object(value)
+      if (shape.include && !shape.include(entry)) continue
       const modelId = entry[shape.id]
       if (
         typeof modelId !== "string" ||
@@ -48,10 +51,12 @@ export async function readCatalog(
         .replace(/[\p{Cc}]/gu, "")
         .slice(0, 100)
       if (models.has(modelId)) continue
+      const extracted = shape.extractConfig?.(entry)
       const configJson = Buffer.from(
         JSON.stringify({
           protocol: shape.protocol,
           source: { type: "provider" },
+          ...(extracted ?? {}),
         })
       )
       size += Buffer.byteLength(modelId + name) + configJson.length + 64

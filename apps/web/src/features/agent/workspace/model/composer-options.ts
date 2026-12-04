@@ -27,104 +27,6 @@ export type ReasoningProfile = {
   defaultLevel: ReasoningEffort
 }
 
-/** 根据供应商与模型标识推断支持的推理强度档位；不支持思考的模型返回 undefined。 */
-export function resolveModelReasoningProfile(
-  presetId: string,
-  modelId: string,
-  name = ""
-): ReasoningProfile | undefined {
-  const token = `${modelId} ${name}`.toLocaleLowerCase()
-
-  if (presetId === "openai") {
-    if (/\bo[134](-|\b)/.test(token) || /\bgpt-5\b/.test(token)) {
-      return { levels: ["low", "medium", "high"], defaultLevel: "medium" }
-    }
-    return undefined
-  }
-
-  if (presetId === "anthropic") {
-    if (
-      token.includes("claude-3-7") ||
-      token.includes("claude-3.7") ||
-      token.includes("claude-4") ||
-      token.includes("sonnet-4") ||
-      token.includes("opus-4") ||
-      token.includes("haiku-4")
-    ) {
-      return {
-        levels: ["off", "low", "medium", "high"],
-        defaultLevel: "medium",
-      }
-    }
-    return undefined
-  }
-
-  if (presetId === "deepseek") {
-    if (token.includes("r1") || token.includes("reasoner")) {
-      return { levels: ["low", "medium", "high"], defaultLevel: "medium" }
-    }
-    if (token.includes("v4") || token.includes("v3.2") || token.includes("pro")) {
-      return {
-        levels: ["off", "low", "medium", "high"],
-        defaultLevel: "medium",
-      }
-    }
-    return undefined
-  }
-
-  if (presetId === "gemini") {
-    if (token.includes("2.5-pro") || token.includes("3-pro")) {
-      return { levels: ["low", "medium", "high"], defaultLevel: "medium" }
-    }
-    if (token.includes("2.5-flash") || token.includes("thinking")) {
-      return {
-        levels: ["off", "low", "medium", "high"],
-        defaultLevel: "low",
-      }
-    }
-    return undefined
-  }
-
-  if (presetId === "ollama") {
-    if (
-      token.includes("qwen3") ||
-      token.includes("deepseek-r1") ||
-      token.includes("qwq")
-    ) {
-      return { levels: ["off", "medium", "high"], defaultLevel: "medium" }
-    }
-    return undefined
-  }
-
-  if (presetId === "openrouter") {
-    if (
-      token.includes("auto") ||
-      token.includes("qwen3") ||
-      token.includes("claude") ||
-      token.includes("o3") ||
-      token.includes("o4") ||
-      token.includes("r1")
-    ) {
-      return {
-        levels: ["off", "low", "medium", "high"],
-        defaultLevel: "medium",
-      }
-    }
-    return undefined
-  }
-
-  // 自定义兼容供应商保守按模型名识别推理能力
-  if (
-    /\bo[134](-|\b)/.test(token) ||
-    token.includes("reasoner") ||
-    token.includes("thinking") ||
-    token.includes("r1")
-  ) {
-    return { levels: ["low", "medium", "high"], defaultLevel: "medium" }
-  }
-  return undefined
-}
-
 /** 将请求档位收敛到目标模型支持的最近档位，避免切换模型后出现无效档位。 */
 export function snapReasoningEffort(
   profile: ReasoningProfile | undefined,
@@ -152,7 +54,7 @@ export type ReasoningOption = {
   icon: LucideIcon
 }
 
-/** 推理强度档位配置，使用不同图标区分思考深度。 */
+/** 推理强度档位配置，对齐 Pi Agent 6 档 ThinkingLevel。 */
 export const REASONING_OPTIONS: ReasoningOption[] = [
   {
     value: "off",
@@ -160,6 +62,13 @@ export const REASONING_OPTIONS: ReasoningOption[] = [
     shortLabel: "关闭",
     description: "直接作答，响应最快",
     icon: CircleOffIcon,
+  },
+  {
+    value: "minimal",
+    label: "轻度",
+    shortLabel: "轻度",
+    description: "极轻思考，兼顾速度与准确度",
+    icon: ZapIcon,
   },
   {
     value: "low",
@@ -181,6 +90,13 @@ export const REASONING_OPTIONS: ReasoningOption[] = [
     shortLabel: "高",
     description: "深度推理，适合复杂任务",
     icon: BrainIcon,
+  },
+  {
+    value: "xhigh",
+    label: "超高强度",
+    shortLabel: "超高",
+    description: "极限深度思考，适合疑难与长链路规划",
+    icon: SparklesIcon,
   },
 ]
 
@@ -247,6 +163,7 @@ export type ProviderModelGroup = {
     id: string
     name: string
     modelId: string
+    reasoning?: ReasoningProfile
   }[]
 }
 
@@ -310,6 +227,7 @@ export function groupModelsByProvider(
       id: model.id,
       name: model.name,
       modelId: model.modelId,
+      reasoning: model.reasoning,
     })
   }
 

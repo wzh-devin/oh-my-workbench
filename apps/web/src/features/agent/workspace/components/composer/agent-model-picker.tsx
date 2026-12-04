@@ -12,7 +12,6 @@ import type { ReasoningEffort } from "../../model/agent-state"
 import {
   groupModelsByProvider,
   REASONING_OPTIONS,
-  resolveModelReasoningProfile,
   snapReasoningEffort,
 } from "../../model/composer-options"
 
@@ -82,7 +81,12 @@ export function AgentModelPicker() {
         groups.flatMap((group) =>
           group.models.map((model) => [
             model.id,
-            { presetId: group.presetId, modelId: model.modelId, name: model.name },
+            {
+              presetId: group.presetId,
+              modelId: model.modelId,
+              name: model.name,
+              reasoning: model.reasoning,
+            },
           ])
         )
       ),
@@ -93,13 +97,7 @@ export function AgentModelPicker() {
     models.find((item) => item.id === active?.model)?.id ?? models[0]?.id ?? ""
 
   const selectedMeta = modelMetaById.get(selectedId)
-  const reasoningProfile = selectedMeta
-    ? resolveModelReasoningProfile(
-        selectedMeta.presetId,
-        selectedMeta.modelId,
-        selectedMeta.name
-      )
-    : undefined
+  const reasoningProfile = selectedMeta?.reasoning
 
   const effortOptions: ModelPickerEffortOption<ReasoningEffort>[] | undefined =
     useMemo(() => {
@@ -176,14 +174,7 @@ export function AgentModelPicker() {
     dispatch({ type: "model", id: active.id, value: nextId })
 
     // 切换模型时若新模型支持推理但当前档位不在其允许范围内，自动收敛到最近档位
-    const nextMeta = modelMetaById.get(nextId)
-    const nextProfile = nextMeta
-      ? resolveModelReasoningProfile(
-          nextMeta.presetId,
-          nextMeta.modelId,
-          nextMeta.name
-        )
-      : undefined
+    const nextProfile = modelMetaById.get(nextId)?.reasoning
     const snapped = snapReasoningEffort(nextProfile, active.reasoningEffort)
     if (snapped && snapped !== active.reasoningEffort) {
       dispatch({ type: "reasoning", id: active.id, value: snapped })

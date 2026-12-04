@@ -73,6 +73,9 @@ type StreamEventData struct {
 	Chunk        string `json:"chunk,omitempty"`
 	Output       string `json:"output,omitempty"`
 	IsError      bool   `json:"isError,omitempty"`
+	PlanReady    bool   `json:"planReady,omitempty"`
+	PlanStep     int    `json:"step,omitempty"`
+	StepStatus   string `json:"stepStatus,omitempty"`
 }
 
 // NewService 创建会话服务；模型解析器与 Runtime 通过窄接口显式注入。
@@ -81,7 +84,13 @@ func NewService(repos *repository.Store, models ModelResolver, runtime agent_dto
 	return &Service{
 		repository: repos,
 		models:     models,
-		executor:   &runExecutor{repository: repos, runtime: runtime, hub: hub, approvals: newApprovalHub()},
+		executor: &runExecutor{
+			repository: repos,
+			runtime:    runtime,
+			hub:        hub,
+			approvals:  newApprovalHub(),
+			activeRuns: make(map[int64]struct{}),
+		},
 	}
 }
 
@@ -222,46 +231,32 @@ func (s *Service) ListChatModels(ctx context.Context) ([]agent_resp.ModelRespons
 
 // GetSession 读取会话快照、最近一页消息与当前活动 Run，并顺带收敛超时遗留 Run。
 func (s *Service) GetSession(ctx context.Context, input agent_req.SessionDetailRequest) (agent_resp.SessionDetailResponse, error) {
-	record, err := s.repository.AgentSession.Get(ctx, input.ID)
-	if errors.Is(err, agent_domain.ErrNotFound) {
-		return agent_resp.SessionDetailResponse{}, agent_domain.ErrSessionNotFound
-	}
-	if err != nil {
-		return agent_resp.SessionDetailResponse{}, err
-	}
 	if err := s.executor.recoverStaleRun(ctx, input.ID); err != nil {
 		return agent_resp.SessionDetailResponse{}, err
 	}
-	items, next, err := s.repository.AgentMessage.ListPage(ctx, input.ID, input.Limit, input.Cursor)
-	if err != nil {
-		return agent_resp.SessionDetailResponse{}, err
-	}
-	slices.Reverse(items)
-	messages, err := mapping.Messages(items)
-	if err != nil {
-		return agent_resp.SessionDetailResponse{}, err
-	}
-	active, err := s.repository.AgentRun.GetActiveBySession(ctx, input.ID)
-	if err != nil {
-		return agent_resp.SessionDetailResponse{}, err
-	}
-	return agent_resp.SessionDetailResponse{
-		Session:     mapping.Session(record),
-		Messages:    common_resp.CursorPageResponse[agent_resp.MessageResponse]{Items: messages, NextCursor: next},
-		ActiveRun:   mapping.ActiveRun(active),
-		SnapshotSeq: record.LastMessageSeq,
-		EventSeq:    record.LastEventSeq,
-	}, nil
+	var detail agent_resp.SessionDetailResponse
+	err := s.repository.AgentSession.ReadSnapshot(ctx, func(tx *repository.Store) error {
+		var err error
+		detail, err = readSessionSnapshot(ctx, tx, input)
+		return err
+	})
+	return detail, err
 }
 
 // SendMessage 落库用户消息与待执行 Run，驱动 Runtime 完成生成后返回最新会话快照。
 func (s *Service) SendMessage(ctx context.Context, sessionID int64, input agent_req.SendMessageRequest) (agent_resp.SessionDetailResponse, error) {
+	if input.DiscardPlan && (input.PlanMode || input.PlanRunID == nil) {
+		return agent_resp.SessionDetailResponse{}, agent_domain.ErrSessionInvalid
+	}
 	if err := s.executor.recoverStaleRun(ctx, sessionID); err != nil {
 		return agent_resp.SessionDetailResponse{}, err
 	}
 	model, err := s.models.ResolveChatModel(ctx, input.ModelConfigID)
 	if err != nil {
 		return agent_resp.SessionDetailResponse{}, err
+	}
+	if input.ReasoningEffort != "" {
+		model.Config = applyReasoningEffort(model.Config, input.ReasoningEffort)
 	}
 
 	runID, assistantID, runtimeInput, duplicated, err := s.prepareRun(ctx, sessionID, input, model)
@@ -270,11 +265,12 @@ func (s *Service) SendMessage(ctx context.Context, sessionID int64, input agent_
 	}
 	if !duplicated {
 		// 绑定工作区时先幂等确保文件面根目录存在，避免存储目录迁移或重建后 list_files 等工具返回 404。
-		if runtimeInput.Workspace != nil && s.workspaceRuntime.Storage != nil {
+		if !runtimeInput.PlanMode && runtimeInput.Workspace != nil && s.workspaceRuntime.Storage != nil {
 			initCtx, cancel := context.WithTimeout(ctx, 5*time.Second)
 			_ = s.workspaceRuntime.Storage.InitWorkspace(initCtx, runtimeInput.Workspace.RootKey)
 			cancel()
 		}
+		s.executor.track(runID)
 		go s.executor.execute(ctx, sessionID, runID, assistantID, runtimeInput)
 	}
 	return s.latestSession(ctx, sessionID)
@@ -296,10 +292,14 @@ func (s *Service) CancelRun(ctx context.Context, sessionID, runID int64) (bool, 
 }
 
 // ResolveApproval 提交用户对挂起高危工具的审批决议，唤醒正在等待的双向 gRPC 流。
-func (s *Service) ResolveApproval(sessionID, runID int64, approvalID string, approved bool, reason string) error {
+func (s *Service) ResolveApproval(ctx context.Context, sessionID, runID int64, approvalID string, approved bool, reason string) error {
 	return s.executor.approvals.Resolve(sessionID, runID, approvalID, ApprovalDecision{
 		Approved: approved,
 		Reason:   strings.TrimSpace(reason),
+	}, func() error {
+		return s.executor.appendEvent(ctx, sessionID, runID, agent_domain.SSEEventToolApprovalResolved, storedEventPayload{
+			ApprovalID: approvalID,
+		})
 	})
 }
 
@@ -332,6 +332,9 @@ func (s *Service) ListEventsAfter(ctx context.Context, sessionID, afterSeq int64
 				Chunk:        payload.Chunk,
 				Output:       payload.Output,
 				IsError:      payload.IsError,
+				PlanReady:    payload.PlanReady,
+				PlanStep:     payload.PlanStep,
+				StepStatus:   payload.StepStatus,
 			},
 		})
 	}
@@ -384,10 +387,44 @@ func (s *Service) prepareRun(
 		if busy {
 			return agent_domain.ErrSessionBusy
 		}
+		if !input.PlanMode && input.PlanRunID == nil {
+			latest, err := tx.AgentRun.Latest(ctx, sessionID)
+			if err != nil && !errors.Is(err, agent_domain.ErrNotFound) {
+				return err
+			}
+			ready, err := isReadyPlan(latest)
+			if err != nil {
+				return err
+			}
+			if ready {
+				return agent_domain.ErrPlanDecisionRequired
+			}
+		}
 
 		contextMessages, err := loadContextMessages(ctx, tx, sessionID)
 		if err != nil {
 			return err
+		}
+		runtimeText := input.Text
+		var planSteps []string
+		if input.PlanRunID != nil {
+			planMessage, planText, err := planForAction(ctx, tx, session, *input.PlanRunID)
+			if err != nil {
+				return err
+			}
+			planMessageID := strconv.FormatInt(planMessage.ID, 10)
+			if n := len(contextMessages); n > 0 && contextMessages[n-1].ID == planMessageID {
+				contextMessages = contextMessages[:n-1]
+			}
+			switch {
+			case input.DiscardPlan:
+				// 返回普通聊天后，未确认计划不参与下一轮执行。
+			case input.PlanMode:
+				runtimeText = "请根据修改意见修订下方计划，并输出完整的新计划。\n\n修改意见\n" + input.Text + "\n\n待修订计划\n" + planText
+			default:
+				planSteps = planStepsFromMarkdown(planText)
+				runtimeText = "用户已确认下方计划。请执行计划内的步骤并验证结果。需要超出计划范围时先向用户说明。\n\n已确认的计划\n" + planText
+			}
 		}
 
 		userID := idgen.Next()
@@ -406,6 +443,10 @@ func (s *Service) prepareRun(
 			ModelConfigRevision:    model.ConfigRevision,
 			ProviderConfigRevision: model.Provider.ConfigRevision,
 			ContextLastMessageSeq:  session.LastMessageSeq,
+			PlanMode:               input.PlanMode,
+			PlanRunID:              input.PlanRunID,
+			DiscardPlan:            input.DiscardPlan,
+			PlanSteps:              planSteps,
 		})
 		if err != nil {
 			return err
@@ -470,7 +511,7 @@ func (s *Service) prepareRun(
 		contextMessages = append(contextMessages, agent_dto.ContextMessage{
 			ID:    strconv.FormatInt(userID, 10),
 			Role:  agent_domain.MessageRoleUser,
-			Parts: []agent_dto.ContextPart{{Type: agent_domain.PartTypeText, Text: input.Text}},
+			Parts: []agent_dto.ContextPart{{Type: agent_domain.PartTypeText, Text: runtimeText}},
 		})
 		var workspaceBinding *agent_dto.WorkspaceBinding
 		var acquireSandbox func(ctx context.Context, workspaceID, rootKey string) (string, string, error)
@@ -484,7 +525,7 @@ func (s *Service) prepareRun(
 					StorageBaseURL: s.workspaceRuntime.StorageBaseURL,
 					StorageToken:   s.workspaceRuntime.StorageToken,
 				}
-				if s.workspaceRuntime.Sandbox != nil {
+				if !input.PlanMode && s.workspaceRuntime.Sandbox != nil {
 					provider := s.workspaceRuntime.Sandbox
 					acquireSandbox = func(acqCtx context.Context, workspaceID, rootKey string) (string, string, error) {
 						ep, acqErr := provider.Acquire(acqCtx, sandbox.AcquireOptions{
@@ -503,16 +544,18 @@ func (s *Service) prepareRun(
 		assistantIDStr := strconv.FormatInt(assistantID, 10)
 		targetRunID := runID
 		requestApproval := func(appCtx context.Context, approvalID, toolCallID, toolName, argsJSON string) (bool, string, error) {
-			if err := s.executor.appendEvent(appCtx, sessionID, targetRunID, agent_domain.SSEEventToolApprovalRequired, storedEventPayload{
-				MessageID:  assistantIDStr,
-				ApprovalID: approvalID,
-				ToolCallID: toolCallID,
-				ToolName:   toolName,
-				ArgsJSON:   argsJSON,
-			}); err != nil {
-				return false, "发送审批通知失败", err
+			if input.PlanMode {
+				return false, "规划阶段仅允许只读工具", nil
 			}
-			decision, waitErr := s.executor.approvals.Wait(appCtx, approvalID, sessionID, targetRunID)
+			decision, waitErr := s.executor.approvals.Wait(appCtx, approvalID, sessionID, targetRunID, func() error {
+				return s.executor.appendEvent(appCtx, sessionID, targetRunID, agent_domain.SSEEventToolApprovalRequired, storedEventPayload{
+					MessageID:  assistantIDStr,
+					ApprovalID: approvalID,
+					ToolCallID: toolCallID,
+					ToolName:   toolName,
+					ArgsJSON:   argsJSON,
+				})
+			})
 			return decision.Approved, decision.Reason, waitErr
 		}
 
@@ -524,8 +567,9 @@ func (s *Service) prepareRun(
 			Model:              model,
 			Context:            contextMessages,
 			PromptVersion:      "chat-v1",
-			Deadline:           now.Add(chatRunTimeout),
 			ApprovalMode:       input.ApprovalMode,
+			PlanMode:           input.PlanMode,
+			PlanSteps:          planSteps,
 			Workspace:          workspaceBinding,
 			AcquireSandbox:     acquireSandbox,
 			RequestApproval:    requestApproval,

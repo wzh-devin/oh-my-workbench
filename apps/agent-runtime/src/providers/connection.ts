@@ -1,4 +1,5 @@
 import { validateHeaderName, validateHeaderValue } from "node:http"
+import { CODEX_AUTH_TYPE, CODEX_BASE_URL, CODEX_PROTOCOL } from "./codex.ts"
 import { TestFailure } from "./errors.ts"
 import type { ProviderSnapshot } from "./types.ts"
 
@@ -43,6 +44,13 @@ export function parseConnection(input: ProviderSnapshot): ProviderConnection {
     ) {
       throw new TestFailure("INVALID_CONFIG")
     }
+    const codex = input.protocol === CODEX_PROTOCOL
+    if (
+      codex !== (config.authType === CODEX_AUTH_TYPE) ||
+      (codex && (config.baseUrl !== CODEX_BASE_URL || config.headers != null))
+    ) {
+      throw new TestFailure("INVALID_CONFIG")
+    }
     const headers = new Headers()
     for (const [name, value] of Object.entries(
       validObject(config.headers ?? {})
@@ -61,17 +69,18 @@ export function parseConnection(input: ProviderSnapshot): ProviderConnection {
     }
     headers.set("Accept", "application/json")
     let apiKey: string | undefined
-    if (config.authType === "api_key") {
+    if (codex || config.authType === "api_key") {
+      const token = codex ? credentials.accessToken : credentials.apiKey
       if (
-        typeof credentials.apiKey !== "string" ||
-        !credentials.apiKey ||
-        credentials.apiKey.length > 16_384 ||
-        /\s/u.test(credentials.apiKey)
+        typeof token !== "string" ||
+        !token ||
+        token.length > 16_384 ||
+        /\s/u.test(token)
       ) {
         throw new TestFailure("INVALID_CONFIG")
       }
-      validateHeaderValue("Authorization", credentials.apiKey)
-      apiKey = credentials.apiKey
+      validateHeaderValue("Authorization", token)
+      apiKey = token
     } else if (
       config.authType !== "none" ||
       Object.keys(credentials).length > 0

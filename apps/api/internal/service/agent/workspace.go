@@ -62,7 +62,7 @@ func (s *Service) workspaceProvider(ctx context.Context, input agent_req.Workspa
 	if err != nil {
 		return original, record, err
 	}
-	if err = agent_domain.ValidateProvider(record.Config, len(record.CredentialCiphertext) > 0); err != nil {
+	if err = validateProviderWrite(original.PresetID, record, credentialChanged); err != nil {
 		return original, record, err
 	}
 	if original.ID != 0 {
@@ -152,7 +152,7 @@ func (s *Service) testWorkspaceModel(ctx context.Context, provider repository.Ag
 	if model.record.ConfigRevision <= 0 || model.record.ConfigRevision > math.MaxInt32 {
 		return response, nil, agent_domain.ErrUnavailable
 	}
-	snapshot, err := s.savedProviderSnapshot(provider)
+	snapshot, err := s.savedProviderSnapshot(ctx, provider)
 	if err != nil {
 		return response, nil, err
 	}
@@ -194,7 +194,7 @@ func (s *Service) ListWorkspaceCatalog(ctx context.Context, input agent_req.Work
 	if s.runtime == nil {
 		return nil, agent_domain.ErrUnavailable
 	}
-	snapshot, err := s.savedProviderSnapshot(provider)
+	snapshot, err := s.savedProviderSnapshot(ctx, provider)
 	if err != nil {
 		return nil, err
 	}
@@ -336,6 +336,10 @@ func (s *Service) SaveWorkspace(ctx context.Context, input agent_req.SaveWorkspa
 			}
 			if current.Version != original.Version {
 				return agent_domain.ErrConflict
+			}
+			if provider.PresetID == agent_domain.CodexPreset {
+				// Passwordless renewal can rotate the credential during model validation.
+				provider.CredentialCiphertext = current.CredentialCiphertext
 			}
 		}
 		// 先复核所有已保存模型及删除项，任何冲突都不写入父子配置。

@@ -47,6 +47,23 @@ func (r *AgentRunRepository) Get(ctx context.Context, id int64) (AgentRun, error
 	return record, agentStorageError(err)
 }
 
+// Latest 读取会话最后创建的 Run，用于检测尚未确认的计划。
+func (r *AgentRunRepository) Latest(ctx context.Context, sessionID int64) (AgentRun, error) {
+	var record AgentRun
+	err := r.db.WithContext(ctx).Where("session_id = ?", sessionID).
+		Order("created_at DESC, id DESC").Take(&record).Error
+	return record, agentStorageError(err)
+}
+
+// ForMessages 批量读取当前消息页关联的运行元数据。
+func (r *AgentRunRepository) ForMessages(ctx context.Context, sessionID int64, runIDs []int64) ([]AgentRun, error) {
+	var runs []AgentRun
+	err := r.db.WithContext(ctx).Select("id", "status", "request", "result").
+		Where("session_id = ? AND id IN ?", sessionID, runIDs).
+		Find(&runs).Error
+	return runs, agentStorageError(err)
+}
+
 func (r *AgentRunRepository) ByRequest(ctx context.Context, sessionID int64, requestID string) (AgentRun, error) {
 	var record AgentRun
 	err := r.db.WithContext(ctx).Where("session_id = ? AND client_request_id = ?", sessionID, requestID).Take(&record).Error

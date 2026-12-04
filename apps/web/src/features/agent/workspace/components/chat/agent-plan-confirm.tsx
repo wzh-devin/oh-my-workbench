@@ -18,23 +18,22 @@ export function AgentPlanConfirm({
 }: {
   disabled?: boolean
   onImplement: () => void
-  onRevise: (feedback: string) => void
+  onRevise: (feedback: string) => Promise<boolean>
   onSkip: () => void
 }) {
   const reduced = Boolean(useReducedMotion())
   const [feedback, setFeedback] = useState("")
   const hasFeedback = Boolean(feedback.trim())
 
-  const submitRevision = () => {
+  const submitRevision = async () => {
     const trimmed = feedback.trim()
     if (!trimmed || disabled) return
-    onRevise(trimmed)
-    setFeedback("")
+    if (await onRevise(trimmed)) setFeedback("")
   }
 
   const handleSubmit = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault()
-    if (hasFeedback) submitRevision()
+    if (hasFeedback) void submitRevision()
     else if (!disabled) onImplement()
   }
 
@@ -45,7 +44,7 @@ export function AgentPlanConfirm({
       !event.nativeEvent.isComposing
     ) {
       event.preventDefault()
-      if (hasFeedback) submitRevision()
+      if (hasFeedback) void submitRevision()
     }
   }
 
@@ -92,9 +91,10 @@ export function AgentPlanConfirm({
               type="button"
               variant="ghost"
               size="sm"
+              disabled={disabled}
               onClick={onSkip}
             >
-              跳过
+              返回聊天
             </Button>
             {hasFeedback ? (
               <Button type="submit" size="sm" disabled={disabled}>

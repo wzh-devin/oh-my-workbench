@@ -213,39 +213,6 @@
   opacity: 0.7;
 }
 
-/* ----- Compact Plan（默认折叠为一行，展开在轨道内展示步骤） ----- */
-.planWrap {
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-}
-
-.planList {
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-  margin: 0;
-  padding: 2px 0 4px 2px;
-  list-style: none;
-}
-
-.planStep {
-  display: flex;
-  align-items: center;
-  gap: 7px;
-  font-size: 12px;
-  line-height: 1.4;
-}
-
-.stepNum {
-  width: 14px;
-  flex: none;
-  text-align: center;
-  color: var(--muted-foreground);
-  font-size: 11px;
-  font-variant-numeric: tabular-nums;
-}
-
 /* ----- Compact Borderless Tool Row（单行 28px，不套卡片框；展开才露轻量详情） ----- */
 .toolList {
   display: flex;

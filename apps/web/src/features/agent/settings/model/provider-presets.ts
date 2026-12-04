@@ -15,6 +15,13 @@ export const PROVIDER_PRESETS = [
     baseUrl: "https://api.openai.com/v1",
     icon: openai,
   },
+  {
+    id: "codex",
+    name: "Codex",
+    protocol: "openai-codex-responses",
+    baseUrl: "https://chatgpt.com/backend-api/codex",
+    icon: openai,
+  },
   // https://api-docs.deepseek.com/
   {
     id: "deepseek",

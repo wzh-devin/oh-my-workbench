@@ -24,6 +24,7 @@ const (
 // 消息状态枚举。
 const (
 	MessageStatusPending     = "pending"
+	MessageStatusStreaming   = "streaming"
 	MessageStatusCompleted   = "completed"
 	MessageStatusFailed      = "failed"
 	MessageStatusCancelled   = "cancelled"
@@ -40,21 +41,24 @@ const (
 
 // Node Runtime 流式事件类型枚举。
 const (
-	RuntimeEventStarted    = "started"
-	RuntimeEventTextDelta  = "text_delta"
-	RuntimeEventMessageEnd = "message_end"
-	RuntimeEventUsage      = "usage"
-	RuntimeEventCompleted  = "completed"
-	RuntimeEventFailed     = "failed"
-	RuntimeEventCancelled  = "cancelled"
-	RuntimeEventToolStart  = "tool_start"
-	RuntimeEventToolUpdate = "tool_update"
-	RuntimeEventToolEnd    = "tool_end"
+	RuntimeEventStarted       = "started"
+	RuntimeEventTextDelta     = "text_delta"
+	RuntimeEventMessageEnd    = "message_end"
+	RuntimeEventUsage         = "usage"
+	RuntimeEventCompleted     = "completed"
+	RuntimeEventFailed        = "failed"
+	RuntimeEventCancelled     = "cancelled"
+	RuntimeEventToolStart     = "tool_start"
+	RuntimeEventToolPreparing = "tool_preparing"
+	RuntimeEventToolUpdate    = "tool_update"
+	RuntimeEventToolEnd       = "tool_end"
+	RuntimeEventPlanStep      = "plan_step"
 )
 
 // Run 失败与中断错误码枚举。
 const (
 	RunErrorCodeInterrupted = "RUNTIME_INTERRUPTED"
+	RunErrorCodeTimeout     = "RUN_TIMEOUT"
 )
 
 // IsRunActive 判断 Run 是否仍处于未终结的活动状态。
@@ -64,14 +68,17 @@ func IsRunActive(status string) bool {
 
 // SSE事件枚举
 const (
-	SSEEventRunStarted     = "run.started"
-	SSEEventMessageDelta   = "message.delta"
-	SSEEventRunCompleted   = "run.completed"
-	SSEEventRunFailed      = "run.failed"
-	SSEEventRunCancelled   = "run.cancelled"
-	SSEEventRunInterrupted = "run.interrupted"
+	SSEEventRunStarted           = "run.started"
+	SSEEventMessageDelta         = "message.delta"
+	SSEEventRunCompleted         = "run.completed"
+	SSEEventRunFailed            = "run.failed"
+	SSEEventRunCancelled         = "run.cancelled"
+	SSEEventRunInterrupted       = "run.interrupted"
 	SSEEventToolStart            = "tool.start"
+	SSEEventToolPreparing        = "tool.preparing"
 	SSEEventToolUpdate           = "tool.update"
 	SSEEventToolEnd              = "tool.end"
 	SSEEventToolApprovalRequired = "tool.approval_required"
+	SSEEventToolApprovalResolved = "tool.approval_resolved"
+	SSEEventPlanStep             = "plan.step"
 )

@@ -15,6 +15,7 @@ import (
 	agent_req "github.com/devin/oh-my-workbench/api/internal/domain/req/agent"
 	"github.com/devin/oh-my-workbench/api/internal/repository"
 	"github.com/devin/oh-my-workbench/api/internal/shared/credentialkey"
+	"golang.org/x/sync/singleflight"
 )
 
 // Runtime 隔离传输细节；模型目录和实际调用只由 Node 模型服务负责。
@@ -29,6 +30,8 @@ type Service struct {
 	runtime       Runtime
 	credentialKey []byte
 	cipher        cipher.AEAD
+	codexLogins   codexLoginFlows
+	codexRefresh  singleflight.Group
 }
 
 type Options struct {
@@ -169,7 +172,7 @@ func (s *Service) ResolveChatModel(ctx context.Context, modelID int64) (agent_dt
 	if err != nil {
 		return agent_dto.ModelSnapshot{}, agent_domain.ErrChatModelUnavailable
 	}
-	snapshot, err := s.savedProviderSnapshot(provider)
+	snapshot, err := s.savedProviderSnapshot(ctx, provider)
 	if err != nil {
 		return agent_dto.ModelSnapshot{}, err
 	}

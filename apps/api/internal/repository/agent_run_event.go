@@ -76,3 +76,18 @@ func (r *AgentRunEventRepository) ListAfter(
 		Find(&items).Error
 	return items, err
 }
+
+// ListRunThrough 分批读取指定 Run 已包含在快照水位内的事件。
+func (r *AgentRunEventRepository) ListRunThrough(
+	ctx context.Context,
+	sessionID, runID, afterSeq, throughSeq int64,
+	limit int,
+) ([]AgentRunEvent, error) {
+	var items []AgentRunEvent
+	err := r.db.WithContext(ctx).
+		Where("run_id = ? AND session_id = ? AND seq > ? AND seq <= ?", runID, sessionID, afterSeq, throughSeq).
+		Order("seq ASC").
+		Limit(limit).
+		Find(&items).Error
+	return items, agentStorageError(err)
+}

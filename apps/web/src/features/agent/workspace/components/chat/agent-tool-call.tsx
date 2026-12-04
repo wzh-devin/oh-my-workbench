@@ -14,7 +14,7 @@ import { motionTokens } from "@/components/arc/lib/motion-tokens"
 import { ArcTextShimmer } from "@/components/arc/text-shimmer/text-shimmer"
 import { MessageResponse } from "@/components/ai-elements/message"
 import type { ToolPart } from "@/components/ai-elements/tool"
-import type { ChatMessagePart } from "../../api/chat-api"
+import type { ChatMessagePart, ChatPlanStep } from "../../api/chat-api"
 import type { AgentReference, AgentToolCall } from "../../model/agent-state"
 import { AgentFilePreview } from "../preview/agent-file-preview"
 import { AgentShellOutput } from "./agent-shell-output"
@@ -58,6 +58,29 @@ function parseToolDetail(argsJson?: string): string | undefined {
   }
 }
 
+/** 对话过程和计划子活动共用同一工具名称、参数摘要和执行状态。 */
+function projectToolCall(part: ChatMessagePart): AgentToolCall | undefined {
+  if (part.type !== "tool_call" || !part.toolCallId) return undefined
+  const name = part.toolName ?? "tool"
+  const states = {
+    preparing: "input-streaming",
+    running: "input-available",
+    completed: "output-available",
+    error: "output-error",
+    interrupted: "output-denied",
+  } as const
+  const status = part.status ?? "completed"
+  return {
+    id: part.toolCallId,
+    name,
+    title: TOOL_TITLES[name] ?? name,
+    detail: parseToolDetail(part.argsJson),
+    command: name === "run_command" ? parseToolCommand(part.argsJson) : undefined,
+    state: states[status === "completed" && part.isError ? "error" : status],
+    output: part.output ? { summary: part.output } : undefined,
+  }
+}
+
 /** 过程轨迹中的有序节点：保留模型中间说明文本与工具调用的真实时间交错顺序。 */
 export type AgentProcessItem =
   | { kind: "text"; id: string; text: string }
@@ -95,30 +118,8 @@ export function partitionMessageTimeline(parts: ChatMessagePart[]): {
       }
       continue
     }
-    if (part.type === "tool_call" && part.toolCallId) {
-      const toolName = part.toolName ?? "tool"
-      const state: ToolPart["state"] =
-        part.status === "running"
-          ? "input-available"
-          : part.status === "error" || part.isError
-            ? "output-error"
-            : "output-available"
-      processItems.push({
-        kind: "tool",
-        tool: {
-          id: part.toolCallId,
-          name: toolName,
-          title: TOOL_TITLES[toolName] ?? toolName,
-          detail: parseToolDetail(part.argsJson),
-          command:
-            toolName === "run_command"
-              ? parseToolCommand(part.argsJson)
-              : undefined,
-          state,
-          output: part.output ? { summary: part.output } : undefined,
-        },
-      })
-    }
+    const tool = projectToolCall(part)
+    if (tool) processItems.push({ kind: "tool", tool })
   }
 
   const finalText = parts
@@ -142,13 +143,114 @@ export function formatRunDuration(durationMs: number): string {
   return `${minutes} 分 ${seconds} 秒`
 }
 
+/** 组装工具参数和实际执行共用同一行，文案随阶段更新。 */
+function isActiveTool(tool: AgentToolCall) {
+  return tool.state === "input-streaming" || tool.state === "input-available"
+}
+
+function activeToolTitle(tool: AgentToolCall) {
+  return tool.state === "input-streaming" ? `正在准备${tool.title}` : `正在${tool.title}`
+}
+
+/**
+ * 按计划步骤归组全部工具活动：保留每一步之间发生的所有工具调用（含已完成、执行中、失败与待确认），
+ * 避免无 planStep 标记的工具在完成后被丢弃；已完成步骤默认折叠记录、按需点击展开。
+ */
+export function getPlanToolActivity(
+  parts: readonly ChatMessagePart[],
+  steps: readonly ChatPlanStep[],
+  approvalToolId?: string
+): Map<number, AgentToolCall[]> {
+  const groups = new Map<number, AgentToolCall[]>()
+  const activeStepNumber =
+    steps.findIndex((step) => step.status === "in_progress") + 1
+  const failedStepNumber =
+    steps.findIndex((step) => step.status === "failed") + 1
+  let lastStep = 0
+
+  for (const part of parts) {
+    if (part.type !== "tool_call") continue
+    const tool = projectToolCall(part)
+    if (!tool) continue
+    const running = part.status === "preparing" || part.status === "running"
+    const step = part.planStep ?? 0
+    const hasValidStep = step >= 1 && step <= steps.length
+    if (hasValidStep) lastStep = step
+
+    const lastStepCompleted =
+      lastStep > 0 && steps[lastStep - 1]?.status === "completed"
+    const group = hasValidStep
+      ? step
+      : activeStepNumber > 0 && (lastStep === 0 || lastStepCompleted)
+        ? activeStepNumber
+        : lastStep > 0 && !lastStepCompleted
+          ? lastStep
+          : failedStepNumber > 0
+            ? failedStepNumber
+            : 0
+
+    const items = groups.get(group) ?? []
+    items.push(
+      running && tool.id === approvalToolId
+        ? { ...tool, state: "approval-requested" }
+        : tool
+    )
+    groups.set(group, items)
+  }
+  return groups
+}
+
+const MAX_PLAN_TOOL_ITEMS = 3
+
+/** 计划内的工具子行复用聊天工具的实时文案和扫光，最多展示最近 3 条，完整记录留在会话轨迹。 */
+export function AgentPlanToolActivity({
+  tools,
+  resolveIcon,
+}: {
+  tools: readonly AgentToolCall[]
+  resolveIcon: (name: string) => LucideIcon
+}) {
+  const visibleTools = tools.slice(-MAX_PLAN_TOOL_ITEMS)
+  return (
+    <ul className="mt-0.5 flex flex-col gap-[3px]" aria-label="工具调用" role="list">
+      {visibleTools.map((tool) => {
+        const Icon = resolveIcon(tool.name)
+        const running = isActiveTool(tool)
+        const label = running
+          ? activeToolTitle(tool)
+          : tool.state === "approval-requested"
+            ? `待确认${tool.title}`
+            : tool.state === "output-error"
+              ? `${tool.title}失败`
+              : tool.state === "output-denied"
+                ? `${tool.title}未完成`
+                : `已完成${tool.title}`
+        return (
+          <li
+            key={tool.id}
+            className="flex min-w-0 items-center gap-1.5 text-xs leading-[1.4] text-muted-foreground"
+          >
+            <Icon aria-hidden="true" className="size-3 shrink-0" />
+            <span className="shrink-0">
+              {running ? <ArcTextShimmer>{label}</ArcTextShimmer> : label}
+            </span>
+            {tool.detail && (
+              <span className="min-w-0 truncate">· {tool.detail}</span>
+            )}
+          </li>
+        )
+      })}
+    </ul>
+  )
+}
+
 /** 汇总本组工具调用的实时状态文案，供折叠工具组头部展示。 */
 export const getToolGroupActivity = (tools: AgentToolCall[]) => {
-  const running = tools.find((tool) => tool.state === "input-available")
+  const running = tools.find(isActiveTool)
   if (running) {
     return running.detail
-      ? `正在${running.title} · ${running.detail}`
-      : `正在${running.title}`
+      ? `${activeToolTitle(running)} · ${running.detail}`
+      : activeToolTitle(running)
   }
   const pending = tools.find((tool) => tool.state === "approval-requested")
   if (pending) {
@@ -166,7 +268,7 @@ export const getToolGroupActivity = (tools: AgentToolCall[]) => {
 }
 
 function ToolStatusMark({ state }: { state: ToolPart["state"] }) {
-  if (state === "input-available") {
+  if (state === "input-streaming" || state === "input-available") {
     return <span className={styles.liveRing} aria-label="运行中" />
   }
   if (state === "output-available") {
@@ -198,7 +300,7 @@ function ToolStatusMark({ state }: { state: ToolPart["state"] }) {
     return (
       <span className={`inline-flex items-center gap-1 ${styles.toolStatusText}`}>
         <BanIcon aria-hidden="true" className="size-3" />
-        已取消
+        未完成
       </span>
     )
   }
@@ -207,17 +309,16 @@ function ToolStatusMark({ state }: { state: ToolPart["state"] }) {
 
 /** 汇总同一批次工具调用的单行摘要。 */
 function formatBatchSummary(tools: AgentToolCall[]): string {
-  const running = tools.find((tool) => tool.state === "input-available")
+  const running = tools.find(isActiveTool)
   if (running) {
-    return running.detail
-      ? `正在${running.title} · ${running.detail}`
-      : `正在${running.title}`
+    return getToolGroupActivity(tools)
   }
-  const hasFiles = tools.some(
+  const finished = tools.filter((tool) => tool.state === "output-available")
+  const hasFiles = finished.some(
     (t) => t.name === "list_files" || t.name === "read_file"
   )
-  const hasWrites = tools.some((t) => t.name === "write_file")
-  const cmdCount = tools.filter((t) => t.name === "run_command").length
+  const hasWrites = finished.some((t) => t.name === "write_file")
+  const cmdCount = finished.filter((t) => t.name === "run_command").length
   const parts: string[] = []
   if (hasFiles) parts.push("查看了文件")
   if (hasWrites) parts.push("修改了文件")
@@ -240,7 +341,7 @@ export function AgentToolCallRow({
   onPreview: (reference: AgentReference) => void
 }) {
   const reduced = Boolean(useReducedMotion())
-  const isRunning = tool.state === "input-available"
+  const isRunning = isActiveTool(tool)
   const isShellTool = tool.name === "run_command" || Boolean(tool.command)
   const [open, setOpen] = useState(
     tool.state === "output-error" || (isShellTool && isRunning)
@@ -302,7 +403,7 @@ export function AgentToolCallRow({
           <>
             <span className={styles.toolTitle}>
               {isRunning ? (
-                <ArcTextShimmer>{`正在${tool.title}`}</ArcTextShimmer>
+                <ArcTextShimmer>{activeToolTitle(tool)}</ArcTextShimmer>
               ) : (
                 tool.title
               )}
@@ -364,14 +465,12 @@ export function AgentToolCallRow({
                       工具调用失败，请稍后重试。
                     </p>
                   )
-                ) : tool.state === "input-streaming" ? (
-                  <p>等待前序步骤完成…</p>
                 ) : tool.state === "output-denied" ? (
-                  <p>本次操作已取消。</p>
+                  <p>本次调用未完成。</p>
                 ) : null}
                 {isRunning && (
                   <div role="status" className="flex flex-col gap-2">
-                    <ArcTextShimmer>{`正在${tool.title}…`}</ArcTextShimmer>
+                    <ArcTextShimmer>{`${activeToolTitle(tool)}…`}</ArcTextShimmer>
                     <Skeleton className="h-4 w-3/4 motion-reduce:animate-none" />
                   </div>
                 )}
@@ -426,7 +525,7 @@ function AgentToolBatch({
 }) {
   const reduced = Boolean(useReducedMotion())
   const hasRunning = tools.some(
-    (t) => t.state === "input-available" || t.state === "approval-requested"
+    (t) => isActiveTool(t) || t.state === "approval-requested"
   )
   const hasError = tools.some((t) => t.state === "output-error")
   const [open, setOpen] = useState(hasRunning || hasError)
@@ -555,6 +654,7 @@ export function AgentToolCallGroup({
     .filter((item): item is Extract<AgentProcessItem, { kind: "tool" }> => item.kind === "tool")
     .map((item) => item.tool)
   const errorCount = tools.filter((t) => t.state === "output-error").length
+  const unfinishedCount = tools.filter((t) => t.state === "output-denied").length
   const displayDurationMs = isRunning
     ? elapsedMs
     : typeof durationMs === "number" && durationMs > 0
@@ -563,18 +663,17 @@ export function AgentToolCallGroup({
         ? elapsedMs
         : undefined
 
-  const lastItem = items[items.length - 1]
   const hasActiveTool = tools.some(
-    (t) => t.state === "input-available" || t.state === "approval-requested"
+    (t) => isActiveTool(t) || t.state === "approval-requested"
   )
-  const runningSummary =
-    !hasActiveTool && lastItem?.kind === "text"
-      ? "正在思考并生成回复…"
-      : getToolGroupActivity(tools)
-  const completedSummary =
-    errorCount > 0
-      ? `已完成 ${tools.length} 个步骤（${errorCount} 项失败）`
-      : `已完成 ${tools.length} 个步骤`
+  const runningSummary = hasActiveTool
+    ? getToolGroupActivity(tools)
+    : "正在生成下一步…"
+  const outcome = [
+    errorCount ? `${errorCount} 项失败` : "",
+    unfinishedCount ? `${unfinishedCount} 项未完成` : "",
+  ].filter(Boolean).join("，")
+  const completedSummary = `调用了 ${tools.length} 个工具${outcome ? `（${outcome}）` : ""}`
 
   return (
     <div className="flex w-full min-w-0 flex-col gap-1">
@@ -586,7 +685,7 @@ export function AgentToolCallGroup({
       >
         {isRunning ? (
           <span className={styles.liveRing} aria-hidden="true" />
-        ) : errorCount > 0 ? (
+        ) : errorCount || unfinishedCount ? (
           <AlertCircleIcon
             aria-hidden="true"
             className="size-3.5 shrink-0 text-destructive"
@@ -599,11 +698,7 @@ export function AgentToolCallGroup({
         )}
         <span className={styles.inlineTitle}>
           {isRunning ? (
-            open ? (
-              `执行中 · 第 ${tools.length} 步`
-            ) : (
-              <ArcTextShimmer>{runningSummary}</ArcTextShimmer>
-            )
+            <ArcTextShimmer>{runningSummary}</ArcTextShimmer>
           ) : (
             completedSummary
           )}

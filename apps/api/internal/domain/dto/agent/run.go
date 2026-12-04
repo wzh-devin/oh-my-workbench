@@ -36,6 +36,8 @@ type RunInput struct {
 	PromptVersion      string
 	Deadline           time.Time
 	ApprovalMode       string
+	PlanMode           bool
+	PlanSteps          []string
 	Workspace          *WorkspaceBinding
 	// AcquireSandbox 在 Node Runtime 首次执行命令工具时通过双向 gRPC 控制帧按需调用。
 	AcquireSandbox func(ctx context.Context, workspaceID, rootKey string) (baseURL, token string, err error)
@@ -62,6 +64,8 @@ type RunEvent struct {
 	ToolChunk    string
 	ToolOutput   string
 	ToolIsError  bool
+	PlanStep     int
+	StepStatus   string
 }
 
 type RunRuntime interface {

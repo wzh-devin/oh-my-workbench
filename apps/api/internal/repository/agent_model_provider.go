@@ -134,6 +134,20 @@ func (r *AgentModelProviderRepository) Delete(ctx context.Context, id int64, ver
 	return nil
 }
 
+// RotateCredential commits a token renewal only while the original encrypted pair is current.
+func (r *AgentModelProviderRepository) RotateCredential(ctx context.Context, id int64, previous, next []byte) error {
+	result := r.db.WithContext(ctx).Model(&AgentModelProvider{}).
+		Where("id = ? AND credential_ciphertext = ?", id, previous).
+		UpdateColumn("credential_ciphertext", next)
+	if result.Error != nil {
+		return result.Error
+	}
+	if result.RowsAffected != 1 {
+		return agent_domain.ErrConflict
+	}
+	return nil
+}
+
 // RecordValidation 仅记录当前配置的检查结果，不更改用户配置或编辑版本。
 func (r *AgentModelProviderRepository) RecordValidation(ctx context.Context, id int64, version int, validation json.RawMessage) error {
 	result := r.db.WithContext(ctx).Model(&AgentModelProvider{}).Where("id = ? AND version = ?", id, version).Update("validation", validation)

@@ -1,6 +1,13 @@
 import { useState } from "react"
 import { Menu } from "@base-ui/react/menu"
-import { CheckIcon, ChevronDownIcon, LinkIcon } from "lucide-react"
+import {
+  CheckIcon,
+  ChevronDownIcon,
+  LinkIcon,
+  ListChecksIcon,
+  PlusIcon,
+  UploadIcon,
+} from "lucide-react"
 import { AnimatePresence, motion, useReducedMotion } from "motion/react"
 import { motionTokens } from "@/components/arc/lib/motion-tokens"
 import pickerStyles from "@/components/arc/model-picker/model-picker.module.css"
@@ -24,6 +31,119 @@ import {
   WORKSPACE_OPTIONS,
 } from "../../model/composer-options"
 import styles from "../../styles/agent-composer.module.css"
+
+/** 工具栏左侧「+」扩展菜单：收拢上传文件、计划模式开关等操作，保持输入栏简洁并复用同源 Menu 动效。 */
+export function AgentComposerPlusMenu({
+  uploadDisabled,
+  planMode,
+  planDisabled,
+  onUploadFile,
+  onTogglePlanMode,
+}: {
+  uploadDisabled: boolean
+  planMode: boolean
+  planDisabled: boolean
+  onUploadFile: () => void
+  onTogglePlanMode: () => void
+}) {
+  const reduced = Boolean(useReducedMotion())
+  const [hoveredKey, setHoveredKey] = useState<"upload" | "plan" | null>(null)
+
+  return (
+    <Menu.Root
+      onOpenChange={(open) => {
+        if (!open) setHoveredKey(null)
+      }}
+    >
+      <Menu.Trigger className={styles.iconBtn} aria-label="更多操作">
+        <PlusIcon aria-hidden="true" className="size-4" />
+      </Menu.Trigger>
+
+      <Menu.Portal>
+        <Menu.Positioner
+          side="top"
+          align="start"
+          sideOffset={8}
+          className={pickerStyles.positioner}
+        >
+          <Menu.Popup
+            className={pickerStyles.menu}
+            style={{ width: 172 }}
+            onMouseLeave={() => setHoveredKey(null)}
+          >
+            <div className={pickerStyles.list}>
+              <Menu.Item
+                disabled={uploadDisabled}
+                closeOnClick
+                onClick={onUploadFile}
+                onMouseEnter={() => setHoveredKey("upload")}
+                onFocus={() => setHoveredKey("upload")}
+                className={`${pickerStyles.row} data-[disabled]:cursor-default data-[disabled]:opacity-45`}
+              >
+                {hoveredKey === "upload" && (
+                  <motion.span
+                    layoutId="composer-plus-highlight"
+                    aria-hidden="true"
+                    className="pointer-events-none absolute inset-0 rounded-lg bg-foreground/[0.06]"
+                    transition={
+                      reduced ? { duration: 0 } : motionTokens.spring.snappy
+                    }
+                  />
+                )}
+                <UploadIcon
+                  aria-hidden="true"
+                  strokeWidth={1.75}
+                  className="relative z-10 size-3.5 shrink-0 text-muted-foreground"
+                />
+                <span className="relative z-10 flex-1 text-xs font-medium text-foreground">
+                  上传文件
+                </span>
+              </Menu.Item>
+
+              <Menu.Item
+                disabled={planDisabled}
+                closeOnClick
+                onClick={onTogglePlanMode}
+                onMouseEnter={() => setHoveredKey("plan")}
+                onFocus={() => setHoveredKey("plan")}
+                className={`${pickerStyles.row} data-[disabled]:cursor-default data-[disabled]:opacity-45`}
+              >
+                {hoveredKey === "plan" && (
+                  <motion.span
+                    layoutId="composer-plus-highlight"
+                    aria-hidden="true"
+                    className="pointer-events-none absolute inset-0 rounded-lg bg-foreground/[0.06]"
+                    transition={
+                      reduced ? { duration: 0 } : motionTokens.spring.snappy
+                    }
+                  />
+                )}
+                <ListChecksIcon
+                  aria-hidden="true"
+                  strokeWidth={1.75}
+                  className={
+                    planMode
+                      ? "relative z-10 size-3.5 shrink-0 text-foreground"
+                      : "relative z-10 size-3.5 shrink-0 text-muted-foreground"
+                  }
+                />
+                <span className="relative z-10 flex-1 text-xs font-medium text-foreground">
+                  {planMode ? "关闭计划模式" : "开启计划模式"}
+                </span>
+                {planMode && (
+                  <CheckIcon
+                    aria-hidden="true"
+                    className="relative z-10 size-3.5 shrink-0 text-foreground"
+                  />
+                )}
+              </Menu.Item>
+            </div>
+          </Menu.Popup>
+        </Menu.Positioner>
+      </Menu.Portal>
+    </Menu.Root>
+  )
+}
 
 /** 工具栏左侧审批权限选择器：复用与模型选择器同源的 Base UI Menu 过渡、单滑块悬停高亮与图标交叉淡入动效。 */
 export function AgentApprovalPicker() {
@@ -84,7 +204,7 @@ export function AgentApprovalPicker() {
         >
           <Menu.Popup
             className={pickerStyles.menu}
-            style={{ width: 292 }}
+            style={{ width: 244 }}
             onMouseLeave={() => setHoveredValue(null)}
           >
             <Menu.RadioGroup
@@ -103,15 +223,16 @@ export function AgentApprovalPicker() {
                   <Menu.RadioItem
                     key={option.value}
                     value={option.value}
+                    closeOnClick
                     onMouseEnter={() => setHoveredValue(option.value)}
                     onFocus={() => setHoveredValue(option.value)}
-                    className={`${pickerStyles.item} min-h-[50px] py-2`}
+                    className={pickerStyles.item}
                   >
                     {highlighted && (
                       <motion.span
                         layoutId="approval-picker-highlight"
                         aria-hidden="true"
-                        className="pointer-events-none absolute inset-0 rounded-[10px] bg-foreground/[0.06]"
+                        className="pointer-events-none absolute inset-0 rounded-lg bg-foreground/[0.06]"
                         transition={
                           reduced
                             ? { duration: 0 }
@@ -124,19 +245,19 @@ export function AgentApprovalPicker() {
                       strokeWidth={1.75}
                       className={
                         selected
-                          ? "relative z-10 size-4 shrink-0 text-foreground"
-                          : "relative z-10 size-4 shrink-0 text-muted-foreground"
+                          ? "relative z-10 size-3.5 shrink-0 text-foreground"
+                          : "relative z-10 size-3.5 shrink-0 text-muted-foreground"
                       }
                     />
                     <div className="relative z-10 flex min-w-0 flex-1 flex-col gap-0.5">
-                      <span className="text-[13px] leading-snug font-medium text-foreground">
+                      <span className="text-xs leading-snug font-medium text-foreground">
                         {option.label}
                       </span>
                       <span className="truncate text-xs leading-snug text-muted-foreground">
                         {option.description}
                       </span>
                     </div>
-                    <Menu.RadioItemIndicator className="relative z-10 flex size-4 shrink-0 items-center justify-center text-foreground">
+                    <Menu.RadioItemIndicator className="relative z-10 flex size-3.5 shrink-0 items-center justify-center text-foreground">
                       <CheckIcon aria-hidden="true" className="size-3.5" />
                     </Menu.RadioItemIndicator>
                   </Menu.RadioItem>
@@ -261,6 +382,7 @@ export function AgentComposerTray() {
                 <DropdownMenuRadioItem
                   key={item.id}
                   value={item.id}
+                  closeOnClick
                   className="rounded-lg py-1.5"
                 >
                   <item.icon

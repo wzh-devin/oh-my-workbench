@@ -61,8 +61,8 @@ export function ProviderSettingsSheet({
           style={{ "--sheet-width": "640px" } as CSSProperties}
           data-provider-settings-sheet
         >
-          <div className="flex shrink-0 items-start justify-between gap-3 border-b px-5 py-4">
-            <div className="flex min-w-0 items-center gap-2">
+          <div className="flex shrink-0 items-center justify-between gap-3 border-b px-5 py-4">
+            <div className="flex min-w-0 items-center gap-2.5">
               <ProviderIcon
                 presetId={providerEditor.providerDraft.presetId}
                 className="size-5"
@@ -107,7 +107,15 @@ export function ProviderSettingsSheet({
                 <ProviderModels
                   workspace={workspace}
                   state={state}
-                  ready={providerEditor.providerReady}
+                  ready={
+                    providerEditor.providerReady &&
+                    !providerEditor.codexLogin.pending
+                  }
+                  canAdd={
+                    providerEditor.providerDraft.authType !== "codex_oauth" ||
+                    (providerEditor.providerReady &&
+                      !providerEditor.codexLogin.pending)
+                  }
                 />
                 {state.preferences.error && (
                   <div className="animate-in duration-200 fade-in-0 motion-reduce:duration-100">
@@ -127,9 +135,31 @@ export function ProviderSettingsSheet({
             </ScrollArea>
             <div className={SHEET_FOOTER}>
               <div className="flex w-full items-center justify-between gap-2">
+                <div>
+                  {providerEditor.savedRecord && (
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="destructive"
+                      disabled={
+                        busy ||
+                        workspace.testAction.pending ||
+                        providerEditor.codexLogin.pending ||
+                        providerEditor.formAction.pending
+                      }
+                      onClick={() => {
+                        providerEditor.clearDeleteError()
+                        setDeleteOpen(true)
+                      }}
+                    >
+                      删除
+                    </Button>
+                  )}
+                </div>
                 <div className="flex items-center gap-2">
                   <Button
                     type="button"
+                    size="sm"
                     variant="outline"
                     disabled={busy}
                     onClick={close}
@@ -138,12 +168,14 @@ export function ProviderSettingsSheet({
                   </Button>
                   <Button
                     type="submit"
+                    size="sm"
                     disabled={
                       !workspace.valid ||
                       workspace.loading ||
                       Boolean(workspace.loadError) ||
                       busy ||
                       workspace.testAction.pending ||
+                      providerEditor.codexLogin.pending ||
                       providerEditor.formAction.pending ||
                       providerEditor.detailAction.pending
                     }
@@ -156,23 +188,6 @@ export function ProviderSettingsSheet({
                         : "保存"}
                   </Button>
                 </div>
-                {providerEditor.savedRecord && (
-                  <Button
-                    type="button"
-                    variant="destructive"
-                    disabled={
-                      busy ||
-                      workspace.testAction.pending ||
-                      providerEditor.formAction.pending
-                    }
-                    onClick={() => {
-                      providerEditor.clearDeleteError()
-                      setDeleteOpen(true)
-                    }}
-                  >
-                    删除
-                  </Button>
-                )}
               </div>
             </div>
           </form>

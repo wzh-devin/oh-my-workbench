@@ -7,8 +7,12 @@ import {
   type Provider,
   type ProviderDetail,
 } from "../api/model-api"
-import { PROVIDER_PRESETS, type ProviderPresetId } from "../model/provider-presets"
+import {
+  PROVIDER_PRESETS,
+  type ProviderPresetId,
+} from "../model/provider-presets"
 import { useSettingsAction } from "../model/settings-state"
+import { useCodexLogin } from "./use-codex-login"
 import type { useModelServices } from "./use-model-services"
 
 type ProviderDraft = {
@@ -17,17 +21,18 @@ type ProviderDraft = {
   name: string
   protocol: string
   baseUrl: string
-  authType: "api_key" | "none"
+  authType: "api_key" | "none" | "codex_oauth"
   apiKey: string
   credentialConfigured: boolean
   enabled: boolean
 }
+const defaultPreset = PROVIDER_PRESETS[0]
 const blankProvider = (): ProviderDraft => ({
   id: "",
-  presetId: "custom",
-  name: "我的模型服务",
-  protocol: "openai",
-  baseUrl: "",
+  presetId: defaultPreset.id,
+  name: defaultPreset.name,
+  protocol: defaultPreset.protocol,
+  baseUrl: defaultPreset.baseUrl,
   authType: "api_key",
   apiKey: "",
   credentialConfigured: false,
@@ -41,7 +46,11 @@ const fromRecord = (record: ProviderDetail): ProviderDraft => ({
   name: record.name,
   protocol: stringField(record.config, "defaultProtocol"),
   baseUrl: stringField(record.config, "baseUrl"),
-  authType: record.config.authType === "none" ? "none" : "api_key",
+  authType:
+    record.config.authType === "codex_oauth" ||
+    record.config.authType === "none"
+      ? record.config.authType
+      : "api_key",
   apiKey: "",
   credentialConfigured: record.credentialConfigured,
   enabled: record.enabled,
@@ -70,9 +79,11 @@ export function useProviderEditor(state: ReturnType<typeof useModelServices>) {
   const detailAction = useSettingsAction(),
     formAction = useSettingsAction(),
     deleteAction = useSettingsAction()
+  const codexLogin = useCodexLogin()
   const openProvider = async (provider?: Pick<Provider, "id" | "name">) => {
     detailAction.cancel()
     formAction.cancel()
+    codexLogin.cancel()
     setDetailError("")
     setDeleteError("")
     setSavedRecord(undefined)
@@ -98,6 +109,7 @@ export function useProviderEditor(state: ReturnType<typeof useModelServices>) {
     if (deleteAction.pending) return
     detailAction.cancel()
     formAction.cancel()
+    codexLogin.cancel()
     setProviderDraft((current) => ({ ...current, apiKey: "" }))
     setOpen(false)
   }
@@ -105,14 +117,20 @@ export function useProviderEditor(state: ReturnType<typeof useModelServices>) {
     providerDraft.name.trim() &&
     validUrl(providerDraft.baseUrl) &&
     (providerDraft.authType === "none" ||
-      providerDraft.apiKey ||
+      (providerDraft.authType === "api_key" && providerDraft.apiKey) ||
       providerDraft.credentialConfigured) &&
     !/\s/.test(providerDraft.apiKey)
   )
   const selectPreset = (presetId: ProviderPresetId) => {
     const preset = PROVIDER_PRESETS.find((entry) => entry.id === presetId)
-    if (!preset) return
+    if (
+      !preset ||
+      (savedRecord &&
+        (presetId === "codex" || savedRecord.presetId === "codex"))
+    )
+      return
     formAction.cancel()
+    codexLogin.cancel()
     setProviderDraft((current) => ({
       ...current,
       presetId,
@@ -120,8 +138,35 @@ export function useProviderEditor(state: ReturnType<typeof useModelServices>) {
       protocol: preset.protocol,
       baseUrl: preset.baseUrl,
       apiKey: "",
-      authType: presetId === "ollama" ? "none" : "api_key",
+      authType:
+        presetId === "codex"
+          ? "codex_oauth"
+          : presetId === "ollama"
+            ? "none"
+            : "api_key",
     }))
+  }
+  const connectCodex = () => {
+    if (providerDraft.authType !== "codex_oauth" || !providerDraft.name.trim())
+      return
+    void codexLogin.start(
+      {
+        name: providerDraft.name.trim(),
+        ...(savedRecord
+          ? { id: savedRecord.id, version: savedRecord.version }
+          : {}),
+      },
+      (record) => {
+        setSavedRecord(record)
+        setProviderDraft((current) => ({
+          ...fromRecord(record),
+          ...(savedRecord ? { name: current.name } : {}),
+        }))
+        state.providerList.reload()
+        state.modelList.reload()
+        toast.success("Codex 已连接")
+      }
+    )
   }
   const updateProvider = <K extends keyof ProviderDraft>(
     field: K,
@@ -216,6 +261,8 @@ export function useProviderEditor(state: ReturnType<typeof useModelServices>) {
     detailAction,
     detailError,
     formAction,
+    codexLogin,
+    connectCodex,
     deleteAction,
     deleteError,
     clearDeleteError: () => setDeleteError(""),
