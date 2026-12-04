@@ -100,21 +100,39 @@ export function useProviderWorkspace(state: State, editor: Editor) {
       .then((models) => {
         if (controller.signal.aborted) return
         setRows(
-          models.map((model) => ({
-            key: `saved:${model.id}`,
-            input: {
-              id: model.id,
-              version: model.version,
-              modelId: model.modelId,
-              name: model.name,
-              enabled: model.enabled,
-              config: model.config,
-              checks: ["generation"],
-            },
-            original: model,
-            results: [],
-            error: "",
-          }))
+          models.map((model) => {
+            const savedChecks = Object.entries(model.validation.checks ?? {})
+              .filter(([, entry]) => entry.status === "passed")
+              .map(([name]) => name)
+            const initialChecks = [
+              "generation",
+              ...savedChecks.filter((name) => name !== "generation"),
+            ]
+            const initialResults = Object.entries(model.validation.checks ?? {}).map(
+              ([name, entry]) => ({
+                name,
+                status: entry.status,
+                testedAt: entry.testedAt,
+                errorCode: entry.errorCode,
+                message: entry.message,
+              })
+            )
+            return {
+              key: `saved:${model.id}`,
+              input: {
+                id: model.id,
+                version: model.version,
+                modelId: model.modelId,
+                name: model.name,
+                enabled: model.enabled,
+                config: model.config,
+                checks: initialChecks,
+              },
+              original: model,
+              results: initialResults,
+              error: "",
+            }
+          })
         )
         setLoadedFor(savedId)
         setLoadError("")

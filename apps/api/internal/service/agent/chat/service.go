@@ -245,6 +245,9 @@ func (s *Service) GetSession(ctx context.Context, input agent_req.SessionDetailR
 
 // SendMessage 落库用户消息与待执行 Run，驱动 Runtime 完成生成后返回最新会话快照。
 func (s *Service) SendMessage(ctx context.Context, sessionID int64, input agent_req.SendMessageRequest) (agent_resp.SessionDetailResponse, error) {
+	if strings.TrimSpace(input.Text) == "" && len(input.Attachments) == 0 {
+		return agent_resp.SessionDetailResponse{}, agent_domain.ErrSessionInvalid
+	}
 	if input.DiscardPlan && (input.PlanMode || input.PlanRunID == nil) {
 		return agent_resp.SessionDetailResponse{}, agent_domain.ErrSessionInvalid
 	}
@@ -431,7 +434,7 @@ func (s *Service) prepareRun(
 		runID, assistantID = idgen.Next(), idgen.Next()
 		now := time.Now().UTC()
 
-		userContent, err := mapping.TextContent(input.Text)
+		userContent, err := mapping.UserContent(input.Text, input.Attachments)
 		if err != nil {
 			return err
 		}
@@ -499,7 +502,11 @@ func (s *Service) prepareRun(
 
 		session.LastMessageSeq += 2
 		if session.Title == defaultSessionTitle {
-			if title := deriveTitle(input.Text); title != "" {
+			titleSource := input.Text
+			if strings.TrimSpace(titleSource) == "" && len(input.Attachments) > 0 {
+				titleSource = input.Attachments[0].Name
+			}
+			if title := deriveTitle(titleSource); title != "" {
 				session.Title = title
 			}
 		}
@@ -508,10 +515,20 @@ func (s *Service) prepareRun(
 			return err
 		}
 
+		userContextParts, err := mapping.ContextParts(userContent)
+		if err != nil {
+			return err
+		}
+		if runtimeText != input.Text {
+			userContextParts = append(
+				[]agent_dto.ContextPart{{Type: agent_domain.PartTypeText, Text: runtimeText}},
+				userContextParts...,
+			)
+		}
 		contextMessages = append(contextMessages, agent_dto.ContextMessage{
 			ID:    strconv.FormatInt(userID, 10),
 			Role:  agent_domain.MessageRoleUser,
-			Parts: []agent_dto.ContextPart{{Type: agent_domain.PartTypeText, Text: runtimeText}},
+			Parts: userContextParts,
 		})
 		var workspaceBinding *agent_dto.WorkspaceBinding
 		var acquireSandbox func(ctx context.Context, workspaceID, rootKey string) (string, string, error)

@@ -6,6 +6,12 @@ import type { ModelRequest } from "./types.ts"
 export const probePrompt = "Reply with the single word OK."
 export const probeToolPrompt =
   "Call the connection_test tool with value OK. Do not answer with text."
+export const probeVisionPrompt =
+  "Reply with the single word OK if you can see this image."
+/** 1x1 合法 PNG 探针图片（base64），用于实测模型是否真正接受原生多模态图片输入。 */
+export const probeVisionPngBase64 =
+  "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg=="
+export const probeVisionDataUrl = `data:image/png;base64,${probeVisionPngBase64}`
 export const probeTool = {
   name: "connection_test",
   description: "Return a connection test value. No side effects.",

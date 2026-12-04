@@ -54,13 +54,13 @@ func (s *Service) TestModel(ctx context.Context, input agent_req.TestModelReques
 		return response, err
 	}
 	if input.ProviderID <= 0 || (input.ID == nil) != (input.Version == nil) ||
-		input.ID != nil && (*input.ID <= 0 || *input.Version <= 0) || len(input.Checks) == 0 || len(input.Checks) > 3 {
+		input.ID != nil && (*input.ID <= 0 || *input.Version <= 0) || len(input.Checks) == 0 || len(input.Checks) > 4 {
 		return response, agent_domain.ErrInvalid
 	}
 	checks := []string{"generation"}
 	seen := make(map[string]bool)
 	for _, check := range input.Checks {
-		if seen[check] || (check != "generation" && check != "streaming" && check != "tools") {
+		if seen[check] || (check != "generation" && check != "streaming" && check != "tools" && check != "vision") {
 			return response, agent_domain.ErrInvalid
 		}
 		seen[check] = true

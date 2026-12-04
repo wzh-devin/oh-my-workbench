@@ -562,7 +562,7 @@ func (s *Service) verifyModel(token string, provider repository.AgentModelProvid
 		return nil, agent_domain.ErrInvalid
 	}
 	for name, check := range proof.Checks {
-		if name != "generation" && name != "streaming" && name != "tools" {
+		if name != "generation" && name != "streaming" && name != "tools" && name != "vision" {
 			return nil, agent_domain.ErrInvalid
 		}
 		if check.Status != "passed" && check.Status != "failed" {

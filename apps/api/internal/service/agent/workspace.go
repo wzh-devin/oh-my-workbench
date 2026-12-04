@@ -85,7 +85,7 @@ func (s *Service) workspaceProvider(ctx context.Context, input agent_req.Workspa
 
 func (s *Service) workspaceModel(ctx context.Context, originalProvider, provider repository.AgentModelProvider, input agent_req.WorkspaceModelRequest) (workspaceModel, error) {
 	var result workspaceModel
-	if (input.ID == nil) != (input.Version == nil) || input.ID != nil && (*input.ID <= 0 || *input.Version <= 0) || len(input.Checks) > 3 {
+	if (input.ID == nil) != (input.Version == nil) || input.ID != nil && (*input.ID <= 0 || *input.Version <= 0) || len(input.Checks) > 4 {
 		return result, agent_domain.ErrInvalid
 	}
 	record := repository.NewAgentModel(provider.ID)
@@ -131,7 +131,7 @@ func (s *Service) workspaceModel(ctx context.Context, originalProvider, provider
 	seen := map[string]bool{"generation": true}
 	result.checks = []string{"generation"}
 	for _, check := range input.Checks {
-		if check != "generation" && check != "streaming" && check != "tools" {
+		if check != "generation" && check != "streaming" && check != "tools" && check != "vision" {
 			return result, agent_domain.ErrInvalid
 		}
 		if !seen[check] {

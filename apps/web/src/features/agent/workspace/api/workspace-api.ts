@@ -19,8 +19,16 @@ const workspaceFileEntrySchema = z.object({
   size: z.number(),
 })
 
+const workspaceUploadResultSchema = z.object({
+  path: z.string(),
+  name: z.string(),
+  size: z.number(),
+  mediaType: z.string(),
+})
+
 export type WorkspaceSummary = z.infer<typeof workspaceSummarySchema>
 export type WorkspaceFileEntry = z.infer<typeof workspaceFileEntrySchema>
+export type WorkspaceUploadResult = z.infer<typeof workspaceUploadResultSchema>
 
 async function request<T>(
   path: string,
@@ -122,6 +130,8 @@ export const workspaceApi = {
     )
     return data.content
   },
+  rawFileUrl: (id: string, path: string) =>
+    `/api/agent/workspaces/${encodeURIComponent(id)}/file/raw?path=${encodeURIComponent(path)}`,
   writeFile: (
     id: string,
     path: string,
@@ -138,4 +148,17 @@ export const workspaceApi = {
         body: JSON.stringify({ path, content }),
       }
     ),
+  uploadFile: (id: string, file: File, signal?: AbortSignal) => {
+    const form = new FormData()
+    form.append("file", file)
+    return request(
+      `/workspaces/${encodeURIComponent(id)}/upload`,
+      workspaceUploadResultSchema,
+      signal,
+      {
+        method: "POST",
+        body: form,
+      }
+    )
+  },
 }

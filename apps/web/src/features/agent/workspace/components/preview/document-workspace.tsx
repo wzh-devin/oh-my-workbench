@@ -1,4 +1,4 @@
-import { Fragment, useRef, useState } from "react"
+import { Fragment, useEffect, useMemo, useRef, useState } from "react"
 import {
   CopyIcon,
   DownloadIcon,
@@ -27,26 +27,78 @@ import {
 } from "@/components/ai-elements/artifact"
 import { useIsMobile } from "@/hooks/use-mobile"
 import { useAgentWorkspace } from "../../hooks/agent-provider"
+import { workspaceApi } from "../../api/workspace-api"
 import { AgentFilePreview } from "./agent-file-preview"
 import { AgentFilesNavigation, AgentFilesPane } from "./agent-files-navigation"
+import type { FileTreeEntry } from "../../model/file-tree"
 import { getAgentResources, getPreviewFiles } from "../../model/resources"
 import { parsePlanMarkdown } from "../chat/agent-plan-message"
 
 /** 文件预览与计划文档编辑；文件树、复制和下载均指向当前显示的快照。 */
-export function DocumentWorkspace({ onClose }: { onClose?: () => void }) {
+export function DocumentWorkspace({
+  onClose,
+  filesOpen: controlledFilesOpen,
+  onFilesOpenChange,
+  workspaceFiles = [],
+  workspaceFilesLoading = false,
+  workspaceFilesError = "",
+  onRetryWorkspaceFiles,
+}: {
+  onClose?: () => void
+  filesOpen?: boolean
+  onFilesOpenChange?: (open: boolean) => void
+  workspaceFiles?: FileTreeEntry[]
+  workspaceFilesLoading?: boolean
+  workspaceFilesError?: string
+  onRetryWorkspaceFiles?: () => void
+}) {
   const {
     active,
+    live,
     dispatch,
     previewReference,
     setDocumentOpen,
     openPreview,
     openChanges,
   } = useAgentWorkspace()
-  const [filesOpen, setFilesOpen] = useState(false)
+  const [internalFilesOpen, setInternalFilesOpen] = useState(false)
+  const filesOpen = controlledFilesOpen ?? internalFilesOpen
+  const setFilesOpen = onFilesOpenChange ?? setInternalFilesOpen
   const [previewOnly, setPreviewOnly] = useState(false)
   const filesToggle = useRef<HTMLButtonElement>(null)
+  const readController = useRef<AbortController | null>(null)
   const mobile = useIsMobile()
+  const resolvedWorkspaceId =
+    (active?.saved && live.sessionId === active.id
+      ? live.workspaceId
+      : undefined) ||
+    (active?.workspaceId && active.workspaceId !== "default"
+      ? active.workspaceId
+      : undefined)
+
+  useEffect(() => () => readController.current?.abort(), [])
+
+  const localFiles = useMemo(
+    () => (active ? getPreviewFiles(active) : []),
+    [active]
+  )
+  const files = useMemo(() => {
+    const merged = new Map<string, FileTreeEntry>()
+    for (const entry of workspaceFiles) {
+      merged.set(entry.path, entry)
+    }
+    for (const entry of localFiles) {
+      if (!merged.has(entry.path)) {
+        merged.set(entry.path, entry)
+      }
+    }
+    return [...merged.values()]
+  }, [workspaceFiles, localFiles])
+
   const file = previewReference?.kind === "file" ? previewReference : null
+  useEffect(() => {
+    setPreviewOnly(false)
+  }, [file?.id])
   const document = file ?? active?.document
   if (!document || !active) return null
   const planMessageId = file?.id.startsWith("plan:") ? file.id.slice(5) : null
@@ -55,7 +107,6 @@ export function DocumentWorkspace({ onClose }: { onClose?: () => void }) {
     : null
   const canEditPlan = Boolean(planMessage?.plan)
   const path = file?.name ?? active.document?.path ?? `outputs/${document.name}`
-  const files = getPreviewFiles(active)
   const repository = getAgentResources(active).repositories.find((repo) =>
     repo.files.some((entry) => entry.newFile.name === document.name)
   )
@@ -76,12 +127,37 @@ export function DocumentWorkspace({ onClose }: { onClose?: () => void }) {
       content: value,
     })
   }
-  const select = (path: string) => {
-    const selected = files.find((entry) => entry.path === path)
-    if (!selected) return
-    openPreview(selected.reference)
-    if (mobile) setFilesOpen(false)
-    if (mobile) filesToggle.current?.focus()
+  const select = (targetPath: string) => {
+    const selected = localFiles.find((entry) => entry.path === targetPath)
+    if (selected) {
+      openPreview(selected.reference)
+      if (mobile) setFilesOpen(false)
+      if (mobile) filesToggle.current?.focus()
+      return
+    }
+    if (!resolvedWorkspaceId) return
+    readController.current?.abort()
+    const controller = new AbortController()
+    readController.current = controller
+    void workspaceApi
+      .readFile(resolvedWorkspaceId, targetPath, controller.signal)
+      .then((content) => {
+        if (controller.signal.aborted) return
+        openPreview({
+          id: `file:${targetPath}`,
+          kind: "file",
+          name: targetPath,
+          content,
+        })
+        if (mobile) setFilesOpen(false)
+        if (mobile) filesToggle.current?.focus()
+      })
+      .catch((cause: unknown) => {
+        if (controller.signal.aborted) return
+        toast.error(
+          cause instanceof Error ? cause.message : `读取 ${targetPath} 失败`
+        )
+      })
   }
   const download = () => {
     const url = URL.createObjectURL(
@@ -215,6 +291,9 @@ export function DocumentWorkspace({ onClose }: { onClose?: () => void }) {
               selectedPath={path.replaceAll("\\", "/")}
               onSelect={select}
               label="所有文件"
+              loading={workspaceFilesLoading}
+              error={workspaceFilesError}
+              onRetry={onRetryWorkspaceFiles}
             />
           </AgentFilesPane>
         </div>

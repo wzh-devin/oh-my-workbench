@@ -32,7 +32,7 @@ export function AgentFilePreview(props: AgentFilePreviewProps) {
     theme: { light: "github-light", dark: "github-dark" },
     themeType: resolvedTheme === "dark" ? "dark" : "light",
     overflow: "scroll",
-    stickyHeader: false,
+    stickyHeader: !panel,
   } as const
   const renderHeader = (metadata: FileContents | FileDiffMetadata) => (
     <CodeBlockHeader>
@@ -135,7 +135,8 @@ export function AgentFilePreview(props: AgentFilePreviewProps) {
       role="region"
       aria-label={`${file.name} 文件差异`}
     >
-      {diff}
+      {/* 对话内联 Diff 限制最大可视高度并允许内部滚动，避免长文件撑爆聊天流。 */}
+      <div className="max-h-64 min-w-0 overflow-y-auto">{diff}</div>
     </CodeBlockContainer>
   )
 }

@@ -2,6 +2,7 @@ import {
   streamSimple,
   type Api,
   type AssistantMessage,
+  type ImageContent,
   type Model,
 } from "@mariozechner/pi-ai"
 import { parseConnection, validObject } from "../../providers/connection.ts"
@@ -26,8 +27,90 @@ import {
   PLAN_TOOL_NAME,
   updatePlan,
   WORKSPACE_TOOL_NAME,
+  WorkspaceStorageClient,
 } from "@workbench/agent-tools"
 import { createStreamIdleWatchdog } from "./stream-watchdog.ts"
+
+const MAX_PROMPT_IMAGES = 8
+const MAX_PROMPT_IMAGE_BYTES = 10 * 1024 * 1024
+
+/** 按魔数识别常见图片 MIME，避免错误后缀导致多模态模型接口拒收。 */
+function detectPromptImageMime(bytes: Uint8Array, path: string): string | null {
+  if (bytes.length >= 8 && bytes[0] === 0x89 && bytes[1] === 0x50 && bytes[2] === 0x4e && bytes[3] === 0x47) {
+    return "image/png"
+  }
+  if (bytes.length >= 3 && bytes[0] === 0xff && bytes[1] === 0xd8 && bytes[2] === 0xff) {
+    return "image/jpeg"
+  }
+  if (
+    bytes.length >= 12 &&
+    bytes[0] === 0x52 && bytes[1] === 0x49 && bytes[2] === 0x46 && bytes[3] === 0x46 &&
+    bytes[8] === 0x57 && bytes[9] === 0x45 && bytes[10] === 0x42 && bytes[11] === 0x50
+  ) {
+    return "image/webp"
+  }
+  if (bytes.length >= 6 && bytes[0] === 0x47 && bytes[1] === 0x49 && bytes[2] === 0x46 && bytes[3] === 0x38) {
+    return "image/gif"
+  }
+  const ext = path.toLowerCase().split(".").pop() ?? ""
+  if (ext === "png") return "image/png"
+  if (ext === "jpg" || ext === "jpeg") return "image/jpeg"
+  if (ext === "webp") return "image/webp"
+  if (ext === "gif") return "image/gif"
+  return null
+}
+
+/** 从用户消息文本中提取已上传的工作区图片路径（兼容文件名含空格，如 macOS 截屏）。 */
+export function extractUploadedImagePaths(text: string): string[] {
+  const paths = new Set<string>()
+  for (const match of text.matchAll(/位于工作区路径\s+(uploads\/[^。，,\r\n）)]+)/g)) {
+    const candidate = match[1].trim()
+    if (/\.(png|jpe?g|webp|gif)$/i.test(candidate)) {
+      paths.add(candidate)
+    }
+    if (paths.size >= MAX_PROMPT_IMAGES) break
+  }
+  return [...paths]
+}
+
+/** 从当前轮用户消息中提取已上传的工作区图片路径并加载为 Pi 原生 ImageContent（base64）直接发给多模态模型。 */
+async function loadPromptImages(
+  prompt: string,
+  workspace: NonNullable<RunInput["workspace"]>,
+  signal: AbortSignal
+): Promise<ImageContent[]> {
+  const paths = extractUploadedImagePaths(prompt)
+  if (paths.length === 0) return []
+
+  const storage = new WorkspaceStorageClient(workspace)
+  const images: ImageContent[] = []
+  for (const relPath of paths) {
+    try {
+      const { bytes } = await storage.readFileBytes(relPath, signal)
+      if (bytes.byteLength === 0 || bytes.byteLength > MAX_PROMPT_IMAGE_BYTES) {
+        console.warn("[agent-runtime] skip prompt image due to size:", relPath, bytes.byteLength)
+        continue
+      }
+      const mimeType = detectPromptImageMime(bytes, relPath)
+      if (!mimeType) {
+        console.warn("[agent-runtime] skip prompt image due to unknown mime:", relPath)
+        continue
+      }
+      images.push({
+        type: "image",
+        data: Buffer.from(bytes.buffer, bytes.byteOffset, bytes.byteLength).toString("base64"),
+        mimeType,
+      })
+    } catch (error) {
+      console.warn(
+        "[agent-runtime] failed to load prompt image:",
+        relPath,
+        error instanceof Error ? error.message : String(error)
+      )
+    }
+  }
+  return images
+}
 
 /** 根据项目模型快照与协议策略构造 Pi 所需的 Model 描述、连接信息与请求体改写钩子。 */
 function resolvePiModel(input: RunInput) {
@@ -96,6 +179,23 @@ function resolvePiModel(input: RunInput) {
     (Array.isArray(capabilities.reasoningEfforts) &&
       capabilities.reasoningEfforts.includes("xhigh"))
 
+  const modalities =
+    config.modalities &&
+    typeof config.modalities === "object" &&
+    !Array.isArray(config.modalities)
+      ? (config.modalities as Record<string, unknown>)
+      : {}
+  // 优先采用已通过「图片识别」能力测试的事实；未显式禁用视觉的模型保持默认放行原生多模态图片输入。
+  const visionVerified = snapshot.checks.includes("vision")
+  const explicitlyNoImage =
+    !visionVerified &&
+    (capabilities.vision === false ||
+      capabilities.image === false ||
+      (Array.isArray(modalities.input) &&
+        modalities.input.length > 0 &&
+        !modalities.input.includes("image")))
+  const supportsImage = visionVerified || !explicitlyNoImage
+
   // 显式构造 Model 对象，不读取 Pi 底层自带的模型目录。
   const model: Model<Api> = {
     id: snapshot.modelId,
@@ -105,7 +205,7 @@ function resolvePiModel(input: RunInput) {
     baseUrl,
     reasoning: reasoningEnabled,
     ...(supportsXhigh ? { thinkingLevelMap: { xhigh: "xhigh" } } : {}),
-    input: ["text"],
+    input: supportsImage ? ["text", "image"] : ["text"],
     cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
     contextWindow,
     maxTokens: limit,
@@ -119,13 +219,31 @@ function resolvePiModel(input: RunInput) {
       ? adapter.applyPayloadOptions(body, options)
       : { ...body, ...options }
   }
-  return { model, connection, headers, onPayload, thinkingLevel }
+  return { model, connection, headers, onPayload, thinkingLevel, supportsImage }
 }
 
 /** 使用 Pi Agent 执行单次对话循环，将流式增量与用量映射为标准 RunPayload。 */
 export const executePiLoop: RunLoopExecutor = async (input, signal, emit) => {
-  const { model, connection, headers, onPayload, thinkingLevel } = resolvePiModel(input)
+  const { model, connection, headers, onPayload, thinkingLevel, supportsImage } =
+    resolvePiModel(input)
   const { messages, prompt } = buildPiContext(input, model)
+  if (supportsImage && input.workspace) {
+    for (const msg of messages) {
+      if (msg.role === "user" && typeof msg.content === "string") {
+        const histImages = await loadPromptImages(
+          msg.content,
+          input.workspace,
+          signal
+        )
+        if (histImages.length > 0) {
+          msg.content = [
+            { type: "text", text: msg.content },
+            ...histImages,
+          ]
+        }
+      }
+    }
+  }
   const tools = input.workspace
     ? createWorkspaceTools(input.workspace, input.planMode)
     : []
@@ -280,7 +398,25 @@ export const executePiLoop: RunLoopExecutor = async (input, signal, emit) => {
 
   try {
     signal.throwIfAborted()
-    await agent.prompt(prompt)
+    const matchedImagePaths = extractUploadedImagePaths(prompt)
+    const promptImages =
+      supportsImage && input.workspace && matchedImagePaths.length > 0
+        ? await loadPromptImages(prompt, input.workspace, signal)
+        : []
+    if (matchedImagePaths.length > 0) {
+      console.info("[agent-runtime] multimodal prompt images", {
+        modelId: model.id,
+        api: model.api,
+        supportsImage,
+        hasWorkspace: Boolean(input.workspace),
+        matchedImagePaths,
+        loadedCount: promptImages.length,
+      })
+    }
+    await agent.prompt(
+      prompt,
+      promptImages.length > 0 ? promptImages : undefined
+    )
 
     if (signal.aborted) {
       return { status: RUN_RESULT_STATUS.CANCELLED }

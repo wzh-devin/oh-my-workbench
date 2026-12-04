@@ -7,6 +7,8 @@ import {
   probePrompt,
   probeTool,
   probeToolPrompt,
+  probeVisionDataUrl,
+  probeVisionPrompt,
   requireResult,
   resolveParameters,
   text,
@@ -115,6 +117,7 @@ export const openaiCodexAdapter: ProviderAdapter = {
     const options = resolveParameters(input.config, parameterMap)
     openaiCodexAdapter.normalizeOptions?.(options)
     const tools = input.check === "tools"
+    const vision = input.check === "vision"
     const body = {
       ...options,
       model: input.modelId,
@@ -122,9 +125,16 @@ export const openaiCodexAdapter: ProviderAdapter = {
       input: [
         {
           role: "user",
-          content: [
-            { type: "input_text", text: tools ? probeToolPrompt : probePrompt },
-          ],
+          content: vision
+            ? [
+                { type: "input_text", text: probeVisionPrompt },
+                {
+                  type: "input_image",
+                  image_url: probeVisionDataUrl,
+                  detail: "low",
+                },
+              ]
+            : [{ type: "input_text", text: tools ? probeToolPrompt : probePrompt }],
         },
       ],
       stream: true,

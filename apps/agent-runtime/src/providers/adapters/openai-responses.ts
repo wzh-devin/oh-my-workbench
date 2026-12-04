@@ -8,6 +8,8 @@ import {
   probePrompt,
   probeTool,
   probeToolPrompt,
+  probeVisionDataUrl,
+  probeVisionPrompt,
   requireResult,
   resolveOutputLimit,
   resolveParameters,
@@ -57,7 +59,24 @@ export const openaiResponsesAdapter: ProviderAdapter = {
       model: input.modelId,
       max_output_tokens: resolveOutputLimit(input),
       store: false,
-      input: input.check === "tools" ? probeToolPrompt : probePrompt,
+      input:
+        input.check === "vision"
+          ? [
+              {
+                role: "user",
+                content: [
+                  { type: "input_text", text: probeVisionPrompt },
+                  {
+                    type: "input_image",
+                    image_url: probeVisionDataUrl,
+                    detail: "low",
+                  },
+                ],
+              },
+            ]
+          : input.check === "tools"
+            ? probeToolPrompt
+            : probePrompt,
       stream: input.check === "streaming",
       ...(input.check === "tools"
         ? {

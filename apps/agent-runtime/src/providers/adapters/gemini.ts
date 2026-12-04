@@ -10,6 +10,8 @@ import {
   probePrompt,
   probeTool,
   probeToolPrompt,
+  probeVisionPngBase64,
+  probeVisionPrompt,
   requireResult,
   resolveOutputLimit,
   resolveParameters,
@@ -106,9 +108,18 @@ export const geminiAdapter: ProviderAdapter = {
       contents: [
         {
           role: "user",
-          parts: [
-            { text: input.check === "tools" ? probeToolPrompt : probePrompt },
-          ],
+          parts:
+            input.check === "vision"
+              ? [
+                  {
+                    inlineData: {
+                      mimeType: "image/png",
+                      data: probeVisionPngBase64,
+                    },
+                  },
+                  { text: probeVisionPrompt },
+                ]
+              : [{ text: input.check === "tools" ? probeToolPrompt : probePrompt }],
         },
       ],
       generationConfig: { ...config, maxOutputTokens: resolveOutputLimit(input) },

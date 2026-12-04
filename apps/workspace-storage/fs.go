@@ -1,18 +1,24 @@
 package main
 
 import (
+	"bytes"
 	"errors"
 	"os"
 	"path/filepath"
 	"sort"
 	"strings"
+	"unicode/utf8"
 )
 
 const (
 	// MaxReadBytes 限制单次文本读取上限（512 KiB），防止大文件撑爆内存或模型上下文。
 	MaxReadBytes int64 = 512 * 1024
+	// MaxRawReadBytes 限制单次二进制读取上限（20 MiB），供图片与 Office/PDF 解析工具消费。
+	MaxRawReadBytes int64 = 20 * 1024 * 1024
 	// MaxWriteBytes 限制单次文本写入上限（2 MiB）。
 	MaxWriteBytes int64 = 2 * 1024 * 1024
+	// MaxRawWriteBytes 限制单次二进制上传写入上限（20 MiB），供图片与 Office/PDF 上传。
+	MaxRawWriteBytes int64 = 20 * 1024 * 1024
 )
 
 var (
@@ -20,6 +26,7 @@ var (
 	ErrPathEscape     = errors.New("path escapes workspace root")
 	ErrFileTooLarge   = errors.New("file exceeds max size limit")
 	ErrNotRegularFile = errors.New("target path is not a regular file")
+	ErrBinaryFile     = errors.New("binary file cannot be read as UTF-8 text")
 )
 
 // FileEntry 表示工作区目录树中的单个文件或目录节点。
@@ -173,32 +180,56 @@ func ListTree(wsDir, relDir string) ([]FileEntry, error) {
 	return result, nil
 }
 
-// ReadFileSafe 安全读取普通文本文件，受 MaxReadBytes 保护。
+// ReadFileSafe 安全读取普通 UTF-8 文本文件，受 MaxReadBytes 保护并拦截二进制文件。
 func ReadFileSafe(wsDir, relPath string) (string, error) {
-	targetPath, err := ResolveSafePath(wsDir, relPath)
+	data, err := readFileLimited(wsDir, relPath, MaxReadBytes)
 	if err != nil {
 		return "", err
+	}
+	if bytes.IndexByte(data, 0) >= 0 || !utf8.Valid(data) {
+		return "", ErrBinaryFile
+	}
+	return string(data), nil
+}
+
+// ReadFileBytesSafe 安全读取二进制文件（图片、Office、PDF 等），受 MaxRawReadBytes 保护。
+func ReadFileBytesSafe(wsDir, relPath string) ([]byte, error) {
+	return readFileLimited(wsDir, relPath, MaxRawReadBytes)
+}
+
+func readFileLimited(wsDir, relPath string, limit int64) ([]byte, error) {
+	targetPath, err := ResolveSafePath(wsDir, relPath)
+	if err != nil {
+		return nil, err
 	}
 	info, err := os.Stat(targetPath)
 	if err != nil {
-		return "", err
+		return nil, err
 	}
 	if !info.Mode().IsRegular() {
-		return "", ErrNotRegularFile
+		return nil, ErrNotRegularFile
 	}
-	if info.Size() > MaxReadBytes {
-		return "", ErrFileTooLarge
+	if info.Size() > limit {
+		return nil, ErrFileTooLarge
 	}
-	data, err := os.ReadFile(targetPath)
-	if err != nil {
-		return "", err
-	}
-	return string(data), nil
+	return os.ReadFile(targetPath)
 }
 
 // WriteFileAtomic 在工作区内原子写入文件，自动创建父目录并通过临时文件 + Rename 替换。
 func WriteFileAtomic(wsDir, relPath, content string) error {
 	if int64(len(content)) > MaxWriteBytes {
+		return ErrFileTooLarge
+	}
+	return writeFileBytesLimited(wsDir, relPath, []byte(content), MaxWriteBytes)
+}
+
+// WriteFileBytesAtomic 在工作区内原子写入二进制文件（图片、Office、PDF 等）。
+func WriteFileBytesAtomic(wsDir, relPath string, data []byte) error {
+	return writeFileBytesLimited(wsDir, relPath, data, MaxRawWriteBytes)
+}
+
+func writeFileBytesLimited(wsDir, relPath string, data []byte, limit int64) error {
+	if int64(len(data)) > limit {
 		return ErrFileTooLarge
 	}
 	targetPath, err := ResolveSafePath(wsDir, relPath)
@@ -222,7 +253,7 @@ func WriteFileAtomic(wsDir, relPath, content string) error {
 		}
 	}()
 
-	if _, err := tmpFile.WriteString(content); err != nil {
+	if _, err := tmpFile.Write(data); err != nil {
 		_ = tmpFile.Close()
 		return err
 	}

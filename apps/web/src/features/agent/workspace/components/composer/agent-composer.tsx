@@ -49,13 +49,39 @@ import { AgentModelPicker } from "./agent-model-picker"
 import { snapReasoningEffort } from "../../model/composer-options"
 import { AGENT_PAGE_ICONS } from "../../model/composer-options"
 import { useAgentWorkspace } from "../../hooks/agent-provider"
+import { workspaceApi } from "../../api/workspace-api"
+import type { ChatMessageAttachment } from "../../api/chat-api"
 import type { AgentReference, AgentSteerItem } from "../../model/agent-state"
 import styles from "../../styles/agent-composer.module.css"
 
 const ACCEPTED_FILES =
-  ".md,.txt,.json,.ts,.tsx,.js,.jsx,.py,.go,.csv,.css,.html,.yaml,.yml,image/png,image/jpeg,image/webp,image/gif"
+  ".md,.txt,.json,.ts,.tsx,.js,.jsx,.py,.go,.csv,.css,.html,.yaml,.yml,.docx,.xlsx,.pptx,.pdf,image/png,image/jpeg,image/webp,image/gif"
+const OFFICE_FILE_RE = /\.(docx|xlsx|pptx|pdf)$/i
 const MAX_TEXT_FILE_BYTES = 128 * 1024
-const MAX_IMAGE_FILE_BYTES = 5 * 1024 * 1024
+const MAX_IMAGE_FILE_BYTES = 10 * 1024 * 1024
+const MAX_OFFICE_FILE_BYTES = 20 * 1024 * 1024
+
+/** 将前端附件引用列表转换为后端 SendMessageRequest 的结构化 attachments 载荷。 */
+function toMessageAttachments(
+  references: readonly AgentReference[]
+): ChatMessageAttachment[] {
+  return references.map((ref) =>
+    ref.kind === "page"
+      ? {
+          kind: "page",
+          name: ref.name,
+          href: ref.href,
+        }
+      : {
+          kind: "file",
+          name: ref.name,
+          ...(ref.workspacePath ? { path: ref.workspacePath } : {}),
+          ...(ref.mediaType ? { mediaType: ref.mediaType } : {}),
+          ...(!ref.workspacePath && ref.content ? { content: ref.content } : {}),
+          ...(typeof ref.size === "number" ? { size: ref.size } : {}),
+        }
+  )
+}
 
 /** 读取图片文件为 Data URL，用于在输入框上方直接展示缩略图预览。 */
 function readFileAsDataUrl(file: File): Promise<string> {
@@ -308,6 +334,7 @@ export function AgentComposer({
     dispatch,
     live,
     newSession,
+    selectedWorkspaceId,
   } = useAgentWorkspace()
   const location = useLocation()
   const navigate = useNavigate()
@@ -315,6 +342,7 @@ export function AgentComposer({
   const inputId = useId()
   const fileInputRef = useRef<HTMLInputElement>(null)
   const pendingImports = useRef(0)
+  const pendingUploadFiles = useRef(new Map<string, File>())
   const dragDepth = useRef(0)
   const wasGeneratingRef = useRef(false)
   const manualStopRef = useRef(false)
@@ -353,11 +381,14 @@ export function AgentComposer({
       ? steeringState.itemId
       : null
 
-  /** 普通聊天、规划与确认共用发送入口，实际执行模式交给后端。 */
+  /** 普通聊天、规划与确认共用发送入口，发送前自动去除首尾空白并随消息上传/附带当前引用附件。 */
   const sendMessageText = async (text: string, options?: SendOptions) => {
-    if (!active || !text.trim()) return false
+    const clearDraft = options?.clearDraft ?? true
+    const attachedReferences = clearDraft ? active?.references ?? [] : []
+    const trimmed = text.trim()
+    if (!active || (!trimmed && attachedReferences.length === 0)) return false
     if (reading > 0) {
-      toast.info("文件正在读取，请稍候")
+      toast.info("文件正在上传或读取，请稍候")
       return false
     }
     if (active.saved && (live.sending || live.activeRun)) return false
@@ -373,7 +404,56 @@ export function AgentComposer({
       return false
     }
 
-    const clearDraft = options?.clearDraft ?? true
+    const activeWorkspaceId =
+      (active.saved && live.sessionId === active.id
+        ? live.workspaceId
+        : undefined) ||
+      (selectedWorkspaceId && selectedWorkspaceId !== "default"
+        ? selectedWorkspaceId
+        : undefined) ||
+      (active.workspaceId && active.workspaceId !== "default"
+        ? active.workspaceId
+        : undefined)
+
+    // 发送前补传尚未上传到工作区的本地暂存文件（如先选文件后切工作区的场景）。
+    let resolvedReferences = attachedReferences
+    if (attachedReferences.length > 0 && activeWorkspaceId) {
+      try {
+        resolvedReferences = await Promise.all(
+          attachedReferences.map(async (ref) => {
+            if (ref.kind !== "file" || ref.workspacePath) return ref
+            const pendingFile = pendingUploadFiles.current.get(ref.id)
+            if (!pendingFile) return ref
+            const uploaded = await workspaceApi.uploadFile(
+              activeWorkspaceId,
+              pendingFile
+            )
+            pendingUploadFiles.current.delete(ref.id)
+            return {
+              ...ref,
+              name: uploaded.name,
+              workspacePath: uploaded.path,
+              size: uploaded.size,
+              mediaType: uploaded.mediaType || ref.mediaType,
+            }
+          })
+        )
+      } catch (cause) {
+        toast.error(
+          cause instanceof Error ? cause.message : "附件上传失败，请重试"
+        )
+        return false
+      }
+    } else if (
+      attachedReferences.some(
+        (ref) => ref.kind === "file" && !ref.workspacePath && !ref.content
+      )
+    ) {
+      toast.error("图片和 Office/PDF 附件需要先选择一个工作区才能上传给 Agent")
+      return false
+    }
+
+    const attachments = toMessageAttachments(resolvedReferences)
     const planMode = options?.planMode ?? Boolean(active.planMode)
     const approvalMode = active.approvalMode ?? "ask"
     const reasoningEffort = snapReasoningEffort(
@@ -386,24 +466,46 @@ export function AgentComposer({
     const planRunId =
       options?.planRunId ?? ((discardPlan || planMode) ? pendingPlanId ?? undefined : undefined)
     const runOptions = {
+      ...(attachments.length > 0 ? { attachments } : {}),
       approvalMode,
       ...(reasoningEffort ? { reasoningEffort } : {}),
       ...(planMode ? { planMode } : {}),
       planRunId,
       ...(discardPlan ? { discardPlan } : {}),
     }
-    if (clearDraft) dispatch({ type: "draft", id: active.id, value: "" })
+    if (clearDraft) {
+      dispatch({ type: "draft", id: active.id, value: "" })
+      if (attachedReferences.length > 0) {
+        dispatch({ type: "clearReferences", id: active.id })
+      }
+    }
     if (active.saved) {
-      const accepted = await live.send(modelId, text, undefined, runOptions)
+      const accepted = await live.send(modelId, trimmed, undefined, runOptions)
       if (!accepted && clearDraft) {
-        dispatch({ type: "draft", id: active.id, value: text })
+        dispatch({ type: "draft", id: active.id, value: trimmed })
+        if (resolvedReferences.length > 0) {
+          dispatch({
+            type: "restoreReferences",
+            id: active.id,
+            references: resolvedReferences,
+          })
+        }
       }
       return accepted
     }
 
     const createdId = await newSession()
     if (!createdId) {
-      if (clearDraft) dispatch({ type: "draft", id: active.id, value: text })
+      if (clearDraft) {
+        dispatch({ type: "draft", id: active.id, value: trimmed })
+        if (resolvedReferences.length > 0) {
+          dispatch({
+            type: "restoreReferences",
+            id: active.id,
+            references: resolvedReferences,
+          })
+        }
+      }
       return false
     }
     dispatch({ type: "model", id: createdId, value: modelId })
@@ -415,9 +517,16 @@ export function AgentComposer({
     if (location.pathname === "/agent") {
       navigate(`/agent/chat/${createdId}`, { replace: true })
     }
-    const accepted = await live.send(modelId, text, createdId, runOptions)
+    const accepted = await live.send(modelId, trimmed, createdId, runOptions)
     if (!accepted && clearDraft) {
-      dispatch({ type: "draft", id: createdId, value: text })
+      dispatch({ type: "draft", id: createdId, value: trimmed })
+      if (resolvedReferences.length > 0) {
+        dispatch({
+          type: "restoreReferences",
+          id: createdId,
+          references: resolvedReferences,
+        })
+      }
     }
     return accepted
   }
@@ -458,7 +567,8 @@ export function AgentComposer({
   if (!active) return null
 
   const atLimit = active.references.length + reading >= 8
-  const canSend = Boolean(active.draft.trim()) && reading === 0
+  const canSend =
+    Boolean(active.draft.trim() || active.references.length > 0) && reading === 0
   const liveBlocked = Boolean(
     active.saved &&
       (live.loading ||
@@ -467,10 +577,20 @@ export function AgentComposer({
         (live.sending && !live.activeRun))
   )
 
-  /** 异步读取文件并写回原会话：图片自动生成缩略图预览，文本/代码读取正文供抽屉预览。 */
+  /** 异步读取并上传文件到当前工作区 uploads/：支持图片缩略图、Office/PDF 与文本代码文件。 */
   const importFiles = (files: File[]) => {
     if (!files.length) return
     const sessionId = active.id
+    const targetWorkspaceId =
+      (active.saved && live.sessionId === active.id
+        ? live.workspaceId
+        : undefined) ||
+      (selectedWorkspaceId && selectedWorkspaceId !== "default"
+        ? selectedWorkspaceId
+        : undefined) ||
+      (active.workspaceId && active.workspaceId !== "default"
+        ? active.workspaceId
+        : undefined)
     const selected = files.slice(
       0,
       Math.max(0, 8 - active.references.length - pendingImports.current)
@@ -485,20 +605,61 @@ export function AgentComposer({
     void Promise.all(
       selected.map(async (file) => {
         try {
+          const refId = crypto.randomUUID()
           if (file.type.startsWith("image/")) {
             if (file.size > MAX_IMAGE_FILE_BYTES)
-              throw new Error("请选择不超过 5 MB 的图片文件")
+              throw new Error("请选择不超过 10 MB 的图片文件")
             const previewUrl = await readFileAsDataUrl(file)
+            let workspacePath: string | undefined
+            if (targetWorkspaceId) {
+              const uploaded = await workspaceApi.uploadFile(
+                targetWorkspaceId,
+                file
+              )
+              workspacePath = uploaded.path
+            } else {
+              pendingUploadFiles.current.set(refId, file)
+            }
             dispatch({
               type: "attach",
               id: sessionId,
               reference: {
-                id: crypto.randomUUID(),
+                id: refId,
                 kind: "file",
                 name: file.name.slice(0, 200),
                 content: "",
                 mediaType: file.type,
                 previewUrl,
+                workspacePath,
+                size: file.size,
+              },
+            })
+            return
+          }
+          if (OFFICE_FILE_RE.test(file.name)) {
+            if (file.size > MAX_OFFICE_FILE_BYTES)
+              throw new Error("请选择不超过 20 MB 的 Office 或 PDF 文件")
+            let workspacePath: string | undefined
+            if (targetWorkspaceId) {
+              const uploaded = await workspaceApi.uploadFile(
+                targetWorkspaceId,
+                file
+              )
+              workspacePath = uploaded.path
+            } else {
+              pendingUploadFiles.current.set(refId, file)
+            }
+            dispatch({
+              type: "attach",
+              id: sessionId,
+              reference: {
+                id: refId,
+                kind: "file",
+                name: file.name.slice(0, 200),
+                content: "",
+                mediaType: file.type || "application/octet-stream",
+                workspacePath,
+                size: file.size,
               },
             })
             return
@@ -507,21 +668,33 @@ export function AgentComposer({
             throw new Error("请选择不超过 128 KB 的文本或代码文件")
           const content = await file.text()
           if (content.length > 40000 || content.includes("\u0000"))
-            throw new Error("请选择不超过 4 万字符的文本文件")
+            throw new Error("请选择不超过 4 万字符的文本文件，或上传支持的图片/Office/PDF 文件")
+          let workspacePath: string | undefined
+          if (targetWorkspaceId) {
+            const uploaded = await workspaceApi.uploadFile(
+              targetWorkspaceId,
+              file
+            )
+            workspacePath = uploaded.path
+          } else {
+            pendingUploadFiles.current.set(refId, file)
+          }
           dispatch({
             type: "attach",
             id: sessionId,
             reference: {
-              id: crypto.randomUUID(),
+              id: refId,
               kind: "file",
               name: file.name.slice(0, 200),
               content,
               mediaType: file.type || "text/plain",
+              workspacePath,
+              size: file.size,
             },
           })
         } catch (error) {
           setFileError(
-            error instanceof Error ? error.message : "文件读取失败，请重新添加"
+            error instanceof Error ? error.message : "文件上传失败，请重新添加"
           )
         } finally {
           pendingImports.current -= 1

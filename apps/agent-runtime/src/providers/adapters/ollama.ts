@@ -10,6 +10,8 @@ import {
   probePrompt,
   probeTool,
   probeToolPrompt,
+  probeVisionPngBase64,
+  probeVisionPrompt,
   requireResult,
   resolveOutputLimit,
   resolveParameters,
@@ -71,7 +73,15 @@ export const ollamaAdapter: ProviderAdapter = {
       messages: [
         {
           role: "user",
-          content: input.check === "tools" ? probeToolPrompt : probePrompt,
+          content:
+            input.check === "vision"
+              ? probeVisionPrompt
+              : input.check === "tools"
+                ? probeToolPrompt
+                : probePrompt,
+          ...(input.check === "vision"
+            ? { images: [probeVisionPngBase64] }
+            : {}),
         },
       ],
       stream: input.check === "streaming",

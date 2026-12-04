@@ -205,7 +205,7 @@ func ValidateModel(modelID, name string, raw json.RawMessage) error {
 		return ErrInvalid
 	}
 	capabilities, _ := optionalObject(value, "capabilities")
-	for _, key := range []string{"streaming", "tools", "parallelTools", "reasoning", "structuredOutput", "promptCache"} {
+	for _, key := range []string{"streaming", "tools", "vision", "parallelTools", "reasoning", "structuredOutput", "promptCache"} {
 		if raw, ok := capabilities[key]; ok && !jsonconfig.IsNull(raw) {
 			var enabled bool
 			if json.Unmarshal(raw, &enabled) != nil {

@@ -34,9 +34,16 @@ const (
 // 消息片段类型枚举。
 const (
 	PartTypeText          = "text"
+	PartTypeFile          = "file"
 	PartTypeTextFile      = "text_file"
 	PartTypePageReference = "page_reference"
 	PartTypeToolCall      = "tool_call"
+)
+
+// 发送消息附件类别枚举。
+const (
+	AttachmentKindFile = "file"
+	AttachmentKindPage = "page"
 )
 
 // Node Runtime 流式事件类型枚举。

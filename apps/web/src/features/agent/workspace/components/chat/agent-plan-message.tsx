@@ -15,7 +15,7 @@ import {
   TooltipContent,
   TooltipTrigger,
 } from "@/components/ui/tooltip"
-import { MessageResponse } from "@/components/ai-elements/message"
+import { AgentMarkdown } from "./agent-markdown"
 import { AgentMessageActions } from "./agent-message-actions"
 import { useAgentWorkspace } from "../../hooks/agent-provider"
 import type { AgentMessage, AgentReference } from "../../model/agent-state"
@@ -313,7 +313,7 @@ export function AgentPlanMessageCard({
           >
             {!plan || plan.markdown ? (
               <div className="text-sm leading-relaxed">
-                <MessageResponse mode="static">{markdown}</MessageResponse>
+                <AgentMarkdown mode="static">{markdown}</AgentMarkdown>
               </div>
             ) : (
               <div className="flex flex-col gap-3">

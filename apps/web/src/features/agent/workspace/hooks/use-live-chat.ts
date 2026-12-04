@@ -170,6 +170,7 @@ const TOOL_TITLES: Record<string, string> = {
   read_file: "读取文件",
   write_file: "写入文件",
   run_command: "执行命令",
+  office_parse: "解析文档",
 }
 
 function parseToolDetail(argsJson?: string): string | undefined {
@@ -658,6 +659,26 @@ export function useLiveChat(sessionId: string | null) {
       previous?.signature === signature ? previous.id : crypto.randomUUID()
     attempts.current.set(targetId, { signature, id })
     const optimisticRun = `pending:${id}`
+    const optimisticParts: ChatMessagePart[] = []
+    if (text) optimisticParts.push({ type: "text", text })
+    for (const att of options.attachments ?? []) {
+      if (att.kind === "page") {
+        optimisticParts.push({
+          type: "page_reference",
+          name: att.name,
+          href: att.href,
+        })
+      } else {
+        optimisticParts.push({
+          type: "file",
+          name: att.name,
+          path: att.path,
+          mediaType: att.mediaType,
+          size: att.size,
+          text: att.content,
+        })
+      }
+    }
     const optimistic: ChatMessage[] = [
       {
         id: `${id}:user`,
@@ -665,7 +686,7 @@ export function useLiveChat(sessionId: string | null) {
         messageSeq: "0",
         role: "user",
         status: "completed",
-        parts: [{ type: "text", text }],
+        parts: optimisticParts,
       },
       {
         id: `${id}:assistant`,

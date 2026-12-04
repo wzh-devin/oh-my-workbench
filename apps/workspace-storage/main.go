@@ -50,7 +50,9 @@ func main() {
 		ws.DELETE("", srv.handleDeleteWorkspace)
 		ws.GET("/tree", srv.handleListTree)
 		ws.GET("/file", srv.handleReadFile)
+		ws.GET("/file/raw", srv.handleReadFileRaw)
 		ws.PUT("/file", srv.handleWriteFile)
+		ws.PUT("/file/raw", srv.handleWriteFileRaw)
 	}
 
 	httpServer := &http.Server{

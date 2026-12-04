@@ -5,7 +5,9 @@ import (
 	"errors"
 	"io"
 	"net/http"
+	"path/filepath"
 	"strconv"
+	"strings"
 	"time"
 
 	agent_domain "github.com/devin/oh-my-workbench/api/internal/domain/agent"
@@ -39,7 +41,9 @@ func (h *WorkspaceRouter) RegisterRoutes(group *gin.RouterGroup) {
 	group.DELETE("/workspaces/:id", h.deleteWorkspace)
 	group.GET("/workspaces/:id/tree", h.listTree)
 	group.GET("/workspaces/:id/file", h.readFile)
+	group.GET("/workspaces/:id/file/raw", h.readFileRaw)
 	group.PUT("/workspaces/:id/file", h.writeFile)
+	group.POST("/workspaces/:id/upload", h.uploadFile)
 }
 
 type workspaceItem struct {
@@ -225,6 +229,21 @@ func (h *WorkspaceRouter) readFile(c *gin.Context) {
 	response.Success(c, gin.H{"content": content})
 }
 
+func (h *WorkspaceRouter) readFileRaw(c *gin.Context) {
+	id, ok := parseWorkspaceID(c, c.Param("id"))
+	if !ok {
+		return
+	}
+	data, contentType, err := h.service.ReadFileBytes(c.Request.Context(), id, c.Query("path"))
+	if err != nil {
+		failWorkspace(c, err)
+		return
+	}
+	c.Header("X-Content-Type-Options", "nosniff")
+	c.Header("Cache-Control", "private, max-age=300")
+	c.Data(http.StatusOK, contentType, data)
+}
+
 func (h *WorkspaceRouter) writeFile(c *gin.Context) {
 	id, ok := parseWorkspaceID(c, c.Param("id"))
 	if !ok {
@@ -240,6 +259,83 @@ func (h *WorkspaceRouter) writeFile(c *gin.Context) {
 		return
 	}
 	response.Success(c, gin.H{"ok": true})
+}
+
+const maxWorkspaceUploadBytes int64 = 20 << 20
+
+// sanitizeUploadFilename 清理客户端上传的文件名，剥离路径片段并保留可读扩展名。
+func sanitizeUploadFilename(raw string) string {
+	cleaned := strings.TrimSpace(strings.ReplaceAll(raw, "\\", "/"))
+	base := filepath.Base(cleaned)
+	base = strings.Map(func(r rune) rune {
+		if r < 0x20 || r == '/' || r == '\\' || r == 0x7f {
+			return -1
+		}
+		return r
+	}, base)
+	base = strings.TrimSpace(base)
+	if base == "" || base == "." || base == ".." {
+		return "upload.bin"
+	}
+	if len(base) > 160 {
+		ext := filepath.Ext(base)
+		stem := strings.TrimSuffix(base, ext)
+		if len(stem) > 120 {
+			stem = stem[:120]
+		}
+		base = stem + ext
+	}
+	return base
+}
+
+func (h *WorkspaceRouter) uploadFile(c *gin.Context) {
+	id, ok := parseWorkspaceID(c, c.Param("id"))
+	if !ok {
+		return
+	}
+	c.Request.Body = http.MaxBytesReader(c.Writer, c.Request.Body, maxWorkspaceUploadBytes+(1<<20))
+	header, err := c.FormFile("file")
+	if err != nil {
+		response.Fail(c, http.StatusBadRequest, "请选择需要上传的文件")
+		return
+	}
+	if header.Size > maxWorkspaceUploadBytes {
+		response.Fail(c, http.StatusRequestEntityTooLarge, "文件大小不能超过 20 MB")
+		return
+	}
+	file, err := header.Open()
+	if err != nil {
+		response.Fail(c, http.StatusBadRequest, "无法读取上传的文件")
+		return
+	}
+	defer file.Close()
+
+	data, err := io.ReadAll(io.LimitReader(file, maxWorkspaceUploadBytes+1))
+	if err != nil {
+		response.Fail(c, http.StatusBadRequest, "文件读取失败，请重试")
+		return
+	}
+	if int64(len(data)) > maxWorkspaceUploadBytes {
+		response.Fail(c, http.StatusRequestEntityTooLarge, "文件大小不能超过 20 MB")
+		return
+	}
+
+	safeName := sanitizeUploadFilename(header.Filename)
+	relPath := "uploads/" + safeName
+	if err := h.service.WriteFileBytes(c.Request.Context(), id, relPath, data); err != nil {
+		failWorkspace(c, err)
+		return
+	}
+	mediaType := header.Header.Get("Content-Type")
+	if mediaType == "" || mediaType == "application/octet-stream" {
+		mediaType = http.DetectContentType(data)
+	}
+	response.Success(c, gin.H{
+		"path":      relPath,
+		"name":      safeName,
+		"size":      len(data),
+		"mediaType": mediaType,
+	})
 }
 
 func parseWorkspaceID(c *gin.Context, raw string) (int64, bool) {

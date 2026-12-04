@@ -24,7 +24,7 @@ export type CatalogModel = {
   configJson: Buffer
 }
 
-export type ModelCheck = "generation" | "streaming" | "tools"
+export type ModelCheck = "generation" | "streaming" | "tools" | "vision"
 
 export type ModelRequest = {
   modelId: string

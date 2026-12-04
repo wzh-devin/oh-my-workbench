@@ -49,6 +49,58 @@ export class WorkspaceStorageClient {
     return data.content
   }
 
+  /** 读取工作区内的二进制文件（图片、Office、PDF 等），返回原始字节与响应 Content-Type。 */
+  async readFileBytes(
+    relPath: string,
+    signal?: AbortSignal,
+    maxBytes = 20 * 1024 * 1024
+  ): Promise<{ bytes: Uint8Array; contentType: string }> {
+    if (!Number.isSafeInteger(maxBytes) || maxBytes < 1)
+      throw new Error("二进制读取上限必须是正整数")
+    const res = await fetch(
+      `${this.baseUrl}/workspaces/${encodeURIComponent(this.rootKey)}/file/raw?path=${encodeURIComponent(relPath)}`,
+      {
+        method: "GET",
+        redirect: "error",
+        headers: {
+          Authorization: `Bearer ${this.token}`,
+        },
+        signal,
+      }
+    )
+    if (!res.ok) {
+      await res.body?.cancel()
+      throw new Error(`workspace storage GET raw failed (${res.status})`)
+    }
+    if (Number(res.headers.get("content-length")) > maxBytes) {
+      await res.body?.cancel()
+      throw new Error(`文件超过 ${maxBytes} 字节读取上限，未返回部分内容`)
+    }
+    const reader = res.body?.getReader()
+    if (!reader) throw new Error("文件服务未返回响应流")
+    const chunks: Uint8Array[] = []
+    let size = 0
+    try {
+      while (true) {
+        signal?.throwIfAborted()
+        const { done, value } = await reader.read()
+        if (done) break
+        size += value.byteLength
+        if (size > maxBytes)
+          throw new Error(`文件超过 ${maxBytes} 字节读取上限，未返回部分内容`)
+        chunks.push(value)
+      }
+    } finally {
+      await reader.cancel().catch(() => {})
+      reader.releaseLock()
+    }
+    return {
+      bytes: Buffer.concat(chunks, size),
+      contentType:
+        res.headers.get("content-type") ?? "application/octet-stream",
+    }
+  }
+
   async writeFile(
     relPath: string,
     content: string,

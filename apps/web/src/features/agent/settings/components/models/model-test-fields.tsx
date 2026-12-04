@@ -1,6 +1,7 @@
 import {
   AlertCircleIcon,
   CheckIcon,
+  ImageIcon,
   MessageSquareTextIcon,
   PlayIcon,
   RotateCwIcon,
@@ -23,6 +24,7 @@ const checks = [
   { name: "generation", label: "文本生成", icon: MessageSquareTextIcon },
   { name: "streaming", label: "流式输出", icon: WavesIcon },
   { name: "tools", label: "工具调用", icon: WrenchIcon },
+  { name: "vision", label: "图片识别", icon: ImageIcon },
 ] as const
 
 type Props = {
@@ -34,7 +36,10 @@ type Props = {
     modelTestError: string
     formAction: Pick<ReturnType<typeof useSettingsAction>, "pending">
     saveAction: Pick<ReturnType<typeof useSettingsAction>, "pending">
-    toggleModelCheck: (check: "streaming" | "tools", checked: boolean) => void
+    toggleModelCheck: (
+      check: "streaming" | "tools" | "vision",
+      checked: boolean
+    ) => void
     testCurrent: () => Promise<unknown>
     cancelModelTest: () => void
   }
@@ -93,7 +98,7 @@ export function ModelTestFields({ id, state }: Props) {
           </Button>
         </div>
 
-        <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
+        <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
           {checks.map(({ name, label, icon: Icon }) => {
             const selected = state.modelChecks.includes(name)
             const result = selected

@@ -107,6 +107,44 @@ func (c *Client) ReadFile(ctx context.Context, rootKey, relPath string) (string,
 	return out.Content, nil
 }
 
+// ReadFileBytes 读取工作区内指定相对路径的原始二进制文件（图片、Office、PDF 等）。
+func (c *Client) ReadFileBytes(ctx context.Context, rootKey, relPath string) ([]byte, string, error) {
+	endpoint := fmt.Sprintf("/workspaces/%s/file/raw?path=%s", url.PathEscape(rootKey), url.QueryEscape(relPath))
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, c.baseURL+endpoint, nil)
+	if err != nil {
+		return nil, "", err
+	}
+	req.Header.Set("Authorization", "Bearer "+c.token)
+
+	resp, err := c.client.Do(req)
+	if err != nil {
+		return nil, "", fmt.Errorf("%w: %v", ErrUnavailable, err)
+	}
+	defer resp.Body.Close()
+
+	data, err := io.ReadAll(io.LimitReader(resp.Body, (20<<20)+1))
+	if err != nil {
+		return nil, "", fmt.Errorf("%w: %v", ErrUnavailable, err)
+	}
+	if resp.StatusCode >= 200 && resp.StatusCode < 300 {
+		contentType := resp.Header.Get("Content-Type")
+		if contentType == "" {
+			contentType = http.DetectContentType(data)
+		}
+		return data, contentType, nil
+	}
+	switch resp.StatusCode {
+	case http.StatusNotFound:
+		return nil, "", ErrNotFound
+	case http.StatusForbidden:
+		return nil, "", ErrPathEscape
+	case http.StatusRequestEntityTooLarge:
+		return nil, "", ErrFileTooLarge
+	default:
+		return nil, "", fmt.Errorf("%w: status %d", ErrUnavailable, resp.StatusCode)
+	}
+}
+
 // WriteFile 原子写入工作区内指定相对路径的文本文件内容。
 func (c *Client) WriteFile(ctx context.Context, rootKey, relPath, content string) error {
 	endpoint := fmt.Sprintf("/workspaces/%s/file", url.PathEscape(rootKey))
@@ -115,6 +153,49 @@ func (c *Client) WriteFile(ctx context.Context, rootKey, relPath, content string
 		"content": content,
 	}
 	return c.doJSON(ctx, http.MethodPut, endpoint, payload, nil)
+}
+
+// WriteFileBytes 原子写入工作区内指定相对路径的二进制文件内容（图片、Office、PDF 等）。
+func (c *Client) WriteFileBytes(ctx context.Context, rootKey, relPath string, data []byte) error {
+	endpoint := fmt.Sprintf("/workspaces/%s/file/raw?path=%s", url.PathEscape(rootKey), url.QueryEscape(relPath))
+	req, err := http.NewRequestWithContext(ctx, http.MethodPut, c.baseURL+endpoint, bytes.NewReader(data))
+	if err != nil {
+		return err
+	}
+	req.Header.Set("Authorization", "Bearer "+c.token)
+	req.Header.Set("Content-Type", "application/octet-stream")
+
+	resp, err := c.client.Do(req)
+	if err != nil {
+		return fmt.Errorf("%w: %v", ErrUnavailable, err)
+	}
+	defer resp.Body.Close()
+
+	body, err := io.ReadAll(io.LimitReader(resp.Body, 4<<20))
+	if err != nil {
+		return fmt.Errorf("%w: %v", ErrUnavailable, err)
+	}
+	if resp.StatusCode >= 200 && resp.StatusCode < 300 {
+		return nil
+	}
+	var errResp struct {
+		Code    string `json:"code"`
+		Message string `json:"message"`
+	}
+	_ = json.Unmarshal(body, &errResp)
+	switch resp.StatusCode {
+	case http.StatusNotFound:
+		return ErrNotFound
+	case http.StatusForbidden:
+		return ErrPathEscape
+	case http.StatusRequestEntityTooLarge:
+		return ErrFileTooLarge
+	default:
+		if errResp.Message != "" {
+			return fmt.Errorf("%w: %s", ErrUnavailable, errResp.Message)
+		}
+		return fmt.Errorf("%w: status %d", ErrUnavailable, resp.StatusCode)
+	}
 }
 
 func (c *Client) doJSON(ctx context.Context, method, pathWithQuery string, reqBody any, respOut any) error {

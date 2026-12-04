@@ -10,9 +10,13 @@
   },
   "dependencies": {
     "@mariozechner/pi-agent-core": "0.73.1",
-    "@mariozechner/pi-ai": "0.73.1"
+    "@mariozechner/pi-ai": "0.73.1",
+    "@xmldom/xmldom": "^0.9.12",
+    "pdfjs-dist": "^6.5.438",
+    "yauzl": "^3.4.0"
   },
   "devDependencies": {
-    "@types/node": "^26.6.6"
+    "@types/node": "^26.6.6",
+    "@types/yauzl": "^3.4.0"
   }
 }

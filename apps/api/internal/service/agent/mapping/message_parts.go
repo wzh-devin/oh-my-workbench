@@ -4,18 +4,24 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"path/filepath"
+	"strings"
 
 	agent_domain "github.com/devin/oh-my-workbench/api/internal/domain/agent"
 	agent_dto "github.com/devin/oh-my-workbench/api/internal/domain/dto/agent"
+	agent_req "github.com/devin/oh-my-workbench/api/internal/domain/req/agent"
 	agent_resp "github.com/devin/oh-my-workbench/api/internal/domain/resp/agent"
 )
 
-// StoredPart 表示持久化在消息 JSONB 中的单个有序片段（文本或工具调用）。
+// StoredPart 表示持久化在消息 JSONB 中的单个有序片段（文本、附件、页面引用或工具调用）。
 type StoredPart struct {
 	Type       string  `json:"type"`
 	Text       *string `json:"text,omitempty"`
 	Name       string  `json:"name,omitempty"`
+	Path       string  `json:"path,omitempty"`
 	Href       string  `json:"href,omitempty"`
+	MediaType  string  `json:"mediaType,omitempty"`
+	Size       int64   `json:"size,omitempty"`
 	ToolCallID string  `json:"toolCallId,omitempty"`
 	ToolName   string  `json:"toolName,omitempty"`
 	PlanStep   int     `json:"planStep,omitempty"`
@@ -36,6 +42,44 @@ func TextContent(text string) (json.RawMessage, error) {
 	return json.Marshal(storedContent{
 		SchemaVersion: 1,
 		Parts:         []StoredPart{{Type: agent_domain.PartTypeText, Text: &text}},
+	})
+}
+
+// UserContent 将用户正文与结构化附件/页面引用分别写入独立 parts，不把附件拼进纯文本正文。
+func UserContent(text string, attachments []agent_req.MessageAttachmentRequest) (json.RawMessage, error) {
+	parts := make([]StoredPart, 0, 1+len(attachments))
+	trimmed := strings.TrimSpace(text)
+	if trimmed != "" {
+		t := trimmed
+		parts = append(parts, StoredPart{Type: agent_domain.PartTypeText, Text: &t})
+	}
+	for _, att := range attachments {
+		switch att.Kind {
+		case agent_domain.AttachmentKindPage:
+			parts = append(parts, StoredPart{
+				Type: agent_domain.PartTypePageReference,
+				Name: att.Name,
+				Href: att.Href,
+			})
+		case agent_domain.AttachmentKindFile:
+			var inlineText *string
+			if att.Path == "" && att.Content != "" {
+				c := att.Content
+				inlineText = &c
+			}
+			parts = append(parts, StoredPart{
+				Type:      agent_domain.PartTypeFile,
+				Name:      att.Name,
+				Path:      att.Path,
+				MediaType: att.MediaType,
+				Size:      att.Size,
+				Text:      inlineText,
+			})
+		}
+	}
+	return json.Marshal(storedContent{
+		SchemaVersion: 1,
+		Parts:         parts,
 	})
 }
 
@@ -94,6 +138,15 @@ func ProjectMessageParts(parts []StoredPart) ([]agent_resp.MessagePartResponse, 
 		switch part.Type {
 		case agent_domain.PartTypeText:
 			result[i] = agent_resp.MessagePartResponse{Type: part.Type, Text: part.Text}
+		case agent_domain.PartTypeFile:
+			result[i] = agent_resp.MessagePartResponse{
+				Type:      part.Type,
+				Name:      part.Name,
+				Path:      part.Path,
+				MediaType: part.MediaType,
+				Size:      part.Size,
+				Text:      part.Text,
+			}
 		case agent_domain.PartTypeTextFile:
 			result[i] = agent_resp.MessagePartResponse{Type: part.Type, Name: part.Name, Text: part.Text}
 		case agent_domain.PartTypePageReference:
@@ -147,6 +200,8 @@ func ContextParts(raw json.RawMessage) ([]agent_dto.ContextPart, error) {
 		switch part.Type {
 		case agent_domain.PartTypeText:
 			result = append(result, agent_dto.ContextPart{Type: agent_domain.PartTypeText, Text: text})
+		case agent_domain.PartTypeFile:
+			result = append(result, agent_dto.ContextPart{Type: agent_domain.PartTypeText, Text: formatFileContextPrompt(part)})
 		case agent_domain.PartTypeTextFile:
 			result = append(result, agent_dto.ContextPart{Type: agent_domain.PartTypeText, Text: "文件 " + part.Name + ":\n" + text})
 		case agent_domain.PartTypePageReference:
@@ -159,4 +214,24 @@ func ContextParts(raw json.RawMessage) ([]agent_dto.ContextPart, error) {
 		}
 	}
 	return result, nil
+}
+
+// formatFileContextPrompt 将结构化文件附件转换为模型可读的上下文指引（前端气泡不展示此段）。
+func formatFileContextPrompt(part StoredPart) string {
+	if part.Path != "" {
+		ext := strings.ToLower(filepath.Ext(part.Name))
+		switch {
+		case strings.HasPrefix(strings.ToLower(part.MediaType), "image/") ||
+			ext == ".png" || ext == ".jpg" || ext == ".jpeg" || ext == ".webp" || ext == ".gif":
+			return fmt.Sprintf("用户上传了图片附件 %s，位于工作区路径 %s。", part.Name, part.Path)
+		case ext == ".docx" || ext == ".xlsx" || ext == ".pptx" || ext == ".pdf":
+			return fmt.Sprintf("用户上传了文档附件 %s，位于工作区路径 %s，请调用 office_parse 工具解析。", part.Name, part.Path)
+		default:
+			return fmt.Sprintf("用户上传了文件附件 %s，位于工作区路径 %s，请调用 read_file 工具读取。", part.Name, part.Path)
+		}
+	}
+	if part.Text != nil && *part.Text != "" {
+		return "文件 " + part.Name + ":\n" + *part.Text
+	}
+	return "用户上传了附件 " + part.Name
 }

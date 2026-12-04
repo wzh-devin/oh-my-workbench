@@ -1,6 +1,7 @@
-import { useLayoutEffect, useRef } from "react"
+import { useLayoutEffect, useMemo, useRef } from "react"
 import {
   FilePenLineIcon,
+  FileSpreadsheetIcon,
   FileTextIcon,
   FolderIcon,
   ListTodoIcon,
@@ -26,8 +27,8 @@ import {
   ConversationEmptyState,
   ConversationScrollButton,
 } from "@/components/ai-elements/conversation"
-import { MessageResponse } from "@/components/ai-elements/message"
-import { AgentMessageActions } from "./agent-message-actions"
+import { AgentMarkdown, AgentMarkdownProvider } from "./agent-markdown"
+import { AgentCopyButton, AgentMessageActions } from "./agent-message-actions"
 import { AgentComposer } from "../composer/agent-composer"
 import { AgentApproval } from "./agent-approval"
 import { AgentDocumentAttachment } from "../preview/agent-document-attachment"
@@ -41,6 +42,7 @@ import {
   partitionMessageTimeline,
 } from "./agent-tool-call"
 import type { ChatMessagePart } from "../../api/chat-api"
+import { workspaceApi } from "../../api/workspace-api"
 import { AgentTurnMinimap } from "./agent-turn-minimap"
 import { useAgentWorkspace } from "../../hooks/agent-provider"
 import {
@@ -101,9 +103,56 @@ function resolveToolIcon(name: string) {
       return FilePenLineIcon
     case "run_command":
       return TerminalIcon
+    case "office_parse":
+      return FileSpreadsheetIcon
     default:
       return WrenchIcon
   }
+}
+
+const IMAGE_EXT_RE = /\.(png|jpe?g|webp|gif)$/i
+
+/** 将服务端消息的结构化 file / page_reference 片段投影为气泡展示用的附件引用列表。 */
+function projectMessageReferences(
+  messageId: string,
+  parts: readonly ChatMessagePart[],
+  workspaceId?: string
+): AgentReference[] {
+  const refs: AgentReference[] = []
+  parts.forEach((part, index) => {
+    if (part.type === "file" && part.name) {
+      const isImage =
+        Boolean(part.mediaType?.startsWith("image/")) ||
+        IMAGE_EXT_RE.test(part.name)
+      const previewUrl =
+        isImage && part.path && workspaceId
+          ? workspaceApi.rawFileUrl(workspaceId, part.path)
+          : undefined
+      refs.push({
+        id: `${messageId}:file:${index}`,
+        kind: "file",
+        name: part.name,
+        content: part.text ?? "",
+        mediaType: part.mediaType ?? (isImage ? "image/png" : undefined),
+        previewUrl,
+        workspacePath: part.path,
+        size: part.size,
+      })
+    } else if (
+      part.type === "page_reference" &&
+      part.name &&
+      part.href &&
+      /^\/(todos|mail|notes|assets|workflows)(?:[/?]|$)/.test(part.href)
+    ) {
+      refs.push({
+        id: `${messageId}:page:${index}`,
+        kind: "page",
+        name: part.name,
+        href: part.href,
+      })
+    }
+  })
+  return refs
 }
 
 /** 页面与侧栏共用会话；侧栏只收紧展示，不复制任务和附件状态。 */
@@ -122,6 +171,11 @@ export function AgentConversation({
   const surface = useRef<HTMLDivElement>(null)
   const conversationRef = useRef<StickToBottomContext>(null)
   const isLiveSession = active?.saved && live.sessionId === active.id
+  const resolvedWorkspaceId =
+    (isLiveSession ? live.workspaceId : undefined) ||
+    (active?.workspaceId && active.workspaceId !== "default"
+      ? active.workspaceId
+      : undefined)
   const messages: (AgentMessage & {
     status?: string
     durationMs?: number
@@ -137,7 +191,11 @@ export function AgentConversation({
             .filter((part) => part.type === "text")
             .map((part) => part.text ?? "")
             .join("\n"),
-          references: [],
+          references: projectMessageReferences(
+            message.id,
+            message.parts,
+            resolvedWorkspaceId
+          ),
           status: message.status,
           durationMs: message.durationMs,
           rawParts: message.parts,
@@ -146,6 +204,29 @@ export function AgentConversation({
         }))
       : (active?.messages ?? [])
   const count = messages.length
+  // 按消息时间顺序一次遍历，既为 write_file 还原准确的修改前快照，又为正文中文件链接提供零延迟预览缓存。
+  const { timelinesByMessageId, knownFiles } = useMemo(() => {
+    const snapshots = new Map<string, string>()
+    const timelines = new Map<
+      string,
+      ReturnType<typeof partitionMessageTimeline>
+    >()
+    for (const message of messages) {
+      if (message.role !== "assistant") continue
+      if (active?.saved && message.rawParts) {
+        timelines.set(
+          message.id,
+          partitionMessageTimeline(message.rawParts, snapshots)
+        )
+      } else {
+        timelines.set(message.id, {
+          processItems: [],
+          finalText: message.text,
+        })
+      }
+    }
+    return { timelinesByMessageId: timelines, knownFiles: snapshots }
+  }, [active?.saved, messages])
   const activeRunId = isLiveSession ? live.activeRun?.id : undefined
   const executionIndex = activeRunId
     ? live.messages.findIndex(
@@ -292,26 +373,109 @@ export function AgentConversation({
               {live.loadingOlder ? "正在加载…" : "加载更早消息"}
             </Button>
           )}
+          <AgentMarkdownProvider
+            workspaceId={resolvedWorkspaceId}
+            knownFiles={knownFiles}
+            onPreview={onPreview}
+          >
           <div className={chatStyles.thread}>
             {messages.map((message) =>
               message.role === "user" ? (
-                <motion.div
-                  key={message.id}
-                  data-turn-id={message.id}
-                  className={cn(chatStyles.userTurn, "scroll-mt-6")}
-                  initial={reduced ? false : { opacity: 0, y: 6 }}
-                  animate={{ opacity: 1, y: 0 }}
-                  transition={
-                    reduced ? { duration: 0 } : motionTokens.spring.snappy
-                  }
-                >
-                  <div className={chatStyles.userBubble}>{message.text}</div>
-                  <AgentAttachments
-                    references={message.references}
-                    onPreview={onPreview}
-                    className="justify-end"
-                  />
-                </motion.div>
+                (() => {
+                  const userText = message.text.trim()
+                  const imageRefs = message.references.filter(
+                    (
+                      ref
+                    ): ref is Extract<AgentReference, { kind: "file" }> & {
+                      previewUrl: string
+                    } =>
+                      ref.kind === "file" &&
+                      Boolean(ref.mediaType?.startsWith("image/")) &&
+                      Boolean(ref.previewUrl)
+                  )
+                  const otherRefs = message.references.filter(
+                    (ref) => !imageRefs.some((img) => img.id === ref.id)
+                  )
+                  return (
+                    <motion.div
+                      key={message.id}
+                      data-turn-id={message.id}
+                      className={cn("group/user-turn", chatStyles.userTurn, "scroll-mt-6")}
+                      initial={reduced ? false : { opacity: 0, y: 6 }}
+                      animate={{ opacity: 1, y: 0 }}
+                      transition={
+                        reduced ? { duration: 0 } : motionTokens.spring.snappy
+                      }
+                    >
+                      {imageRefs.length > 0 && (
+                        <div
+                          className="flex flex-wrap justify-end gap-2"
+                          aria-label="已上传图片"
+                        >
+                          {imageRefs.map((img) => (
+                            <button
+                              key={img.id}
+                              type="button"
+                              title={img.name}
+                              aria-label={`预览图片 ${img.name}`}
+                              onClick={() => onPreview(img)}
+                              className="group/thumb size-20 shrink-0 cursor-pointer overflow-hidden rounded-xl border border-border bg-muted transition-colors hover:border-foreground/30 focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
+                            >
+                              <img
+                                src={img.previewUrl}
+                                alt={img.name}
+                                loading="lazy"
+                                className="size-full object-cover"
+                              />
+                            </button>
+                          ))}
+                        </div>
+                      )}
+                      {userText && (
+                        <div className={chatStyles.userBubble}>{userText}</div>
+                      )}
+                      {otherRefs.length > 0 && (
+                        <AgentAttachments
+                          references={otherRefs}
+                          onPreview={(ref) => {
+                            if (
+                              ref.kind === "file" &&
+                              !ref.content &&
+                              !ref.previewUrl &&
+                              ref.workspacePath &&
+                              resolvedWorkspaceId
+                            ) {
+                              void workspaceApi
+                                .readFile(resolvedWorkspaceId, ref.workspacePath)
+                                .then((content) =>
+                                  onPreview({
+                                    ...ref,
+                                    name: ref.workspacePath ?? ref.name,
+                                    content,
+                                  })
+                                )
+                                .catch((cause) => {
+                                  toast.error(
+                                    cause instanceof Error
+                                      ? cause.message
+                                      : `无法预览 ${ref.name}`
+                                  )
+                                })
+                              return
+                            }
+                            onPreview(ref)
+                          }}
+                          className="justify-end"
+                        />
+                      )}
+                      {userText && (
+                        <div className="flex items-center justify-end gap-1 opacity-0 transition-opacity duration-200 ease-[cubic-bezier(0.22,1,0.36,1)] group-focus-within/user-turn:opacity-100 group-hover/user-turn:opacity-100 motion-reduce:transition-none">
+                          <AgentCopyButton text={userText} label="复制消息" />
+                        </div>
+                      )}
+                    </motion.div>
+                  )
+                })()
               ) : (
                 <motion.div
                   key={message.id}
@@ -342,13 +506,10 @@ export function AgentConversation({
                         message.status === "running" ||
                         message.status === "streaming" ||
                         hasRunningTool
-                      const timeline =
-                        active.saved && message.rawParts
-                          ? partitionMessageTimeline(message.rawParts)
-                          : {
-                              processItems: [],
-                              finalText: message.text,
-                            }
+                      const timeline = timelinesByMessageId.get(message.id) ?? {
+                        processItems: [],
+                        finalText: message.text,
+                      }
                       const copyText = timeline.finalText || message.text
                       const planMarkdown = message.isPlan ? timeline.finalText : ""
                       return (
@@ -390,9 +551,9 @@ export function AgentConversation({
                             />
                           ) : timeline.finalText ? (
                             <div className={chatStyles.assistantBody}>
-                              <MessageResponse mode="static">
+                              <AgentMarkdown mode="static">
                                 {timeline.finalText}
-                              </MessageResponse>
+                              </AgentMarkdown>
                             </div>
                           ) : null}
                           {active.saved && message.status === "failed" && (
@@ -432,6 +593,7 @@ export function AgentConversation({
               )
             )}
           </div>
+          </AgentMarkdownProvider>
         </ConversationContent>
         <ConversationScrollButton />
       </Conversation>

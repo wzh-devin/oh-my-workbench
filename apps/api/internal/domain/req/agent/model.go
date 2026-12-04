@@ -32,5 +32,5 @@ type TestModelRequest struct {
 	ProviderID int64               `json:"providerId,string" binding:"required,min=1"`
 	ModelID    string              `json:"modelId" binding:"required,max=255"`
 	Config     agent_domain.Config `json:"config" binding:"required"`
-	Checks     []string            `json:"checks" binding:"required,min=1,max=3,dive,oneof=generation streaming tools"`
+	Checks     []string            `json:"checks" binding:"required,min=1,max=4,dive,oneof=generation streaming tools vision"`
 }

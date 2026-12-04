@@ -10,6 +10,16 @@ import {
   type SandboxExecConfig,
 } from "./execution/sandbox-exec.ts"
 import {
+  createOfficeParserRegistry,
+  parsePageRange,
+  resolveOfficeFileKind,
+  type OfficeParseOptions,
+  type OfficeParseResult,
+  type OfficeParser,
+  type OfficeParserOverrides,
+} from "./parsers/office-parsers.ts"
+import { ZipArchive } from "./parsers/zip-reader.ts"
+import {
   needApproval,
   withApprovalPolicy,
   type AnyAgentTool,
@@ -18,6 +28,7 @@ import {
   type ToolApprovalInput,
 } from "./policy/approval.ts"
 import { listFiles } from "./tools/list-files.ts"
+import { officeParse } from "./tools/office-parse.ts"
 import { readFile } from "./tools/read-file.ts"
 import {
   updatePlan,
@@ -34,22 +45,39 @@ import {
 
 export {
   APPROVAL_MODE,
+  OFFICE_FILE_KIND,
+  OFFICE_PARSE_MODE,
+  OFFICE_WARNING,
   PLAN_STEP_STATUS,
   PLAN_TOOL_NAME,
   WORKSPACE_TOOL_NAME,
   type ApprovalMode,
+  type OfficeFileKind,
+  type OfficeParseMode,
+  type OfficeWarning,
   type PlanStepStatus,
   type PlanToolName,
   type WorkspaceToolName,
 } from "./enums.ts"
 export {
   listFiles,
+  officeParse,
   readFile,
   runCommand,
   updatePlan,
   writeFile,
   type PlanStepReporter,
   type PlanStepUpdate,
+}
+export {
+  createOfficeParserRegistry,
+  parsePageRange,
+  resolveOfficeFileKind,
+  ZipArchive,
+  type OfficeParseOptions,
+  type OfficeParseResult,
+  type OfficeParser,
+  type OfficeParserOverrides,
 }
 export {
   needApproval,
@@ -76,15 +104,21 @@ export type WorkspaceToolsConfig = WorkspaceStorageConfig &
   SandboxExecConfig & {
     approvalMode?: ApprovalMode
     requestApproval?: ApprovalRequester
+    /** 可选自定义 Office/PDF 解析器覆盖表。 */
+    officeParsers?: OfficeParserOverrides
   }
 
-/** 装配当前模式允许的工作区工具，只读规划不创建算力执行器。 */
+/** 装配当前模式允许的工作区工具，只读规划不创建算力执行器，保留只读文件与文档解析能力。 */
 export function createWorkspaceTools(
   cfg: WorkspaceToolsConfig,
   readOnly = false
 ): AnyAgentTool[] {
   const storage = new WorkspaceStorageClient(cfg)
-  const readTools = [listFiles(storage), readFile(storage)]
+  const readTools: AnyAgentTool[] = [
+    listFiles(storage),
+    readFile(storage),
+    officeParse(storage, cfg.officeParsers),
+  ]
   if (readOnly) return readTools
 
   const executor = new SandboxExecutor(cfg)

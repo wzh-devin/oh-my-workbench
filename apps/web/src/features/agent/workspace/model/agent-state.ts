@@ -31,6 +31,8 @@ const referenceSchema = z.discriminatedUnion("kind", [
     content: z.string().max(40000),
     mediaType: z.string().max(120).optional(),
     previewUrl: z.string().optional(),
+    workspacePath: z.string().max(500).optional(),
+    size: z.number().int().nonnegative().optional(),
   }),
 ])
 
@@ -195,6 +197,8 @@ type AgentAction =
   | { type: "rename"; id: string; value: string }
   | { type: "attach"; id: string; reference: AgentReference }
   | { type: "detach"; id: string; referenceId: string }
+  | { type: "clearReferences"; id: string }
+  | { type: "restoreReferences"; id: string; references: AgentReference[] }
 
 /** 会话变更按 ID 定位，异步文件读取不会把内容附到后来切换的会话。 */
 export const agentReducer = (
@@ -367,6 +371,16 @@ export const agentReducer = (
             references: session.references.filter(
               (reference) => reference.id !== action.referenceId
             ),
+          }
+        case "clearReferences":
+          return {
+            ...session,
+            references: [],
+          }
+        case "restoreReferences":
+          return {
+            ...session,
+            references: action.references.slice(0, 8),
           }
       }
       return session

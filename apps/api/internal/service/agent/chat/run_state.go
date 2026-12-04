@@ -383,6 +383,10 @@ func requestHash(input agent_req.SendMessageRequest) string {
 	if input.ReasoningEffort != "" {
 		modelID += "\x00r:" + input.ReasoningEffort
 	}
+	if len(input.Attachments) > 0 {
+		rawAtts, _ := json.Marshal(input.Attachments)
+		modelID += "\x00a:" + string(rawAtts)
+	}
 	return fmt.Sprintf("%x", sha256.Sum256([]byte(modelID+"\x00"+input.Text)))
 }
 

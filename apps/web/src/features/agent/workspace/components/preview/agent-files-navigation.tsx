@@ -7,6 +7,7 @@ import {
   InputGroupAddon,
   InputGroupInput,
 } from "@/components/ui/input-group"
+import { Skeleton } from "@/components/ui/skeleton"
 import { AgentFileTree } from "./agent-file-tree"
 import type { FileTreeEntry } from "../../model/file-tree"
 
@@ -54,11 +55,17 @@ export function AgentFilesNavigation({
   selectedPath,
   onSelect,
   label,
+  loading = false,
+  error = "",
+  onRetry,
 }: {
   files: FileTreeEntry[]
   selectedPath?: string
   onSelect: (path: string) => void
   label: string
+  loading?: boolean
+  error?: string
+  onRetry?: () => void
 }) {
   const [query, setQuery] = useState("")
   const filtered = files.filter((file) =>
@@ -91,10 +98,37 @@ export function AgentFilesNavigation({
         )}
       </InputGroup>
       <span role="status" className="text-xs text-muted-foreground">
-        {label}（{filtered.length}）
+        {loading ? "正在加载文件…" : `${label}（${filtered.length}）`}
       </span>
       <div className="min-h-0 flex-1 overflow-auto">
-        {filtered.length ? (
+        {loading && !files.length ? (
+          <div
+            role="status"
+            aria-label="正在加载文件列表"
+            className="flex flex-col gap-2"
+          >
+            <Skeleton className="h-6 w-4/5 motion-reduce:animate-none" />
+            <Skeleton className="h-6 w-3/5 motion-reduce:animate-none" />
+            <Skeleton className="h-6 w-2/3 motion-reduce:animate-none" />
+          </div>
+        ) : error && !files.length ? (
+          <div
+            role="alert"
+            className="flex flex-col items-start gap-2 text-sm text-destructive"
+          >
+            <p>{error}</p>
+            {onRetry && (
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                onClick={onRetry}
+              >
+                重试
+              </Button>
+            )}
+          </div>
+        ) : filtered.length ? (
           <AgentFileTree
             key={query}
             files={filtered}

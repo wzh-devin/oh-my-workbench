@@ -52,7 +52,10 @@ type MessagePartResponse struct {
 	Type       string  `json:"type"`
 	Text       *string `json:"text,omitempty"`
 	Name       string  `json:"name,omitempty"`
+	Path       string  `json:"path,omitempty"`
 	Href       string  `json:"href,omitempty"`
+	MediaType  string  `json:"mediaType,omitempty"`
+	Size       int64   `json:"size,omitempty"`
 	ToolCallID string  `json:"toolCallId,omitempty"`
 	ToolName   string  `json:"toolName,omitempty"`
 	PlanStep   int     `json:"planStep,omitempty"`

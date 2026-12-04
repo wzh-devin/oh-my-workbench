@@ -21,6 +21,85 @@ import { motionTokens } from "@/components/arc/lib/motion-tokens"
 import { useAgentWorkspace } from "../../hooks/agent-provider"
 import type { AgentMessage } from "../../model/agent-state"
 
+/** 用户消息与助手消息共用的轻量复制按钮。 */
+export function AgentCopyButton({
+  text,
+  label = "复制消息",
+}: {
+  text: string
+  label?: string
+}) {
+  const reduced = Boolean(useReducedMotion())
+  const [copied, setCopied] = useState(false)
+
+  useEffect(() => {
+    if (!copied) return
+    const timer = window.setTimeout(() => setCopied(false), 1600)
+    return () => window.clearTimeout(timer)
+  }, [copied])
+
+  const copy = async () => {
+    try {
+      await navigator.clipboard.writeText(text)
+      setCopied(true)
+    } catch {
+      toast.error("复制失败，请重试")
+    }
+  }
+
+  return (
+    <Tooltip>
+      <TooltipTrigger
+        render={
+          <button
+            type="button"
+            className={feedbackActionStyles.iconButton}
+            aria-label={copied ? "已复制" : label}
+            onClick={() => void copy()}
+          />
+        }
+      >
+        <AnimatePresence mode="popLayout" initial={false}>
+          {copied ? (
+            <motion.span
+              key="check"
+              initial={reduced ? { opacity: 0 } : { opacity: 0, scale: 0.72 }}
+              animate={{ opacity: 1, scale: 1 }}
+              exit={{ opacity: 0, transition: { duration: 0.1 } }}
+              transition={
+                reduced ? { duration: 0 } : motionTokens.spring.snappy
+              }
+            >
+              <CheckIcon
+                aria-hidden="true"
+                className="size-[15px]"
+                strokeWidth={1.75}
+              />
+            </motion.span>
+          ) : (
+            <motion.span
+              key="copy"
+              initial={reduced ? { opacity: 0 } : { opacity: 0, scale: 0.85 }}
+              animate={{ opacity: 1, scale: 1 }}
+              exit={{ opacity: 0, transition: { duration: 0.1 } }}
+              transition={
+                reduced ? { duration: 0 } : motionTokens.spring.snappy
+              }
+            >
+              <CopyIcon
+                aria-hidden="true"
+                className="size-[15px]"
+                strokeWidth={1.75}
+              />
+            </motion.span>
+          )}
+        </AnimatePresence>
+      </TooltipTrigger>
+      <TooltipContent side="bottom">{copied ? "已复制" : label}</TooltipContent>
+    </Tooltip>
+  )
+}
+
 /** 接入官方 Arc Pro FeedbackActions：整合复制、创建分支、重试与原地展开式反馈面板。 */
 export function AgentMessageActions({
   message,
@@ -34,15 +113,7 @@ export function AgentMessageActions({
   allowBranch?: boolean
 }) {
   const { active, activeRun, dispatch, branchFromMessage } = useAgentWorkspace()
-  const reduced = Boolean(useReducedMotion())
-  const [copied, setCopied] = useState(false)
   const [localRating, setLocalRating] = useState<FeedbackRating | null>(null)
-
-  useEffect(() => {
-    if (!copied) return
-    const timer = window.setTimeout(() => setCopied(false), 1600)
-    return () => window.clearTimeout(timer)
-  }, [copied])
 
   if (!active) return null
 
@@ -67,68 +138,9 @@ export function AgentMessageActions({
     })
   }
 
-  const copy = async () => {
-    try {
-      await navigator.clipboard.writeText(text)
-      setCopied(true)
-    } catch {
-      toast.error("复制失败，请重试")
-    }
-  }
-
   const leading = (
     <>
-      <Tooltip>
-        <TooltipTrigger
-          render={
-            <button
-              type="button"
-              className={feedbackActionStyles.iconButton}
-              aria-label={copied ? "已复制回复" : "复制回复"}
-              onClick={() => void copy()}
-            />
-          }
-        >
-          <AnimatePresence mode="popLayout" initial={false}>
-            {copied ? (
-              <motion.span
-                key="check"
-                initial={reduced ? { opacity: 0 } : { opacity: 0, scale: 0.72 }}
-                animate={{ opacity: 1, scale: 1 }}
-                exit={{ opacity: 0, transition: { duration: 0.1 } }}
-                transition={
-                  reduced ? { duration: 0 } : motionTokens.spring.snappy
-                }
-              >
-                <CheckIcon
-                  aria-hidden="true"
-                  className="size-[15px]"
-                  strokeWidth={1.75}
-                />
-              </motion.span>
-            ) : (
-              <motion.span
-                key="copy"
-                initial={reduced ? { opacity: 0 } : { opacity: 0, scale: 0.85 }}
-                animate={{ opacity: 1, scale: 1 }}
-                exit={{ opacity: 0, transition: { duration: 0.1 } }}
-                transition={
-                  reduced ? { duration: 0 } : motionTokens.spring.snappy
-                }
-              >
-                <CopyIcon
-                  aria-hidden="true"
-                  className="size-[15px]"
-                  strokeWidth={1.75}
-                />
-              </motion.span>
-            )}
-          </AnimatePresence>
-        </TooltipTrigger>
-        <TooltipContent side="bottom">
-          {copied ? "已复制" : "复制回复"}
-        </TooltipContent>
-      </Tooltip>
+      <AgentCopyButton text={text} label="复制回复" />
 
       {onRetry && !message.snapshot && (
         <Tooltip>

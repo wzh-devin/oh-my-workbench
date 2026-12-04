@@ -12,7 +12,10 @@ const messagePart = z.object({
   type: z.string(),
   text: z.string().optional(),
   name: z.string().optional(),
+  path: z.string().optional(),
   href: z.string().optional(),
+  mediaType: z.string().optional(),
+  size: z.number().optional(),
   toolCallId: z.string().optional(),
   toolName: z.string().optional(),
   planStep: z.number().int().positive().optional(),
@@ -133,7 +136,18 @@ export type SessionDetail = z.infer<typeof detail>
 export type ChatModel = z.infer<typeof model>
 export type ChatProvider = z.infer<typeof providerSummary>
 export type ChatStreamEvent = z.infer<typeof streamEvent>
+export type ChatMessageAttachment = {
+  kind: "file" | "page"
+  name: string
+  path?: string
+  href?: string
+  mediaType?: string
+  content?: string
+  size?: number
+}
+
 export type ChatRunOptions = {
+  attachments?: ChatMessageAttachment[]
   approvalMode?: "ask" | "auto" | "full"
   reasoningEffort?: "off" | "minimal" | "low" | "medium" | "high" | "xhigh"
   planMode?: boolean

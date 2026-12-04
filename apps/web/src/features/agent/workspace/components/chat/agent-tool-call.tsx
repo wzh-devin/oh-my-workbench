@@ -10,13 +10,14 @@ import {
 } from "lucide-react"
 import { AnimatePresence, motion, useReducedMotion } from "motion/react"
 import { Skeleton } from "@/components/ui/skeleton"
+import { FileTypeIcon } from "@/components/shared/file-type-icon"
 import { motionTokens } from "@/components/arc/lib/motion-tokens"
 import { ArcTextShimmer } from "@/components/arc/text-shimmer/text-shimmer"
-import { MessageResponse } from "@/components/ai-elements/message"
 import type { ToolPart } from "@/components/ai-elements/tool"
 import type { ChatMessagePart, ChatPlanStep } from "../../api/chat-api"
 import type { AgentReference, AgentToolCall } from "../../model/agent-state"
 import { AgentFilePreview } from "../preview/agent-file-preview"
+import { AgentMarkdown } from "./agent-markdown"
 import { AgentShellOutput } from "./agent-shell-output"
 import { AgentToolResult } from "./agent-tool-result"
 import styles from "../../styles/agent-chat.module.css"
@@ -26,6 +27,7 @@ const TOOL_TITLES: Record<string, string> = {
   read_file: "读取文件",
   write_file: "写入文件",
   run_command: "执行命令",
+  office_parse: "解析文档",
 }
 
 function parseToolCommand(argsJson?: string): string | undefined {
@@ -58,8 +60,44 @@ function parseToolDetail(argsJson?: string): string | undefined {
   }
 }
 
-/** 对话过程和计划子活动共用同一工具名称、参数摘要和执行状态。 */
-function projectToolCall(part: ChatMessagePart): AgentToolCall | undefined {
+function normalizeToolFilePath(rawPath: string): string {
+  return rawPath.trim().replace(/\\/g, "/").replace(/^\.\//, "")
+}
+
+function parseFilePathArg(argsJson?: string): string | undefined {
+  if (!argsJson) return undefined
+  try {
+    const parsed = JSON.parse(argsJson) as Record<string, unknown>
+    if (typeof parsed.path !== "string") return undefined
+    const normalized = normalizeToolFilePath(parsed.path)
+    return normalized || undefined
+  } catch {
+    return undefined
+  }
+}
+
+function parseWriteFileArgs(
+  argsJson?: string
+): { path: string; content: string } | undefined {
+  if (!argsJson) return undefined
+  try {
+    const parsed = JSON.parse(argsJson) as Record<string, unknown>
+    if (typeof parsed.path !== "string" || typeof parsed.content !== "string") {
+      return undefined
+    }
+    const normalized = normalizeToolFilePath(parsed.path)
+    if (!normalized) return undefined
+    return { path: normalized, content: parsed.content }
+  } catch {
+    return undefined
+  }
+}
+
+/** 对话过程和计划子活动共用同一工具名称、参数摘要和执行状态；同时按时间顺序还原文件读取预览与写入 diff。 */
+export function projectToolCall(
+  part: ChatMessagePart,
+  knownFiles?: Map<string, string>
+): AgentToolCall | undefined {
   if (part.type !== "tool_call" || !part.toolCallId) return undefined
   const name = part.toolName ?? "tool"
   const states = {
@@ -70,6 +108,31 @@ function projectToolCall(part: ChatMessagePart): AgentToolCall | undefined {
     interrupted: "output-denied",
   } as const
   const status = part.status ?? "completed"
+  const isSuccess = status === "completed" && !part.isError
+
+  let readFile: AgentToolCall["readFile"]
+  let fileChange: AgentToolCall["fileChange"]
+
+  if (name === "read_file" && isSuccess && typeof part.output === "string") {
+    const filePath = parseFilePathArg(part.argsJson)
+    if (filePath) {
+      knownFiles?.set(filePath, part.output)
+      readFile = { name: filePath, content: part.output }
+    }
+  } else if (name === "write_file") {
+    const writeArgs = parseWriteFileArgs(part.argsJson)
+    if (writeArgs) {
+      const previousContent = knownFiles?.get(writeArgs.path) ?? ""
+      fileChange = {
+        oldFile: { name: writeArgs.path, contents: previousContent },
+        newFile: { name: writeArgs.path, contents: writeArgs.content },
+      }
+      if (isSuccess) {
+        knownFiles?.set(writeArgs.path, writeArgs.content)
+      }
+    }
+  }
+
   return {
     id: part.toolCallId,
     name,
@@ -78,6 +141,8 @@ function projectToolCall(part: ChatMessagePart): AgentToolCall | undefined {
     command: name === "run_command" ? parseToolCommand(part.argsJson) : undefined,
     state: states[status === "completed" && part.isError ? "error" : status],
     output: part.output ? { summary: part.output } : undefined,
+    readFile,
+    fileChange,
   }
 }
 
@@ -90,7 +155,10 @@ export type AgentProcessItem =
  * 过程内的中间文本与下方正文保持完全一致的左对齐正文样式，因此流式输出最终回复时直接呈现为正常正文，
  * 若中途继续触发新工具也不会产生位置或字色跳变；运行结束后过程区自动折叠，仅保留最终正文。
  */
-export function partitionMessageTimeline(parts: ChatMessagePart[]): {
+export function partitionMessageTimeline(
+  parts: ChatMessagePart[],
+  knownFiles?: Map<string, string>
+): {
   processItems: AgentProcessItem[]
   finalText: string
 } {
@@ -118,7 +186,7 @@ export function partitionMessageTimeline(parts: ChatMessagePart[]): {
       }
       continue
     }
-    const tool = projectToolCall(part)
+    const tool = projectToolCall(part, knownFiles)
     if (tool) processItems.push({ kind: "tool", tool })
   }
 
@@ -315,7 +383,10 @@ function formatBatchSummary(tools: AgentToolCall[]): string {
   }
   const finished = tools.filter((tool) => tool.state === "output-available")
   const hasFiles = finished.some(
-    (t) => t.name === "list_files" || t.name === "read_file"
+    (t) =>
+      t.name === "list_files" ||
+      t.name === "read_file" ||
+      t.name === "office_parse"
   )
   const hasWrites = finished.some((t) => t.name === "write_file")
   const cmdCount = finished.filter((t) => t.name === "run_command").length
@@ -363,7 +434,7 @@ export function AgentToolCallRow({
             })
           }
         >
-          <Icon className="size-3.5 shrink-0" strokeWidth={1.75} aria-hidden="true" />
+          <FileTypeIcon file={{ name: file.name, type: "" }} size="mini" />
           <span className={styles.toolTitle}>
             {isRunning ? <ArcTextShimmer>正在读取</ArcTextShimmer> : "读取"}
           </span>
@@ -390,7 +461,14 @@ export function AgentToolCallRow({
         aria-expanded={open}
         onClick={() => setOpen((value) => !value)}
       >
-        <Icon className="size-3.5 shrink-0" strokeWidth={1.75} aria-hidden="true" />
+        {tool.fileChange ? (
+          <FileTypeIcon
+            file={{ name: tool.fileChange.newFile.name, type: "" }}
+            size="mini"
+          />
+        ) : (
+          <Icon className="size-3.5 shrink-0" strokeWidth={1.75} aria-hidden="true" />
+        )}
         {isShellTool && tool.detail ? (
           <span className={`${styles.toolDetail} font-mono text-xs`}>
             {isRunning ? (
@@ -447,11 +525,23 @@ export function AgentToolCallRow({
                 output={tool.output?.summary}
                 state={tool.state}
               />
+            ) : tool.fileChange ? (
+              <div className="my-1.5 min-w-0">
+                <AgentFilePreview
+                  {...tool.fileChange}
+                  onOpenFile={(file) =>
+                    onPreview({
+                      id: `file:${file.name}`,
+                      kind: "file",
+                      name: file.name,
+                      content: file.contents,
+                    })
+                  }
+                />
+              </div>
             ) : (
               <div className={styles.toolDetailPanel}>
-                {tool.fileChange ? (
-                  <AgentFilePreview {...tool.fileChange} />
-                ) : (tool.state === "output-available" ||
+                {(tool.state === "output-available" ||
                     tool.state === "approval-requested") &&
                   tool.output ? (
                   <AgentToolResult output={tool.output} />
@@ -746,9 +836,9 @@ export function AgentToolCallGroup({
                 return segments.map((segment, index) =>
                   segment.kind === "text" ? (
                     <div key={segment.id} className={styles.traceThought}>
-                      <MessageResponse mode="static">
+                      <AgentMarkdown mode="static">
                         {segment.text}
-                      </MessageResponse>
+                      </AgentMarkdown>
                     </div>
                   ) : (
                     <AgentToolBatch

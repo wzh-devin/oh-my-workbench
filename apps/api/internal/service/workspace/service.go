@@ -38,7 +38,9 @@ type StorageClient interface {
 	DeleteWorkspace(ctx context.Context, rootKey string) error
 	ListTree(ctx context.Context, rootKey, relPath string) ([]workbench_storage.FileEntry, error)
 	ReadFile(ctx context.Context, rootKey, relPath string) (string, error)
+	ReadFileBytes(ctx context.Context, rootKey, relPath string) ([]byte, string, error)
 	WriteFile(ctx context.Context, rootKey, relPath, content string) error
+	WriteFileBytes(ctx context.Context, rootKey, relPath string, data []byte) error
 }
 
 // Options 定义工作区服务的外部依赖；Go API 不挂载本地卷，文件面全部走 Storage。
@@ -280,6 +282,18 @@ func (s *Service) ReadFile(ctx context.Context, id int64, relPath string) (strin
 	return s.storage.ReadFile(ctx, record.RootKey, relPath)
 }
 
+// ReadFileBytes 读取指定工作区内的二进制文件（供图片缩略图与预览回显，不启动沙箱）。
+func (s *Service) ReadFileBytes(ctx context.Context, id int64, relPath string) ([]byte, string, error) {
+	if s.storage == nil {
+		return nil, "", ErrStorageNotSet
+	}
+	record, err := s.store.AgentWorkspace.Get(ctx, id)
+	if err != nil {
+		return nil, "", err
+	}
+	return s.storage.ReadFileBytes(ctx, record.RootKey, relPath)
+}
+
 // WriteFile 原子写入指定工作区内的文本文件（全程不启动沙箱）。
 func (s *Service) WriteFile(ctx context.Context, id int64, relPath, content string) error {
 	if s.storage == nil {
@@ -293,6 +307,24 @@ func (s *Service) WriteFile(ctx context.Context, id int64, relPath, content stri
 	if errors.Is(err, workbench_storage.ErrNotFound) {
 		if initErr := s.storage.InitWorkspace(ctx, record.RootKey); initErr == nil {
 			return s.storage.WriteFile(ctx, record.RootKey, relPath, content)
+		}
+	}
+	return err
+}
+
+// WriteFileBytes 原子写入指定工作区内的二进制文件（图片、Office、PDF 等，不启动沙箱）。
+func (s *Service) WriteFileBytes(ctx context.Context, id int64, relPath string, data []byte) error {
+	if s.storage == nil {
+		return ErrStorageNotSet
+	}
+	record, err := s.store.AgentWorkspace.Get(ctx, id)
+	if err != nil {
+		return err
+	}
+	err = s.storage.WriteFileBytes(ctx, record.RootKey, relPath, data)
+	if errors.Is(err, workbench_storage.ErrNotFound) {
+		if initErr := s.storage.InitWorkspace(ctx, record.RootKey); initErr == nil {
+			return s.storage.WriteFileBytes(ctx, record.RootKey, relPath, data)
 		}
 	}
 	return err

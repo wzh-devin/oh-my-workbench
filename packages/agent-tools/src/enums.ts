@@ -4,18 +4,79 @@ export const WORKSPACE_TOOL_NAME = {
   READ_FILE: "read_file",
   WRITE_FILE: "write_file",
   RUN_COMMAND: "run_command",
+  OFFICE_PARSE: "office_parse",
 } as const
 
 export type WorkspaceToolName =
   (typeof WORKSPACE_TOOL_NAME)[keyof typeof WORKSPACE_TOOL_NAME]
+
+/** Office / PDF 文档解析模式。 */
+export const OFFICE_PARSE_MODE = {
+  OUTLINE: "outline",
+  CONTENT: "content",
+} as const
+
+export type OfficeParseMode =
+  (typeof OFFICE_PARSE_MODE)[keyof typeof OFFICE_PARSE_MODE]
+
+/** 支持的 Office / PDF 文档格式标识。 */
+export const OFFICE_FILE_KIND = {
+  DOCX: "docx",
+  XLSX: "xlsx",
+  PPTX: "pptx",
+  PDF: "pdf",
+} as const
+
+export type OfficeFileKind =
+  (typeof OFFICE_FILE_KIND)[keyof typeof OFFICE_FILE_KIND]
+
+/** 文本提取能力边界，始终随分页正文一起暴露给模型。 */
+export const OFFICE_WARNING = {
+  TEXT_ONLY: "仅提取文本；不还原排版，不执行宏、脚本或外部链接，也不进行 OCR。",
+  VISUAL_CONTENT:
+    "存在图片、图表、公式对象或嵌入内容，其视觉信息未提取，请结合原文件查看。",
+  REVISIONS: "存在修订标记：正文采用接受插入、排除删除的视图，未还原修订历史。",
+  SPREADSHEET_VALUES:
+    "单元格保留地址、原始值、类型、样式编号和公式；不计算公式，缓存值可能过期，日期数值需结合格式解读。",
+  AUXILIARY_CONTENT:
+    "页眉页脚、批注、脚注或备注已作为独立文本区域列出，不代表原始版面位置。",
+  EMPTY_PDF_PAGE:
+    "选定范围存在无可提取文本的 PDF 页面，可能是扫描页或空白页；不能据此认定没有内容。",
+  PDF_ORDER:
+    "PDF 按文本内容流顺序提取；多栏、表格的阅读顺序和视觉信息需结合原文件确认。",
+} as const
+
+export type OfficeWarning = (typeof OFFICE_WARNING)[keyof typeof OFFICE_WARNING]
+
+/** 解析 Worker 的进程内消息协议。 */
+export const OFFICE_WORKER_MESSAGE = {
+  RESULT: "result",
+  ERROR: "error",
+} as const
+
+/** XLSX 单元格的源文件类型；保留原始值，不在解析时计算或格式化。 */
+export const OFFICE_CELL_TYPE = {
+  NUMBER: "n",
+  BOOLEAN: "b",
+  STRING: "str",
+  ERROR: "e",
+  DATE: "d",
+  SHARED_STRING: "s",
+  INLINE_STRING: "inlineStr",
+} as const
+
+export type OfficeCellType =
+  (typeof OFFICE_CELL_TYPE)[keyof typeof OFFICE_CELL_TYPE]
+
+/** 续读协议版本与文本位置单位。 */
+export const OFFICE_CURSOR = { VERSION: 1, OFFSET_UNIT: "utf16" } as const
 
 /** 计划执行进度相关工具名。 */
 export const PLAN_TOOL_NAME = {
   UPDATE_PLAN: "update_plan",
 } as const
 
-export type PlanToolName =
-  (typeof PLAN_TOOL_NAME)[keyof typeof PLAN_TOOL_NAME]
+export type PlanToolName = (typeof PLAN_TOOL_NAME)[keyof typeof PLAN_TOOL_NAME]
 
 /** 计划步骤汇报状态。 */
 export const PLAN_STEP_STATUS = {
@@ -34,5 +95,20 @@ export const APPROVAL_MODE = {
   FULL: "full",
 } as const
 
-export type ApprovalMode =
-  (typeof APPROVAL_MODE)[keyof typeof APPROVAL_MODE]
+export type ApprovalMode = (typeof APPROVAL_MODE)[keyof typeof APPROVAL_MODE]
+
+/** 资源保护触发即失败；这些上限不用于裁剪任何成功结果。 */
+export const OFFICE_LIMITS = {
+  FILE_BYTES: 20 * 1024 * 1024,
+  ZIP_ENTRIES: 10000,
+  ZIP_ENTRY_BYTES: 32 * 1024 * 1024,
+  ZIP_TOTAL_BYTES: 128 * 1024 * 1024,
+  TEXT_BYTES: 32 * 1024 * 1024,
+  PARSE_TIMEOUT_MS: 30000,
+  WORKER_HEAP_MB: 256,
+  CONCURRENT_PARSERS: 2,
+  PAGE_BYTES: 12000,
+  MAX_PAGE_BYTES: 16000,
+  MIN_PAGE_BYTES: 1024,
+  CURSOR_CHARS: 512,
+} as const

@@ -176,12 +176,21 @@ func (s *Service) ResolveChatModel(ctx context.Context, modelID int64) (agent_dt
 	if err != nil {
 		return agent_dto.ModelSnapshot{}, err
 	}
+	passedChecks := []string{"generation"}
+	var validation modelValidation
+	if json.Unmarshal(model.Validation, &validation) == nil {
+		for _, name := range []string{"streaming", "tools", "vision"} {
+			if check, ok := validation.Checks[name]; ok && check.Status == "passed" {
+				passedChecks = append(passedChecks, name)
+			}
+		}
+	}
 	return agent_dto.ModelSnapshot{
 		Provider:       snapshot,
 		ModelConfigID:  strconv.FormatInt(model.ID, 10),
 		ModelID:        model.ModelID,
 		ConfigRevision: int32(model.ConfigRevision),
 		Config:         config,
-		Checks:         []string{"generation"},
+		Checks:         passedChecks,
 	}, nil
 }

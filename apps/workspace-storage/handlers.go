@@ -3,6 +3,7 @@ package main
 import (
 	"crypto/subtle"
 	"errors"
+	"io"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -94,6 +95,16 @@ func (s *storageServer) handleReadFile(c *gin.Context) {
 	c.JSON(http.StatusOK, gin.H{"content": content})
 }
 
+func (s *storageServer) handleReadFileRaw(c *gin.Context) {
+	data, err := ReadFileBytesSafe(c.GetString(ctxWorkspaceDirKey), c.Query("path"))
+	if err != nil {
+		abortStorageError(c, err)
+		return
+	}
+	contentType := http.DetectContentType(data)
+	c.Data(http.StatusOK, contentType, data)
+}
+
 func (s *storageServer) handleWriteFile(c *gin.Context) {
 	c.Request.Body = http.MaxBytesReader(c.Writer, c.Request.Body, MaxWriteBytes+64*1024)
 	var req writeFileRequest
@@ -112,6 +123,28 @@ func (s *storageServer) handleWriteFile(c *gin.Context) {
 	c.JSON(http.StatusOK, gin.H{"ok": true})
 }
 
+func (s *storageServer) handleWriteFileRaw(c *gin.Context) {
+	relPath := strings.TrimSpace(c.Query("path"))
+	if relPath == "" {
+		c.JSON(http.StatusBadRequest, gin.H{"code": "INVALID_PATH", "message": "path is required"})
+		return
+	}
+	data, err := io.ReadAll(io.LimitReader(c.Request.Body, MaxRawWriteBytes+1))
+	if err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"code": "INVALID_BODY", "message": "failed to read upload body"})
+		return
+	}
+	if int64(len(data)) > MaxRawWriteBytes {
+		abortStorageError(c, ErrFileTooLarge)
+		return
+	}
+	if err := WriteFileBytesAtomic(c.GetString(ctxWorkspaceDirKey), relPath, data); err != nil {
+		abortStorageError(c, err)
+		return
+	}
+	c.JSON(http.StatusOK, gin.H{"ok": true, "size": len(data)})
+}
+
 func abortStorageError(c *gin.Context, err error) {
 	switch {
 	case errors.Is(err, ErrPathEscape):
@@ -122,6 +155,8 @@ func abortStorageError(c *gin.Context, err error) {
 		c.JSON(http.StatusRequestEntityTooLarge, gin.H{"code": "FILE_TOO_LARGE", "message": err.Error()})
 	case errors.Is(err, ErrNotRegularFile):
 		c.JSON(http.StatusBadRequest, gin.H{"code": "NOT_REGULAR_FILE", "message": err.Error()})
+	case errors.Is(err, ErrBinaryFile):
+		c.JSON(http.StatusUnprocessableEntity, gin.H{"code": "BINARY_FILE", "message": "该文件为二进制文件，不能以纯文本读取"})
 	default:
 		c.JSON(http.StatusInternalServerError, gin.H{"code": "STORAGE_ERROR", "message": err.Error()})
 	}

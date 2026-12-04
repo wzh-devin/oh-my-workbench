@@ -33,6 +33,7 @@ import { DetailPanel } from "@/components/app-shell/detail-panel"
 import { AgentPreviewDrawer } from "./preview/agent-preview-drawer"
 import type { AgentRepositoryChanges } from "../model/resources"
 import { useAgentWorkspace } from "../hooks/agent-provider"
+import { useWorkspaceFiles } from "../hooks/use-workspace-files"
 import {
   DRAFT_SESSION_ID,
   type AgentReference,
@@ -117,6 +118,29 @@ export function AgentWorkspace() {
     }
   }, [routeSessionId])
   const [search, setSearch] = useState("")
+  const [filesOpenSession, setFilesOpenSession] = useState<string | null>(null)
+  const filesOpen = Boolean(active && filesOpenSession === active.id)
+  const setFilesOpen = (open: boolean) =>
+    setFilesOpenSession(open ? (active?.id ?? null) : null)
+  const resolvedWorkspaceId =
+    (active?.saved && live.sessionId === active.id
+      ? live.workspaceId
+      : undefined) ||
+    (active?.workspaceId && active.workspaceId !== "default"
+      ? active.workspaceId
+      : undefined)
+  const workspaceTree = useWorkspaceFiles(
+    resolvedWorkspaceId,
+    filesOpen && documentOpen
+  )
+  const prevActiveRunId = useRef<string | undefined>(live.activeRun?.id)
+  useEffect(() => {
+    const currentRunId = live.activeRun?.id
+    if (prevActiveRunId.current && !currentRunId && filesOpen && documentOpen) {
+      workspaceTree.retry()
+    }
+    prevActiveRunId.current = currentRunId
+  }, [live.activeRun?.id, filesOpen, documentOpen, workspaceTree.retry])
   const [resourcesSession, setResourcesSession] = useState<string | null>(null)
   const resourcesOpen = Boolean(active && resourcesSession === active.id)
   const setResourcesOpen = (open: boolean) =>
@@ -269,8 +293,14 @@ export function AgentWorkspace() {
         />
       ) : (
         <DocumentWorkspace
-          key={`${active?.id}:${previewReference?.id ?? "draft"}`}
+          key={active?.id ?? "draft"}
           onClose={closeDocument}
+          filesOpen={filesOpen}
+          onFilesOpenChange={setFilesOpen}
+          workspaceFiles={workspaceTree.files}
+          workspaceFilesLoading={workspaceTree.loading}
+          workspaceFilesError={workspaceTree.error}
+          onRetryWorkspaceFiles={workspaceTree.retry}
         />
       )}
     </AgentPreviewDrawer>

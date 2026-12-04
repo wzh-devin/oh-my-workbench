@@ -20,7 +20,7 @@ type WorkspaceModelRequest struct {
 	Name    string              `json:"name" binding:"required,max=100"`
 	Enabled *bool               `json:"enabled"`
 	Config  agent_domain.Config `json:"config"`
-	Checks  []string            `json:"checks" binding:"omitempty,max=3,dive,oneof=generation streaming tools"`
+	Checks  []string            `json:"checks" binding:"omitempty,max=4,dive,oneof=generation streaming tools vision"`
 	Verify  bool                `json:"verify"`
 }
 
