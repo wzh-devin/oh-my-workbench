@@ -2,11 +2,17 @@ package main
 
 import (
 	"bytes"
+	"context"
+	"crypto/rand"
+	"encoding/json"
 	"errors"
+	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 	"sort"
 	"strings"
+	"syscall"
 	"unicode/utf8"
 )
 
@@ -18,7 +24,11 @@ const (
 	// MaxWriteBytes 限制单次文本写入上限（2 MiB）。
 	MaxWriteBytes int64 = 2 * 1024 * 1024
 	// MaxRawWriteBytes 限制单次二进制上传写入上限（20 MiB），供图片与 Office/PDF 上传。
-	MaxRawWriteBytes int64 = 20 * 1024 * 1024
+	MaxRawWriteBytes   int64 = 20 * 1024 * 1024
+	DefaultPageEntries       = 50
+	MaxPageEntries           = 200
+	DefaultPageBytes         = 8 * 1024
+	MaxPageBytes             = 32 * 1024
 )
 
 var (
@@ -27,6 +37,9 @@ var (
 	ErrFileTooLarge   = errors.New("file exceeds max size limit")
 	ErrNotRegularFile = errors.New("target path is not a regular file")
 	ErrBinaryFile     = errors.New("binary file cannot be read as UTF-8 text")
+	ErrFileChanged    = errors.New("file changed; read it again")
+	ErrInvalidRange   = errors.New("invalid page range")
+	ErrEditConflict   = errors.New("old text must match exactly once")
 )
 
 // FileEntry 表示工作区目录树中的单个文件或目录节点。
@@ -68,7 +81,7 @@ func ResolveSafePath(workspaceRoot, relPath string) (string, error) {
 		return "", err
 	}
 
-	trimmed := strings.TrimSpace(relPath)
+	trimmed := relPath
 	if strings.ContainsRune(trimmed, '\x00') {
 		return "", ErrPathEscape
 	}
@@ -136,37 +149,44 @@ func isWithinRoot(root, target string) bool {
 
 // ListTree 列出指定相对目录下的直接子项，目录优先排序，自动过滤越界软链。
 func ListTree(wsDir, relDir string) ([]FileEntry, error) {
-	targetDir, err := ResolveSafePath(wsDir, relDir)
+	root, err := openWorkspaceRoot(wsDir)
 	if err != nil {
 		return nil, err
 	}
-	realRoot, err := ResolveSafePath(wsDir, ".")
+	defer root.Close()
+	targetDir, err := ResolveSafePath(root.Name(), relDir)
+	if err != nil {
+		return nil, err
+	}
+	relative, err := filepath.Rel(root.Name(), targetDir)
 	if err != nil {
 		return nil, err
 	}
 
-	dirEntries, err := os.ReadDir(targetDir)
+	dir, err := root.OpenFile(relative, os.O_RDONLY|syscall.O_NONBLOCK, 0)
+	if err != nil {
+		return nil, err
+	}
+	defer dir.Close()
+	dirEntries, err := dir.ReadDir(-1)
 	if err != nil {
 		return nil, err
 	}
 
 	result := make([]FileEntry, 0, len(dirEntries))
 	for _, entry := range dirEntries {
-		childRel, err := filepath.Rel(realRoot, filepath.Join(targetDir, entry.Name()))
-		if err != nil {
+		childRel := filepath.Join(relative, entry.Name())
+		if _, err := ResolveSafePath(root.Name(), childRel); err != nil {
 			continue
 		}
-		if _, err := ResolveSafePath(wsDir, childRel); err != nil {
-			continue
-		}
-		info, err := entry.Info()
+		info, err := root.Stat(childRel)
 		if err != nil {
 			continue
 		}
 		result = append(result, FileEntry{
 			Name:  entry.Name(),
 			Path:  filepath.ToSlash(childRel),
-			IsDir: entry.IsDir(),
+			IsDir: info.IsDir(),
 			Size:  info.Size(),
 		})
 	}
@@ -197,12 +217,27 @@ func ReadFileBytesSafe(wsDir, relPath string) ([]byte, error) {
 	return readFileLimited(wsDir, relPath, MaxRawReadBytes)
 }
 
+// readFileLimited 复用受约束根目录及有界读取，非普通文件不会阻塞打开。
 func readFileLimited(wsDir, relPath string, limit int64) ([]byte, error) {
-	targetPath, err := ResolveSafePath(wsDir, relPath)
+	root, err := openWorkspaceRoot(wsDir)
 	if err != nil {
 		return nil, err
 	}
-	info, err := os.Stat(targetPath)
+	defer root.Close()
+	targetPath, err := ResolveSafePath(root.Name(), relPath)
+	if err != nil {
+		return nil, err
+	}
+	relative, err := filepath.Rel(root.Name(), targetPath)
+	if err != nil {
+		return nil, err
+	}
+	file, err := root.OpenFile(relative, os.O_RDONLY|syscall.O_NONBLOCK, 0)
+	if err != nil {
+		return nil, err
+	}
+	defer file.Close()
+	info, err := file.Stat()
 	if err != nil {
 		return nil, err
 	}
@@ -212,57 +247,384 @@ func readFileLimited(wsDir, relPath string, limit int64) ([]byte, error) {
 	if info.Size() > limit {
 		return nil, ErrFileTooLarge
 	}
-	return os.ReadFile(targetPath)
+	data, err := io.ReadAll(io.LimitReader(file, limit+1))
+	if err == nil && int64(len(data)) > limit {
+		return nil, ErrFileTooLarge
+	}
+	return data, err
 }
 
 // WriteFileAtomic 在工作区内原子写入文件，自动创建父目录并通过临时文件 + Rename 替换。
 func WriteFileAtomic(wsDir, relPath, content string) error {
-	if int64(len(content)) > MaxWriteBytes {
-		return ErrFileTooLarge
-	}
-	return writeFileBytesLimited(wsDir, relPath, []byte(content), MaxWriteBytes)
+	_, err := writeFileAtomic(wsDir, relPath, strings.NewReader(content), MaxWriteBytes, nil)
+	return err
 }
 
-// WriteFileBytesAtomic 在工作区内原子写入二进制文件（图片、Office、PDF 等）。
-func WriteFileBytesAtomic(wsDir, relPath string, data []byte) error {
-	return writeFileBytesLimited(wsDir, relPath, data, MaxRawWriteBytes)
-}
-
-func writeFileBytesLimited(wsDir, relPath string, data []byte, limit int64) error {
-	if int64(len(data)) > limit {
-		return ErrFileTooLarge
-	}
-	targetPath, err := ResolveSafePath(wsDir, relPath)
+// writeFileAtomic 共用流式临时文件与原子替换；expected 用于局部编辑的提交前检查。
+func writeFileAtomic(wsDir, relPath string, input io.Reader, limit int64, expected os.FileInfo) (int64, error) {
+	root, err := openWorkspaceRoot(wsDir)
 	if err != nil {
-		return err
+		return 0, err
 	}
-
-	parentDir := filepath.Dir(targetPath)
-	if err := os.MkdirAll(parentDir, 0o750); err != nil {
-		return err
-	}
-
-	tmpFile, err := os.CreateTemp(parentDir, ".omw-write-*")
+	defer root.Close()
+	target, err := ResolveSafePath(root.Name(), relPath)
 	if err != nil {
-		return err
+		return 0, err
 	}
-	tmpPath := tmpFile.Name()
-	defer func() {
-		if tmpPath != "" {
-			_ = os.Remove(tmpPath)
+	path, err := filepath.Rel(root.Name(), target)
+	if err != nil {
+		return 0, err
+	}
+	mode := os.FileMode(0o600)
+	if info, err := root.Stat(path); err == nil {
+		if !info.Mode().IsRegular() {
+			return 0, ErrNotRegularFile
 		}
-	}()
+		mode = info.Mode().Perm()
+	} else if !errors.Is(err, os.ErrNotExist) {
+		return 0, err
+	}
+	parent := filepath.Dir(path)
+	if err := root.MkdirAll(parent, 0o750); err != nil {
+		return 0, err
+	}
+	tempPath := filepath.Join(parent, ".omw-write-"+rand.Text())
+	temp, err := root.OpenFile(tempPath, os.O_WRONLY|os.O_CREATE|os.O_EXCL, mode)
+	if err != nil {
+		return 0, err
+	}
+	defer root.Remove(tempPath)
+	// 明确保留已有文件权限，不受进程 umask 再次收窄。
+	if err := temp.Chmod(mode); err != nil {
+		temp.Close()
+		return 0, err
+	}
+	count, copyErr := io.Copy(temp, io.LimitReader(input, limit+1))
+	closeErr := temp.Close()
+	if copyErr != nil {
+		return 0, copyErr
+	}
+	if count > limit {
+		return 0, ErrFileTooLarge
+	}
+	if closeErr != nil {
+		return 0, closeErr
+	}
+	if expected != nil {
+		current, err := root.Stat(path)
+		if err != nil || !os.SameFile(expected, current) || fileVersion(expected) != fileVersion(current) {
+			return 0, ErrFileChanged
+		}
+	}
+	if err := root.Rename(tempPath, path); err != nil {
+		return 0, err
+	}
+	return count, nil
+}
 
-	if _, err := tmpFile.Write(data); err != nil {
-		_ = tmpFile.Close()
-		return err
+type DirectoryPage struct {
+	Items      []FileEntry `json:"items"`
+	NextOffset int         `json:"nextOffset"`
+	HasMore    bool        `json:"hasMore"`
+	Version    string      `json:"version"`
+}
+
+type FilePage struct {
+	Content    string `json:"content"`
+	Offset     int64  `json:"offset"`
+	NextOffset int64  `json:"nextOffset"`
+	HasMore    bool   `json:"hasMore"`
+	Version    string `json:"version"`
+}
+
+// fileVersion 是续读与编辑使用的文件身份/元数据版本，不读取文件内容。
+func fileVersion(info os.FileInfo) string {
+	var inode uint64
+	if stat, ok := info.Sys().(*syscall.Stat_t); ok {
+		inode = stat.Ino
 	}
-	if err := tmpFile.Close(); err != nil {
-		return err
+	return fmt.Sprintf("%x-%x-%x", inode, info.Size(), info.ModTime().UnixNano())
+}
+
+// ListFilesPage 按目录原始顺序流式枚举，只保留当前页；目录变化时要求重新开始。
+func ListFilesPage(ctx context.Context, wsDir, relPath string, offset, limit int, version string) (DirectoryPage, error) {
+	page := DirectoryPage{Items: []FileEntry{}}
+	root, err := openWorkspaceRoot(wsDir)
+	if err != nil {
+		return page, err
 	}
-	if err := os.Rename(tmpPath, targetPath); err != nil {
-		return err
+	defer root.Close()
+	target, err := ResolveSafePath(root.Name(), relPath)
+	if err != nil {
+		return page, err
 	}
-	tmpPath = ""
-	return nil
+	path, err := filepath.Rel(root.Name(), target)
+	if err != nil {
+		return page, err
+	}
+	dir, err := root.OpenFile(path, os.O_RDONLY|syscall.O_NONBLOCK, 0)
+	if err != nil {
+		return page, err
+	}
+	defer dir.Close()
+	info, err := dir.Stat()
+	if err != nil {
+		return page, err
+	}
+	if !info.IsDir() {
+		return page, ErrNotRegularFile
+	}
+	page.Version = fileVersion(info)
+	if version != "" && version != page.Version {
+		return page, ErrFileChanged
+	}
+	scanned, used := 0, 0
+scan:
+	for {
+		if err := ctx.Err(); err != nil {
+			return page, err
+		}
+		entries, readErr := dir.ReadDir(128)
+		for _, entry := range entries {
+			if scanned < offset {
+				scanned++
+				continue
+			}
+			child := filepath.ToSlash(filepath.Join(path, entry.Name()))
+			if _, err := ResolveSafePath(root.Name(), child); err != nil {
+				if errors.Is(err, ErrPathEscape) || errors.Is(err, os.ErrNotExist) {
+					scanned++
+					continue
+				}
+				return page, err
+			}
+			entryInfo, err := root.Stat(child)
+			if err != nil {
+				if errors.Is(err, os.ErrNotExist) {
+					scanned++
+					continue
+				}
+				return page, err
+			}
+			item := FileEntry{Name: entry.Name(), Path: child, IsDir: entryInfo.IsDir(), Size: entryInfo.Size()}
+			encoded, err := json.Marshal(item)
+			if err != nil {
+				return page, err
+			}
+			if len(encoded) > MaxPageBytes {
+				return page, ErrFileTooLarge
+			}
+			if len(page.Items) == limit || used+len(encoded) > MaxPageBytes {
+				page.HasMore = true
+				break scan
+			}
+			page.Items = append(page.Items, item)
+			used += len(encoded)
+			scanned++
+		}
+		if readErr == io.EOF {
+			break
+		}
+		if readErr != nil {
+			return page, readErr
+		}
+	}
+	current, err := dir.Stat()
+	if err != nil {
+		return page, err
+	}
+	if fileVersion(current) != page.Version {
+		return page, ErrFileChanged
+	}
+	if scanned < offset {
+		return page, ErrInvalidRange
+	}
+	page.NextOffset = scanned
+	return page, nil
+}
+
+// ReadFilePage 按字节偏移读取有界 UTF-8 片段，续读偏移不会截断多字节字符。
+func ReadFilePage(wsDir, relPath string, offset int64, limit int, version string) (FilePage, error) {
+	page := FilePage{Offset: offset}
+	root, err := openWorkspaceRoot(wsDir)
+	if err != nil {
+		return page, err
+	}
+	defer root.Close()
+	target, err := ResolveSafePath(root.Name(), relPath)
+	if err != nil {
+		return page, err
+	}
+	path, err := filepath.Rel(root.Name(), target)
+	if err != nil {
+		return page, err
+	}
+	file, err := root.OpenFile(path, os.O_RDONLY|syscall.O_NONBLOCK, 0)
+	if err != nil {
+		return page, err
+	}
+	defer file.Close()
+	info, err := file.Stat()
+	if err != nil {
+		return page, err
+	}
+	if !info.Mode().IsRegular() {
+		return page, ErrNotRegularFile
+	}
+	page.Version = fileVersion(info)
+	if version != "" && page.Version != version {
+		return page, ErrFileChanged
+	}
+	if offset > info.Size() {
+		return page, ErrInvalidRange
+	}
+	buffer := make([]byte, limit+utf8.UTFMax)
+	count, err := file.ReadAt(buffer, offset)
+	if err != nil && err != io.EOF {
+		return page, err
+	}
+	if offset > 0 && count > 0 && !utf8.RuneStart(buffer[0]) {
+		return page, ErrInvalidRange
+	}
+	end := min(count, limit)
+	for end > 0 && end < count && !utf8.RuneStart(buffer[end]) {
+		end--
+	}
+	data := buffer[:end]
+	if (end == 0 && count > 0) || !utf8.Valid(data) || bytes.IndexByte(data, 0) >= 0 {
+		return page, ErrBinaryFile
+	}
+	current, err := file.Stat()
+	if err != nil {
+		return page, err
+	}
+	if fileVersion(current) != page.Version {
+		return page, ErrFileChanged
+	}
+	page.Content = string(data)
+	page.NextOffset = offset + int64(end)
+	page.HasMore = page.NextOffset < info.Size()
+	return page, nil
+}
+
+// EditFile 仅接受唯一匹配的文本替换；内部处理有大小上限，不向模型返回全文。
+func EditFile(wsDir, path, oldText, newText, version string) (string, error) {
+	root, err := openWorkspaceRoot(wsDir)
+	if err != nil {
+		return "", err
+	}
+	defer root.Close()
+	target, err := ResolveSafePath(root.Name(), path)
+	if err != nil {
+		return "", err
+	}
+	relative, err := filepath.Rel(root.Name(), target)
+	if err != nil {
+		return "", err
+	}
+	file, err := root.OpenFile(relative, os.O_RDONLY|syscall.O_NONBLOCK, 0)
+	if err != nil {
+		return "", err
+	}
+	defer file.Close()
+	info, err := file.Stat()
+	if err != nil {
+		return "", err
+	}
+	if !info.Mode().IsRegular() {
+		return "", ErrNotRegularFile
+	}
+	if fileVersion(info) != version {
+		return "", ErrFileChanged
+	}
+	if info.Size() > MaxWriteBytes {
+		return "", ErrFileTooLarge
+	}
+	data, err := io.ReadAll(io.LimitReader(file, MaxWriteBytes+1))
+	if err != nil {
+		return "", err
+	}
+	if int64(len(data)) > MaxWriteBytes {
+		return "", ErrFileTooLarge
+	}
+	if !utf8.Valid(data) || bytes.IndexByte(data, 0) >= 0 {
+		return "", ErrBinaryFile
+	}
+	text := string(data)
+	if first := strings.Index(text, oldText); first < 0 || first != strings.LastIndex(text, oldText) {
+		return "", ErrEditConflict
+	}
+	updated := strings.Replace(text, oldText, newText, 1)
+	if _, err := writeFileAtomic(wsDir, path, strings.NewReader(updated), MaxWriteBytes, info); err != nil {
+		return "", err
+	}
+	current, err := root.Stat(relative)
+	if err != nil {
+		return "", err
+	}
+	return fileVersion(current), nil
+}
+
+// openWorkspaceRoot 固定工作区身份，供读取、写入和删除共用安全根目录。
+func openWorkspaceRoot(workspaceDir string) (*os.Root, error) {
+	info, err := os.Lstat(workspaceDir)
+	if err != nil {
+		return nil, err
+	}
+	if !info.IsDir() {
+		return nil, ErrPathEscape
+	}
+	realPath, err := filepath.EvalSymlinks(workspaceDir)
+	if err != nil {
+		return nil, err
+	}
+	root, err := os.OpenRoot(realPath)
+	if err != nil {
+		return nil, err
+	}
+	opened, err := root.Stat(".")
+	if err != nil {
+		root.Close()
+		return nil, err
+	}
+	if !os.SameFile(info, opened) {
+		root.Close()
+		return nil, ErrPathEscape
+	}
+	return root, nil
+}
+
+// DeleteFiles 接收 handler 已校验的相对路径，整批复用工作区句柄。
+// 删除非事务；递归过程中发生错误时，可能已删除部分内容。
+func DeleteFiles(
+	ctx context.Context,
+	workspaceDir string,
+	paths []string,
+	recursive bool,
+) ([]error, error) {
+	root, err := openWorkspaceRoot(workspaceDir)
+	if err != nil {
+		return nil, err
+	}
+	defer root.Close()
+
+	results := make([]error, len(paths))
+	for index, path := range paths {
+		if err := ctx.Err(); err != nil {
+			results[index] = err
+			continue
+		}
+
+		if recursive {
+			results[index] = root.RemoveAll(path)
+		} else {
+			results[index] = root.Remove(path)
+		}
+
+		if errors.Is(results[index], os.ErrNotExist) {
+			results[index] = nil
+		}
+	}
+
+	return results, nil
 }

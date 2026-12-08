@@ -4,9 +4,14 @@ import {
   useMemo,
   useState,
   type AnchorHTMLAttributes,
+  type ComponentProps,
   type ReactNode,
 } from "react"
-import { defaultRehypePlugins, type StreamdownProps } from "streamdown"
+import {
+  defaultComponents,
+  defaultRehypePlugins,
+  type StreamdownProps,
+} from "streamdown"
 import { toast } from "sonner"
 import { cn } from "cn"
 import { MessageResponse } from "@/components/ai-elements/message"
@@ -53,27 +58,29 @@ function rehypeRewriteFileLinks() {
 }
 
 /** 保留 Streamdown 默认 sanitize + harden 防护，仅放行相对路径与已改写的 file:// 文件链接。 */
-const AGENT_REHYPE_PLUGINS: NonNullable<StreamdownProps["rehypePlugins"]> = (() => {
-  const hardenEntry = defaultRehypePlugins.harden
-  const hardenWithOrigin = Array.isArray(hardenEntry)
-    ? [
-        hardenEntry[0],
-        {
-          ...(hardenEntry[1] as Record<string, unknown>),
-          defaultOrigin: WORKSPACE_LINK_ORIGIN,
-        },
-      ]
-    : hardenEntry
-  return [
-    rehypeRewriteFileLinks,
-    defaultRehypePlugins.sanitize,
-    hardenWithOrigin,
-  ] as NonNullable<StreamdownProps["rehypePlugins"]>
-})()
+const AGENT_REHYPE_PLUGINS: NonNullable<StreamdownProps["rehypePlugins"]> =
+  (() => {
+    const hardenEntry = defaultRehypePlugins.harden
+    const hardenWithOrigin = Array.isArray(hardenEntry)
+      ? [
+          hardenEntry[0],
+          {
+            ...(hardenEntry[1] as Record<string, unknown>),
+            defaultOrigin: WORKSPACE_LINK_ORIGIN,
+          },
+        ]
+      : hardenEntry
+    return [
+      rehypeRewriteFileLinks,
+      defaultRehypePlugins.sanitize,
+      hardenWithOrigin,
+    ] as NonNullable<StreamdownProps["rehypePlugins"]>
+  })()
 
 type AgentFileLinkContextValue = {
   workspaceId?: string
   knownFiles: ReadonlyMap<string, string>
+  filePaths?: ReadonlySet<string>
   onPreview: (reference: AgentReference) => void
 }
 
@@ -85,11 +92,13 @@ const AgentFileLinkContext = createContext<AgentFileLinkContextValue | null>(
 export function AgentMarkdownProvider({
   workspaceId,
   knownFiles,
+  filePaths,
   onPreview,
   children,
 }: {
   workspaceId?: string
   knownFiles: ReadonlyMap<string, string>
+  filePaths?: ReadonlySet<string>
   onPreview: (reference: AgentReference) => void
   children: ReactNode
 }) {
@@ -97,9 +106,10 @@ export function AgentMarkdownProvider({
     () => ({
       workspaceId,
       knownFiles,
+      filePaths,
       onPreview,
     }),
-    [workspaceId, knownFiles, onPreview]
+    [workspaceId, knownFiles, filePaths, onPreview]
   )
   return (
     <AgentFileLinkContext.Provider value={value}>
@@ -178,7 +188,10 @@ function AgentFileLink({
       ) : (
         <FileTypeIcon file={{ name: file.path, type: "" }} size="mini" />
       )}
-      <span className="truncate">{children || file.displayName}</span>
+      {/* 使用文件名的文字基线，避免前面的图标抬高整个行内链接。 */}
+      <span className="self-baseline truncate">
+        {children || file.displayName}
+      </span>
       {lineBadge && (
         <span className="shrink-0 text-xs font-normal text-muted-foreground tabular-nums">
           {lineBadge}
@@ -188,6 +201,34 @@ function AgentFileLink({
   )
 }
 
+const AgentLinkLabelContext = createContext(false)
+
+/** 仅将已读写文件的行内代码接到原文件按钮；代码块和链接标签继续用 Streamdown 默认呈现。 */
+function AgentMarkdownCode(
+  props: ComponentProps<typeof defaultComponents.code>
+) {
+  const ctx = useContext(AgentFileLinkContext)
+  const isLinkLabel = useContext(AgentLinkLabelContext)
+  if (
+    !isLinkLabel &&
+    !("data-block" in props) &&
+    typeof props.children === "string"
+  ) {
+    const path = toWorkspaceRelativePath({
+      path: props.children,
+      displayName: props.children,
+    })
+    if (ctx?.filePaths?.has(path)) {
+      return (
+        <AgentFileLink file={{ path, displayName: props.children }}>
+          {props.children}
+        </AgentFileLink>
+      )
+    }
+  }
+  return <defaultComponents.code {...props} />
+}
+
 function AgentMarkdownAnchor({
   href,
   children,
@@ -195,8 +236,14 @@ function AgentMarkdownAnchor({
   ...props
 }: AnchorHTMLAttributes<HTMLAnchorElement> & { node?: unknown }) {
   const file = parseWorkspaceFileHref(href)
+  // 链接文字可能本身使用行内代码，不能再嵌套一个文件按钮。
+  const label = (
+    <AgentLinkLabelContext.Provider value={true}>
+      {children}
+    </AgentLinkLabelContext.Provider>
+  )
   if (file) {
-    return <AgentFileLink file={file}>{children}</AgentFileLink>
+    return <AgentFileLink file={file}>{label}</AgentFileLink>
   }
   return (
     <a
@@ -209,13 +256,14 @@ function AgentMarkdownAnchor({
       )}
       {...props}
     >
-      {children}
+      {label}
     </a>
   )
 }
 
 const AGENT_MARKDOWN_COMPONENTS: StreamdownProps["components"] = {
   a: AgentMarkdownAnchor,
+  code: AgentMarkdownCode,
 }
 
 /** 面向 Agent 对话的 Markdown 渲染器：支持按文件类型渲染图标并点击在右侧抽屉打开预览。 */

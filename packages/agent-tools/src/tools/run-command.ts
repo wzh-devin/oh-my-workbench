@@ -4,9 +4,12 @@ import type { SandboxExecutor } from "../execution/sandbox-exec.ts"
 import { WORKSPACE_TOOL_NAME } from "../enums.ts"
 
 const paramsSchema = Type.Object({
-  command: Type.String({ description: "在隔离沙箱容器内执行的 bash 命令" }),
+  command: Type.String({
+    description:
+      "Bash command to execute inside the isolated sandbox container.",
+  }),
   workDir: Type.Optional(
-    Type.String({ description: "相对 /workspace 的执行子目录" })
+    Type.String({ description: "Working subdirectory relative to /workspace." })
   ),
   timeoutSeconds: Type.Optional(Type.Integer({ minimum: 1, maximum: 600 })),
 })
@@ -17,7 +20,8 @@ export function runCommand(
   return {
     name: WORKSPACE_TOOL_NAME.RUN_COMMAND,
     label: "执行命令",
-    description: "在隔离沙箱容器内执行 shell 命令并实时流式返回输出",
+    description:
+      "Execute a shell command inside an isolated sandbox container and stream its output in real time.",
     parameters: paramsSchema,
     executionMode: "sequential",
     async execute(_toolCallId, params, signal, onUpdate) {

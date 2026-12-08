@@ -36,12 +36,22 @@ func main() {
 
 	srv := &storageServer{
 		rootDir: rootDir,
-		token: token,
+		token:   token,
 	}
 
 	gin.SetMode(gin.ReleaseMode)
 	r := gin.New()
-	r.Use(gin.Recovery(), srv.requireAuth())
+	r.Use(gin.CustomRecovery(func(ctx *gin.Context, recovered any) {
+		slog.Error("workspace storage panic", "error", recovered)
+		respondStorageFailure(ctx, http.StatusInternalServerError, "存储操作异常，请核对文件状态")
+	}), srv.requireAuth())
+	r.HandleMethodNotAllowed = true
+	r.NoRoute(func(ctx *gin.Context) {
+		respondStorageFailure(ctx, http.StatusNotFound, "接口不存在")
+	})
+	r.NoMethod(func(ctx *gin.Context) {
+		respondStorageFailure(ctx, http.StatusMethodNotAllowed, "请求方法不支持")
+	})
 
 	r.GET("/healthz", srv.handleHealthz)
 	ws := r.Group("/workspaces/:rootKey", srv.resolveWorkspace())
@@ -49,10 +59,14 @@ func main() {
 		ws.POST("/init", srv.handleInitWorkspace)
 		ws.DELETE("", srv.handleDeleteWorkspace)
 		ws.GET("/tree", srv.handleListTree)
+		ws.GET("/tree/page", srv.handleListFilesPage)
+		ws.GET("/file/page", srv.handleReadFilePage)
+		ws.PATCH("/file", srv.handleEditFile)
 		ws.GET("/file", srv.handleReadFile)
 		ws.GET("/file/raw", srv.handleReadFileRaw)
 		ws.PUT("/file", srv.handleWriteFile)
 		ws.PUT("/file/raw", srv.handleWriteFileRaw)
+		ws.DELETE("/delete", srv.handleDelete)
 	}
 
 	httpServer := &http.Server{

@@ -1,7 +1,4 @@
-import {
-  APPROVAL_MODE,
-  type ApprovalMode,
-} from "./enums.ts"
+import { APPROVAL_MODE, type ApprovalMode } from "./enums.ts"
 import {
   SandboxExecutor,
   type ExecCommandOptions,
@@ -42,6 +39,8 @@ import {
   type WorkspaceFileEntry,
   type WorkspaceStorageConfig,
 } from "./workspace/client.ts"
+import { deleteFile } from "./tools/delete-file.ts"
+import { editFile } from "./tools/edit-file.ts"
 
 export {
   APPROVAL_MODE,
@@ -51,6 +50,7 @@ export {
   PLAN_STEP_STATUS,
   PLAN_TOOL_NAME,
   WORKSPACE_TOOL_NAME,
+  WORKSPACE_LIMITS,
   type ApprovalMode,
   type OfficeFileKind,
   type OfficeParseMode,
@@ -66,6 +66,8 @@ export {
   runCommand,
   updatePlan,
   writeFile,
+  deleteFile,
+  editFile,
   type PlanStepReporter,
   type PlanStepUpdate,
 }
@@ -92,6 +94,14 @@ export {
   type WorkspaceFileEntry,
   type WorkspaceStorageConfig,
 }
+export type {
+  WorkspaceDeleteParams,
+  WorkspaceDeleteResult,
+  WorkspaceEditParams,
+  WorkspacePageParams,
+  WorkspaceFilePage,
+  WorkspaceDirectoryPage,
+} from "./workspace/client.ts"
 export {
   SandboxExecutor,
   type ExecCommandOptions,
@@ -123,7 +133,13 @@ export function createWorkspaceTools(
 
   const executor = new SandboxExecutor(cfg)
   return withApprovalPolicy(
-    [...readTools, writeFile(storage), runCommand(executor)],
+    [
+      ...readTools,
+      writeFile(storage),
+      runCommand(executor),
+      deleteFile(storage),
+      editFile(storage),
+    ],
     cfg.approvalMode ?? APPROVAL_MODE.ASK,
     cfg.requestApproval
   )

@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "react"
+import { WORKSPACE_TOOL_NAME } from "@workbench/agent-tools/enums"
 import {
   AlertCircleIcon,
   BanIcon,
@@ -11,94 +12,27 @@ import {
 import { AnimatePresence, motion, useReducedMotion } from "motion/react"
 import { Skeleton } from "@/components/ui/skeleton"
 import { Button } from "@/components/ui/button"
-import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
 import { FileTypeIcon } from "@/components/shared/file-type-icon"
 import { motionTokens } from "@/components/arc/lib/motion-tokens"
 import { ArcTextShimmer } from "@/components/arc/text-shimmer/text-shimmer"
 import type { ToolPart } from "@/components/ai-elements/tool"
 import type { ChatMessagePart, ChatPlanStep } from "../../api/chat-api"
-import type { AgentReference, AgentToolCall } from "../../model/agent-state"
+import {
+  TOOL_TITLES,
+  type AgentReference,
+  type AgentToolCall,
+} from "../../model/agent-state"
 import { AgentFilePreview } from "../preview/agent-file-preview"
 import { AgentMarkdown } from "./agent-markdown"
 import { AgentShellOutput } from "./agent-shell-output"
 import { AgentToolResult } from "./agent-tool-result"
 import styles from "../../styles/agent-chat.module.css"
 
-const TOOL_TITLES: Record<string, string> = {
-  list_files: "列出目录",
-  read_file: "读取文件",
-  write_file: "写入文件",
-  run_command: "执行命令",
-  office_parse: "解析文档",
-}
-
-function parseToolCommand(argsJson?: string): string | undefined {
-  if (!argsJson) return undefined
-  try {
-    const parsed = JSON.parse(argsJson) as Record<string, unknown>
-    if (typeof parsed.command !== "string") return undefined
-    const trimmed = parsed.command.trim()
-    return trimmed || undefined
-  } catch {
-    return undefined
-  }
-}
-
-function parseToolDetail(argsJson?: string): string | undefined {
-  if (!argsJson) return undefined
-  try {
-    const parsed = JSON.parse(argsJson) as Record<string, unknown>
-    const raw =
-      typeof parsed.command === "string"
-        ? parsed.command
-        : typeof parsed.path === "string"
-          ? parsed.path
-          : ""
-    const trimmed = raw.trim()
-    if (!trimmed) return undefined
-    return trimmed.length > 80 ? `${trimmed.slice(0, 80)}…` : trimmed
-  } catch {
-    return undefined
-  }
-}
-
-function normalizeToolFilePath(rawPath: string): string {
-  return rawPath.trim().replace(/\\/g, "/").replace(/^\.\//, "")
-}
-
-function parseFilePathArg(argsJson?: string): string | undefined {
-  if (!argsJson) return undefined
-  try {
-    const parsed = JSON.parse(argsJson) as Record<string, unknown>
-    if (typeof parsed.path !== "string") return undefined
-    const normalized = normalizeToolFilePath(parsed.path)
-    return normalized || undefined
-  } catch {
-    return undefined
-  }
-}
-
-function parseWriteFileArgs(
-  argsJson?: string
-): { path: string; content: string } | undefined {
-  if (!argsJson) return undefined
-  try {
-    const parsed = JSON.parse(argsJson) as Record<string, unknown>
-    if (typeof parsed.path !== "string" || typeof parsed.content !== "string") {
-      return undefined
-    }
-    const normalized = normalizeToolFilePath(parsed.path)
-    if (!normalized) return undefined
-    return { path: normalized, content: parsed.content }
-  } catch {
-    return undefined
-  }
-}
-
 /** 对话过程和计划子活动共用同一工具名称、参数摘要和执行状态；同时按时间顺序还原文件读取预览与写入 diff。 */
 export function projectToolCall(
   part: ChatMessagePart,
-  knownFiles?: Map<string, string>
+  knownFiles?: Map<string, string>,
+  filePaths?: Set<string>
 ): AgentToolCall | undefined {
   if (part.type !== "tool_call" || !part.toolCallId) return undefined
   const name = part.toolName ?? "tool"
@@ -111,38 +45,105 @@ export function projectToolCall(
   } as const
   const status = part.status ?? "completed"
   const isSuccess = status === "completed" && !part.isError
+  let args: Record<string, unknown> = {}
+  try {
+    args = JSON.parse(part.argsJson ?? "{}") ?? {}
+  } catch {
+    // 流式准备阶段参数尚未完整，只展示工具状态。
+  }
+  const filePath =
+    typeof args.path === "string"
+      ? args.path.replace(/^(\.\/)+/, "")
+      : undefined
+  const command = typeof args.command === "string" ? args.command : undefined
+  const paths = Array.isArray(args.paths)
+    ? args.paths.filter((path): path is string => typeof path === "string")
+    : []
+  const detail =
+    command ??
+    filePath ??
+    (paths.length ? `${paths.length} 项 · ${paths.join("、")}` : undefined)
 
   let readFile: AgentToolCall["readFile"]
   let fileChange: AgentToolCall["fileChange"]
 
-  if (name === "read_file" && isSuccess && typeof part.output === "string") {
-    const filePath = parseFilePathArg(part.argsJson)
-    if (filePath) {
-      knownFiles?.set(filePath, part.output)
-      readFile = { name: filePath, content: part.output }
-    }
-  } else if (name === "write_file") {
-    const writeArgs = parseWriteFileArgs(part.argsJson)
-    if (writeArgs) {
-      const previousContent = knownFiles?.get(writeArgs.path) ?? ""
-      fileChange = {
-        oldFile: { name: writeArgs.path, contents: previousContent },
-        newFile: { name: writeArgs.path, contents: writeArgs.content },
+  // 路径标识独立于内容缓存；分页读取或命令使快照失效后，正文仍能打开文件。
+  if (
+    isSuccess &&
+    filePath &&
+    (name === WORKSPACE_TOOL_NAME.READ_FILE ||
+      name === WORKSPACE_TOOL_NAME.WRITE_FILE ||
+      name === WORKSPACE_TOOL_NAME.EDIT_FILE)
+  ) {
+    filePaths?.add(filePath)
+  }
+
+  if (
+    name === WORKSPACE_TOOL_NAME.READ_FILE &&
+    isSuccess &&
+    filePath &&
+    typeof part.output === "string"
+  ) {
+    // 历史消息保存的是原文；新协议明确携带片段偏移和版本。
+    let content = part.output
+    let partial = false
+    try {
+      const page = JSON.parse(part.output)
+      if (
+        page &&
+        typeof page.content === "string" &&
+        typeof page.offset === "number" &&
+        typeof page.hasMore === "boolean" &&
+        typeof page.version === "string"
+      ) {
+        content = page.content
+        partial = page.offset > 0 || page.hasMore
       }
-      if (isSuccess) {
-        knownFiles?.set(writeArgs.path, writeArgs.content)
+    } catch {
+      // 旧工具返回的非 JSON 文本仍可正常预览。
+    }
+    if (partial) knownFiles?.delete(filePath)
+    else knownFiles?.set(filePath, content)
+    readFile = { name: filePath, content, partial }
+  } else if (
+    name === WORKSPACE_TOOL_NAME.WRITE_FILE &&
+    filePath &&
+    typeof args.content === "string"
+  ) {
+    const previousContent = knownFiles?.get(filePath) ?? ""
+    fileChange = {
+      oldFile: { name: filePath, contents: previousContent },
+      newFile: { name: filePath, contents: args.content },
+    }
+    if (isSuccess) {
+      knownFiles?.set(filePath, args.content)
+    } else if (status === "error" || status === "interrupted") {
+      knownFiles?.delete(filePath)
+    }
+  } else if (status !== "preparing" && status !== "running") {
+    // 局部修改、目录删除及命令都可能使此前的完整文件快照失效，包括结果未确认的失败。
+    if (name === WORKSPACE_TOOL_NAME.EDIT_FILE && filePath)
+      knownFiles?.delete(filePath)
+    if (name === WORKSPACE_TOOL_NAME.DELETE_FILE) {
+      for (const knownPath of knownFiles?.keys() ?? []) {
+        if (
+          paths.some(
+            (path) => knownPath === path || knownPath.startsWith(`${path}/`)
+          )
+        )
+          knownFiles?.delete(knownPath)
       }
     }
+    if (name === WORKSPACE_TOOL_NAME.RUN_COMMAND) knownFiles?.clear()
   }
 
   return {
     id: part.toolCallId,
     name,
     title: TOOL_TITLES[name] ?? name,
-    detail: parseToolDetail(part.argsJson),
+    detail: detail && detail.length > 80 ? `${detail.slice(0, 80)}…` : detail,
     argsJson: part.argsJson,
-    command:
-      name === "run_command" ? parseToolCommand(part.argsJson) : undefined,
+    command: name === WORKSPACE_TOOL_NAME.RUN_COMMAND ? command : undefined,
     state: states[status === "completed" && part.isError ? "error" : status],
     output: part.output !== undefined ? { summary: part.output } : undefined,
     readFile,
@@ -161,7 +162,8 @@ export type AgentProcessItem =
  */
 export function partitionMessageTimeline(
   parts: ChatMessagePart[],
-  knownFiles?: Map<string, string>
+  knownFiles?: Map<string, string>,
+  filePaths?: Set<string>
 ): {
   processItems: AgentProcessItem[]
   finalText: string
@@ -190,7 +192,7 @@ export function partitionMessageTimeline(
       }
       continue
     }
-    const tool = projectToolCall(part, knownFiles)
+    const tool = projectToolCall(part, knownFiles, filePaths)
     if (tool) processItems.push({ kind: "tool", tool })
   }
 
@@ -396,12 +398,19 @@ function formatBatchSummary(tools: AgentToolCall[]): string {
   const finished = tools.filter((tool) => tool.state === "output-available")
   const hasFiles = finished.some(
     (t) =>
-      t.name === "list_files" ||
-      t.name === "read_file" ||
-      t.name === "office_parse"
+      t.name === WORKSPACE_TOOL_NAME.LIST_FILES ||
+      t.name === WORKSPACE_TOOL_NAME.READ_FILE ||
+      t.name === WORKSPACE_TOOL_NAME.OFFICE_PARSE
   )
-  const hasWrites = finished.some((t) => t.name === "write_file")
-  const cmdCount = finished.filter((t) => t.name === "run_command").length
+  const hasWrites = finished.some(
+    (t) =>
+      t.name === WORKSPACE_TOOL_NAME.WRITE_FILE ||
+      t.name === WORKSPACE_TOOL_NAME.EDIT_FILE ||
+      t.name === WORKSPACE_TOOL_NAME.DELETE_FILE
+  )
+  const cmdCount = finished.filter(
+    (t) => t.name === WORKSPACE_TOOL_NAME.RUN_COMMAND
+  ).length
   const parts: string[] = []
   if (hasFiles) parts.push("查看了文件")
   if (hasWrites) parts.push("修改了文件")
@@ -425,7 +434,9 @@ export function AgentToolCallRow({
 }) {
   const reduced = Boolean(useReducedMotion())
   const isRunning = isActiveTool(tool)
-  const isShellTool = tool.name === "run_command" || Boolean(tool.command)
+  const isShellTool =
+    tool.name === WORKSPACE_TOOL_NAME.RUN_COMMAND || Boolean(tool.command)
+  const isWriteTool = tool.name === WORKSPACE_TOOL_NAME.WRITE_FILE
   const [open, setOpen] = useState(
     tool.state === "output-error" || (isShellTool && isRunning)
   )
@@ -443,13 +454,13 @@ export function AgentToolCallRow({
             onPreview({
               id: `${tool.id}:${file.name}`,
               kind: "file",
-              name: file.name,
+              name: file.partial ? `${file.name}（读取片段）` : file.name,
               content: file.content,
             })
           }
         >
           <ExternalLinkIcon aria-hidden="true" />
-          打开文件
+          {file.partial ? "查看读取片段" : "打开文件"}
         </Button>
       )}
     </AgentToolResult>
@@ -531,40 +542,24 @@ export function AgentToolCallRow({
             ) : (
               <div className="my-1.5 flex min-w-0 flex-col gap-2">
                 {tool.fileChange ? (
-                  <Tabs defaultValue={false}>
-                    <TabsList variant="line">
-                      <TabsTrigger value={false}>JSON</TabsTrigger>
-                      <TabsTrigger value={true}>文件差异</TabsTrigger>
-                    </TabsList>
-                    <TabsContent
-                      value={false}
-                      className="min-w-0 animate-in duration-200 ease-[cubic-bezier(0.22,1,0.36,1)] fade-in motion-reduce:animate-none"
-                    >
-                      {result}
-                    </TabsContent>
-                    <TabsContent
-                      value={true}
-                      className="min-w-0 animate-in duration-200 ease-[cubic-bezier(0.22,1,0.36,1)] fade-in motion-reduce:animate-none"
-                    >
-                      <AgentFilePreview
-                        {...tool.fileChange}
-                        onOpenFile={(file) =>
-                          onPreview({
-                            id: `file:${file.name}`,
-                            kind: "file",
-                            name: file.name,
-                            content: file.contents,
-                          })
-                        }
-                      />
-                    </TabsContent>
-                  </Tabs>
-                ) : (
+                  <AgentFilePreview
+                    {...tool.fileChange}
+                    onOpenFile={(file) =>
+                      onPreview({
+                        id: `file:${file.name}`,
+                        kind: "file",
+                        name: file.name,
+                        content: file.contents,
+                      })
+                    }
+                  />
+                ) : isWriteTool ? null : (
                   result
                 )}
                 {tool.state === "output-error" && (
                   <p role="alert" className="text-xs text-destructive">
-                    工具调用失败，请稍后重试。
+                    {(isWriteTool && tool.output?.summary) ||
+                      "工具调用失败，请稍后重试。"}
                   </p>
                 )}
                 {tool.state === "output-denied" && (

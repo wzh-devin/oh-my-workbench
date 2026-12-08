@@ -20,10 +20,13 @@ import {
   type RunLoopExecutor,
 } from "../types.ts"
 import { buildPiContext } from "../context.ts"
+import {
+  appendApprovedPlanSteps,
+  buildSystemPrompt,
+} from "../../prompt/templates.ts"
 import { Agent, type ThinkingLevel } from "@mariozechner/pi-agent-core"
 import {
   createWorkspaceTools,
-  PLAN_STEP_STATUS,
   PLAN_TOOL_NAME,
   updatePlan,
   WORKSPACE_TOOL_NAME,
@@ -36,20 +39,43 @@ const MAX_PROMPT_IMAGE_BYTES = 10 * 1024 * 1024
 
 /** 按魔数识别常见图片 MIME，避免错误后缀导致多模态模型接口拒收。 */
 function detectPromptImageMime(bytes: Uint8Array, path: string): string | null {
-  if (bytes.length >= 8 && bytes[0] === 0x89 && bytes[1] === 0x50 && bytes[2] === 0x4e && bytes[3] === 0x47) {
+  if (
+    bytes.length >= 8 &&
+    bytes[0] === 0x89 &&
+    bytes[1] === 0x50 &&
+    bytes[2] === 0x4e &&
+    bytes[3] === 0x47
+  ) {
     return "image/png"
   }
-  if (bytes.length >= 3 && bytes[0] === 0xff && bytes[1] === 0xd8 && bytes[2] === 0xff) {
+  if (
+    bytes.length >= 3 &&
+    bytes[0] === 0xff &&
+    bytes[1] === 0xd8 &&
+    bytes[2] === 0xff
+  ) {
     return "image/jpeg"
   }
   if (
     bytes.length >= 12 &&
-    bytes[0] === 0x52 && bytes[1] === 0x49 && bytes[2] === 0x46 && bytes[3] === 0x46 &&
-    bytes[8] === 0x57 && bytes[9] === 0x45 && bytes[10] === 0x42 && bytes[11] === 0x50
+    bytes[0] === 0x52 &&
+    bytes[1] === 0x49 &&
+    bytes[2] === 0x46 &&
+    bytes[3] === 0x46 &&
+    bytes[8] === 0x57 &&
+    bytes[9] === 0x45 &&
+    bytes[10] === 0x42 &&
+    bytes[11] === 0x50
   ) {
     return "image/webp"
   }
-  if (bytes.length >= 6 && bytes[0] === 0x47 && bytes[1] === 0x49 && bytes[2] === 0x46 && bytes[3] === 0x38) {
+  if (
+    bytes.length >= 6 &&
+    bytes[0] === 0x47 &&
+    bytes[1] === 0x49 &&
+    bytes[2] === 0x46 &&
+    bytes[3] === 0x38
+  ) {
     return "image/gif"
   }
   const ext = path.toLowerCase().split(".").pop() ?? ""
@@ -60,10 +86,12 @@ function detectPromptImageMime(bytes: Uint8Array, path: string): string | null {
   return null
 }
 
-/** 从用户消息文本中提取已上传的工作区图片路径（兼容文件名含空格，如 macOS 截屏）。 */
+/** 从英文附件上下文及历史中文格式中提取图片路径，保留文件名中的空格。 */
 export function extractUploadedImagePaths(text: string): string[] {
   const paths = new Set<string>()
-  for (const match of text.matchAll(/位于工作区路径\s+(uploads\/[^。，,\r\n）)]+)/g)) {
+  for (const match of text.matchAll(
+    /(?:Workspace path:|位于工作区路径)\s+(uploads\/[^。，,\r\n）)]+)/gi
+  )) {
     const candidate = match[1].trim()
     if (/\.(png|jpe?g|webp|gif)$/i.test(candidate)) {
       paths.add(candidate)
@@ -88,17 +116,28 @@ async function loadPromptImages(
     try {
       const { bytes } = await storage.readFileBytes(relPath, signal)
       if (bytes.byteLength === 0 || bytes.byteLength > MAX_PROMPT_IMAGE_BYTES) {
-        console.warn("[agent-runtime] skip prompt image due to size:", relPath, bytes.byteLength)
+        console.warn(
+          "[agent-runtime] skip prompt image due to size:",
+          relPath,
+          bytes.byteLength
+        )
         continue
       }
       const mimeType = detectPromptImageMime(bytes, relPath)
       if (!mimeType) {
-        console.warn("[agent-runtime] skip prompt image due to unknown mime:", relPath)
+        console.warn(
+          "[agent-runtime] skip prompt image due to unknown mime:",
+          relPath
+        )
         continue
       }
       images.push({
         type: "image",
-        data: Buffer.from(bytes.buffer, bytes.byteOffset, bytes.byteLength).toString("base64"),
+        data: Buffer.from(
+          bytes.buffer,
+          bytes.byteOffset,
+          bytes.byteLength
+        ).toString("base64"),
         mimeType,
       })
     } catch (error) {
@@ -224,8 +263,14 @@ function resolvePiModel(input: RunInput) {
 
 /** 使用 Pi Agent 执行单次对话循环，将流式增量与用量映射为标准 RunPayload。 */
 export const executePiLoop: RunLoopExecutor = async (input, signal, emit) => {
-  const { model, connection, headers, onPayload, thinkingLevel, supportsImage } =
-    resolvePiModel(input)
+  const {
+    model,
+    connection,
+    headers,
+    onPayload,
+    thinkingLevel,
+    supportsImage,
+  } = resolvePiModel(input)
   const { messages, prompt } = buildPiContext(input, model)
   if (supportsImage && input.workspace) {
     for (const msg of messages) {
@@ -236,10 +281,7 @@ export const executePiLoop: RunLoopExecutor = async (input, signal, emit) => {
           signal
         )
         if (histImages.length > 0) {
-          msg.content = [
-            { type: "text", text: msg.content },
-            ...histImages,
-          ]
+          msg.content = [{ type: "text", text: msg.content }, ...histImages]
         }
       }
     }
@@ -247,23 +289,27 @@ export const executePiLoop: RunLoopExecutor = async (input, signal, emit) => {
   const tools = input.workspace
     ? createWorkspaceTools(input.workspace, input.planMode)
     : []
-  let systemPrompt =
-    tools.length
-      ? "你是个人工作台的助手。你可以使用工作区工具查看和修改文件，或在隔离沙箱中执行命令来验证改动。"
-      : "你是个人工作台的助手，请直接回答用户的问题。"
-  if (input.planMode) {
-    systemPrompt = "你处于只读 Plan 模式。必要时使用可用的只读工具了解现状。根据用户目标或修改意见，输出一份完整、可供确认的 Markdown 计划。使用「## 执行步骤」标题和有序列表列出计划步骤，每条先写简洁的步骤标题，再写具体要求。验证方式放在独立小节。不要写入文件、运行命令或声称已经执行。等用户确认后，系统才会发起执行。"
-  } else if (input.planSteps?.length) {
+  const approvedSteps = input.planMode ? [] : (input.planSteps ?? [])
+  if (approvedSteps.length > 0) {
     tools.push(
-      updatePlan(input.planSteps, async ({ step, status }) => {
-        await emit({ type: RUN_EVENT_TYPE.PLAN_STEP, step, status })
+      updatePlan(approvedSteps, async ({ step, status }) => {
+        await emit({
+          type: RUN_EVENT_TYPE.PLAN_STEP,
+          step,
+          status,
+        })
       })
     )
-    systemPrompt += `本轮执行用户已确认的计划。开始一项实际工作前调用 ${PLAN_TOOL_NAME.UPDATE_PLAN} 报告 ${PLAN_STEP_STATUS.IN_PROGRESS}，核实成果后报告 ${PLAN_STEP_STATUS.COMPLETED}；无法完成时报告 ${PLAN_STEP_STATUS.FAILED}。一次工具操作覆盖多条计划时，可以一次汇报对应的多个序号。完成计划进度更新后总结实际结果。`
   }
+  const systemPrompt = buildSystemPrompt({
+    planMode: input.planMode,
+    hasPlanProgressTool: approvedSteps.length > 0,
+  })
   let final: AssistantMessage | undefined
   let streamTimedOut = false
-  const canWriteFile = tools.some((tool) => tool.name === WORKSPACE_TOOL_NAME.WRITE_FILE)
+  const canWriteFile = tools.some(
+    (tool) => tool.name === WORKSPACE_TOOL_NAME.WRITE_FILE
+  )
   const preparingWrites = new Set<string>()
 
   const agent = new Agent({
@@ -318,10 +364,14 @@ export const executePiLoop: RunLoopExecutor = async (input, signal, emit) => {
           text: update.delta,
         })
       }
-      if (canWriteFile && (update.type === "toolcall_start" || update.type === "toolcall_delta")) {
+      if (
+        canWriteFile &&
+        (update.type === "toolcall_start" || update.type === "toolcall_delta")
+      ) {
         const call = update.partial.content[update.contentIndex]
         if (
-          call?.type === "toolCall" && call.id &&
+          call?.type === "toolCall" &&
+          call.id &&
           call.name === WORKSPACE_TOOL_NAME.WRITE_FILE &&
           !preparingWrites.has(call.id)
         ) {
@@ -349,7 +399,8 @@ export const executePiLoop: RunLoopExecutor = async (input, signal, emit) => {
         },
       })
     }
-    if ("toolName" in event && event.toolName === PLAN_TOOL_NAME.UPDATE_PLAN) return
+    if ("toolName" in event && event.toolName === PLAN_TOOL_NAME.UPDATE_PLAN)
+      return
     if (event.type === "tool_execution_start") {
       await emit({
         type: RUN_EVENT_TYPE.TOOL_START,
@@ -414,7 +465,7 @@ export const executePiLoop: RunLoopExecutor = async (input, signal, emit) => {
       })
     }
     await agent.prompt(
-      prompt,
+      appendApprovedPlanSteps(prompt, approvedSteps),
       promptImages.length > 0 ? promptImages : undefined
     )
 
@@ -428,7 +479,11 @@ export const executePiLoop: RunLoopExecutor = async (input, signal, emit) => {
         message: "模型响应超时",
       }
     }
-    if (!final || final.stopReason === "error" || final.stopReason === "aborted") {
+    if (
+      !final ||
+      final.stopReason === "error" ||
+      final.stopReason === "aborted"
+    ) {
       return {
         status: RUN_RESULT_STATUS.FAILED,
         code: RUN_FAILURE_CODE.UPSTREAM_ERROR,

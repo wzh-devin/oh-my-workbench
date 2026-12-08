@@ -423,10 +423,10 @@ func (s *Service) prepareRun(
 			case input.DiscardPlan:
 				// 返回普通聊天后，未确认计划不参与下一轮执行。
 			case input.PlanMode:
-				runtimeText = "请根据修改意见修订下方计划，并输出完整的新计划。\n\n修改意见\n" + input.Text + "\n\n待修订计划\n" + planText
+				runtimeText = "Revise the plan below according to the user's feedback and return the complete updated plan.\n\nRevision feedback\n" + input.Text + "\n\nPlan to revise\n" + planText
 			default:
 				planSteps = planStepsFromMarkdown(planText)
-				runtimeText = "用户已确认下方计划。请执行计划内的步骤并验证结果。需要超出计划范围时先向用户说明。\n\n已确认的计划\n" + planText
+				runtimeText = "The user has approved the plan below. Execute its steps and verify the results. Explain any work outside the approved scope to the user before proceeding.\n\nApproved plan\n" + planText
 			}
 		}
 

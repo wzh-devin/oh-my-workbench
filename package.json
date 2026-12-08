@@ -17,6 +17,7 @@
     "format:check": "prettier --check \"apps/**/*.{ts,tsx,css}\"",
     "dev:web": "pnpm --filter @workbench/web dev",
     "dev:api": "pnpm --filter @workbench/api dev",
+    "dev:workspace-storage": "pnpm --filter @workbench/workspace-storage dev",
     "dev:agent-runtime": "pnpm --filter @workbench/agent-runtime dev",
     "generate:grpc": "pnpm --filter @workbench/agent-runtime generate:grpc"
   },

@@ -1,6 +1,6 @@
 # Compose a screen
 
-Read this before you build any screen or section, then write the router's 7-line plan in your reply (Surface, Archetype, Container family, Density, Regions, States, Motion) and build exactly that plan. Style it with the topics the screen touches: [layout.md](./layout.md) (house defaults), [color.md](./color.md), [motion.md](./motion.md).
+Use this guide for a new screen or structural layout change. Outline its surface, archetype, container family, density, regions, states and motion before implementation. Style it with the topics the screen touches: [layout.md](./layout.md) (house defaults), [color.md](./color.md), [motion.md](./motion.md).
 
 If the brief names a layout or a motion (a left nav, 2 entrances), follow the brief and name the default you overrode. Several entrances run as 1 stagger: at most 6 items, 50ms apart, never on table rows or lists of 20 or more.
 
@@ -27,9 +27,9 @@ An app shell around any of them is the shadcn `Sidebar`, which turns into a `She
 
 ## Fill each region in this order
 
-1. The ReUI component that owns the job: the router's Owners (`data-grid`, `filters`, `kanban`), `useFileUpload` from `@/hooks/use-file-upload` for file drop, or the one whose contract in [components.md](./components.md) matches.
+1. A shared project component that already implements the interaction, or the corresponding installed ReUI component in the [component reference](./components.md).
 2. A shadcn/ui component (`Tabs`, `Dialog`, `AlertDialog`, `Sheet`, `Empty`, `Skeleton`, `sonner`).
-3. A free `c-*` example from `get_examples` that already composes it: install it and adapt.
+3. A free `c-*` example when its code fits the intended composition.
 4. Your own composition of those parts. Never a hand-rolled table, modal or tabs.
 
 Import ReUI parts file by file: `data-grid`, `filters`, `cascader`, `event-calendar` and `gantt` are folders with no index file. `data-grid`: the import line in [components.md](./components.md). `filters`, each from `@/components/reui/filters/<file>`: `Filters` from `filters`, `createFilterQuery` and `flattenFilterConditions` (1 argument, the query) from `filters-query`, the types `FilterField` and `FilterQuery` from `filters-types`.
@@ -54,7 +54,7 @@ A page or panel header puts the title (1 to 3 words) and a 1-clause description 
 
 ## States and motion
 
-- Each data region owns its states: empty (shadcn `Empty` with a title, 1 line and the primary action), loading (`Skeleton` in the real layout; `data-grid` takes `isLoading`) and error (inline in the region, with Retry). Never 1 spinner for the whole page.
+- Keep each region's [reachable states](./layout.md#states-and-responsive) inside that region. For a loading `data-grid`, use its `isLoading` prop.
 - Motion: none, or the 1 entrance per view; installed parts keep their own motion, and hover and press follow [motion.md](./motion.md). An Alert, field error, notice or data that appears after an action or a load is a reveal, not an entrance: fade it in with the reveal row.
 
 ## Remove first

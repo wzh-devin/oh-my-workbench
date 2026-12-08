@@ -56,10 +56,12 @@ func NewClient(cfg Config) (*Client, error) {
 	if httpClient == nil {
 		httpClient = &http.Client{Timeout: 15 * time.Second}
 	}
+	clientCopy := *httpClient
+	clientCopy.CheckRedirect = func(_ *http.Request, _ []*http.Request) error { return http.ErrUseLastResponse }
 	return &Client{
 		baseURL: baseURL,
 		token:   token,
-		client:  httpClient,
+		client:  &clientCopy,
 	}, nil
 }
 
@@ -69,7 +71,7 @@ func (c *Client) Healthz(ctx context.Context) error {
 }
 
 // InitWorkspace 初始化工作空间
-func (c *Client) InitWorkspace(ctx context.Context, rootKey string) (error) {
+func (c *Client) InitWorkspace(ctx context.Context, rootKey string) error {
 	endpoint := fmt.Sprintf("/workspaces/%s/init", url.PathEscape(rootKey))
 	return c.doJSON(ctx, http.MethodPost, endpoint, nil, nil)
 }
@@ -122,27 +124,21 @@ func (c *Client) ReadFileBytes(ctx context.Context, rootKey, relPath string) ([]
 	}
 	defer resp.Body.Close()
 
+	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
+		return nil, "", parseStorageError(resp.StatusCode, resp.Body)
+	}
 	data, err := io.ReadAll(io.LimitReader(resp.Body, (20<<20)+1))
 	if err != nil {
 		return nil, "", fmt.Errorf("%w: %v", ErrUnavailable, err)
 	}
-	if resp.StatusCode >= 200 && resp.StatusCode < 300 {
-		contentType := resp.Header.Get("Content-Type")
-		if contentType == "" {
-			contentType = http.DetectContentType(data)
-		}
-		return data, contentType, nil
-	}
-	switch resp.StatusCode {
-	case http.StatusNotFound:
-		return nil, "", ErrNotFound
-	case http.StatusForbidden:
-		return nil, "", ErrPathEscape
-	case http.StatusRequestEntityTooLarge:
+	if len(data) > 20<<20 {
 		return nil, "", ErrFileTooLarge
-	default:
-		return nil, "", fmt.Errorf("%w: status %d", ErrUnavailable, resp.StatusCode)
 	}
+	contentType := resp.Header.Get("Content-Type")
+	if contentType == "" {
+		contentType = http.DetectContentType(data)
+	}
+	return data, contentType, nil
 }
 
 // WriteFile 原子写入工作区内指定相对路径的文本文件内容。
@@ -171,31 +167,7 @@ func (c *Client) WriteFileBytes(ctx context.Context, rootKey, relPath string, da
 	}
 	defer resp.Body.Close()
 
-	body, err := io.ReadAll(io.LimitReader(resp.Body, 4<<20))
-	if err != nil {
-		return fmt.Errorf("%w: %v", ErrUnavailable, err)
-	}
-	if resp.StatusCode >= 200 && resp.StatusCode < 300 {
-		return nil
-	}
-	var errResp struct {
-		Code    string `json:"code"`
-		Message string `json:"message"`
-	}
-	_ = json.Unmarshal(body, &errResp)
-	switch resp.StatusCode {
-	case http.StatusNotFound:
-		return ErrNotFound
-	case http.StatusForbidden:
-		return ErrPathEscape
-	case http.StatusRequestEntityTooLarge:
-		return ErrFileTooLarge
-	default:
-		if errResp.Message != "" {
-			return fmt.Errorf("%w: %s", ErrUnavailable, errResp.Message)
-		}
-		return fmt.Errorf("%w: status %d", ErrUnavailable, resp.StatusCode)
-	}
+	return decodeStorageResponse(resp, nil)
 }
 
 func (c *Client) doJSON(ctx context.Context, method, pathWithQuery string, reqBody any, respOut any) error {
@@ -223,38 +195,52 @@ func (c *Client) doJSON(ctx context.Context, method, pathWithQuery string, reqBo
 	}
 	defer resp.Body.Close()
 
+	return decodeStorageResponse(resp, respOut)
+}
+
+// decodeStorageResponse 统一解析文本请求与二进制上传的 JSON 回执。
+func decodeStorageResponse(resp *http.Response, respOut any) error {
 	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
 		return parseStorageError(resp.StatusCode, resp.Body)
 	}
 
-	if respOut == nil {
-		_, _ = io.Copy(io.Discard, io.LimitReader(resp.Body, 1024))
-		return nil
+	var envelope struct {
+		Code    int             `json:"code"`
+		Message string          `json:"message"`
+		Data    json.RawMessage `json:"data"`
 	}
-	if err := json.NewDecoder(resp.Body).Decode(respOut); err != nil {
+	if err := json.NewDecoder(resp.Body).Decode(&envelope); err != nil {
 		return fmt.Errorf("%w: decode response: %v", ErrUnavailable, err)
+	}
+	if envelope.Code != 0 || len(envelope.Data) == 0 || string(envelope.Data) == "null" {
+		return fmt.Errorf("%w: %s", ErrUnavailable, envelope.Message)
+	}
+	if respOut != nil {
+		if err := json.Unmarshal(envelope.Data, respOut); err != nil {
+			return fmt.Errorf("%w: decode data: %v", ErrUnavailable, err)
+		}
 	}
 	return nil
 }
 
 func parseStorageError(statusCode int, body io.Reader) error {
 	var errResp struct {
-		Code    string `json:"code"`
+		Code    int    `json:"code"`
 		Message string `json:"message"`
 	}
 	raw, _ := io.ReadAll(io.LimitReader(body, 2048))
 	_ = json.Unmarshal(raw, &errResp)
 
 	switch {
-	case statusCode == http.StatusUnauthorized || errResp.Code == "UNAUTHORIZED":
+	case statusCode == http.StatusUnauthorized:
 		return ErrUnauthorized
-	case statusCode == http.StatusForbidden || errResp.Code == "PATH_ESCAPE":
+	case statusCode == http.StatusForbidden:
 		return ErrPathEscape
-	case statusCode == http.StatusNotFound || errResp.Code == "NOT_FOUND":
+	case statusCode == http.StatusNotFound:
 		return ErrNotFound
-	case statusCode == http.StatusRequestEntityTooLarge || errResp.Code == "FILE_TOO_LARGE":
+	case statusCode == http.StatusRequestEntityTooLarge:
 		return ErrFileTooLarge
-	case errResp.Code == "NOT_REGULAR_FILE":
+	case statusCode == http.StatusUnsupportedMediaType:
 		return ErrNotRegularFile
 	case statusCode == http.StatusBadRequest:
 		if errResp.Message != "" {

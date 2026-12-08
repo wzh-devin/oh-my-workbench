@@ -29,7 +29,7 @@ export function AgentApproval({
           role="group"
           aria-label="待确认操作"
           aria-live="polite"
-          className={styles.checkpointCard}
+          className={`${styles.checkpointCard} flex min-h-0 flex-col`}
           initial={reduced ? { opacity: 0 } : { opacity: 0, y: 8 }}
           animate={{ opacity: 1, y: 0 }}
           exit={
@@ -43,7 +43,7 @@ export function AgentApproval({
           }
           transition={reduced ? { duration: 0 } : motionTokens.spring.smooth}
         >
-          <div className={styles.checkpointHead}>
+          <div className={`${styles.checkpointHead} shrink-0`}>
             <button
               type="button"
               className={styles.checkpointTrigger}
@@ -89,6 +89,7 @@ export function AgentApproval({
             {expanded && pending.items.length > 0 && (
               <motion.div
                 key="checkpoint-body"
+                className="flex min-h-0 flex-col"
                 initial={reduced ? { opacity: 0 } : { opacity: 0, height: 0 }}
                 animate={{ opacity: 1, height: "auto" }}
                 exit={
@@ -105,7 +106,11 @@ export function AgentApproval({
                 }
                 style={{ overflow: "hidden" }}
               >
-                <ul className={styles.checkpointList}>
+                <ul
+                  aria-label="操作清单"
+                  tabIndex={0}
+                  className="flex min-h-0 flex-col gap-1 overflow-y-auto text-sm"
+                >
                   {pending.items.map((item, index) => (
                     <li key={`${index}-${item}`} className="flex gap-2">
                       <span
@@ -114,7 +119,7 @@ export function AgentApproval({
                       >
                         •
                       </span>
-                      <span className="min-w-0 [overflow-wrap:anywhere]">
+                      <span className="min-w-0 [overflow-wrap:anywhere] whitespace-pre-wrap">
                         {item}
                       </span>
                     </li>

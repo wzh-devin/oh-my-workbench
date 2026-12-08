@@ -1,4 +1,5 @@
 import { useLayoutEffect, useMemo, useRef } from "react"
+import { WORKSPACE_TOOL_NAME } from "@workbench/agent-tools/enums"
 import {
   FilePenLineIcon,
   FileSpreadsheetIcon,
@@ -10,6 +11,7 @@ import {
   SquareCodeIcon,
   TableIcon,
   TerminalIcon,
+  Trash2Icon,
   WrenchIcon,
 } from "lucide-react"
 import { motion, useReducedMotion } from "motion/react"
@@ -95,15 +97,18 @@ const STARTERS = [
 
 function resolveToolIcon(name: string) {
   switch (name) {
-    case "list_files":
+    case WORKSPACE_TOOL_NAME.LIST_FILES:
       return FolderIcon
-    case "read_file":
+    case WORKSPACE_TOOL_NAME.READ_FILE:
       return FileTextIcon
-    case "write_file":
+    case WORKSPACE_TOOL_NAME.WRITE_FILE:
+    case WORKSPACE_TOOL_NAME.EDIT_FILE:
       return FilePenLineIcon
-    case "run_command":
+    case WORKSPACE_TOOL_NAME.DELETE_FILE:
+      return Trash2Icon
+    case WORKSPACE_TOOL_NAME.RUN_COMMAND:
       return TerminalIcon
-    case "office_parse":
+    case WORKSPACE_TOOL_NAME.OFFICE_PARSE:
       return FileSpreadsheetIcon
     default:
       return WrenchIcon
@@ -205,8 +210,9 @@ export function AgentConversation({
       : (active?.messages ?? [])
   const count = messages.length
   // 按消息时间顺序一次遍历，既为 write_file 还原准确的修改前快照，又为正文中文件链接提供零延迟预览缓存。
-  const { timelinesByMessageId, knownFiles } = useMemo(() => {
+  const { timelinesByMessageId, knownFiles, filePaths } = useMemo(() => {
     const snapshots = new Map<string, string>()
+    const paths = new Set<string>()
     const timelines = new Map<
       string,
       ReturnType<typeof partitionMessageTimeline>
@@ -216,7 +222,7 @@ export function AgentConversation({
       if (active?.saved && message.rawParts) {
         timelines.set(
           message.id,
-          partitionMessageTimeline(message.rawParts, snapshots)
+          partitionMessageTimeline(message.rawParts, snapshots, paths)
         )
       } else {
         timelines.set(message.id, {
@@ -225,7 +231,11 @@ export function AgentConversation({
         })
       }
     }
-    return { timelinesByMessageId: timelines, knownFiles: snapshots }
+    return {
+      timelinesByMessageId: timelines,
+      knownFiles: snapshots,
+      filePaths: paths,
+    }
   }, [active?.saved, messages])
   const activeRunId = isLiveSession ? live.activeRun?.id : undefined
   const executionIndex = activeRunId
@@ -376,6 +386,7 @@ export function AgentConversation({
           <AgentMarkdownProvider
             workspaceId={resolvedWorkspaceId}
             knownFiles={knownFiles}
+            filePaths={filePaths}
             onPreview={onPreview}
           >
           <div className={chatStyles.thread}>
@@ -611,7 +622,7 @@ export function AgentConversation({
         className={cn(
           "mx-auto flex w-full max-w-3xl shrink-0 flex-col gap-6 p-4 sm:p-6",
           !count && "my-auto lg:pb-16",
-          activeExecution && "max-h-full"
+          (activeExecution || live.pendingApproval) && "max-h-full"
         )}
       >
         {active.saved && live.loading && (
@@ -665,21 +676,23 @@ export function AgentConversation({
             onApprove={() => void live.resolveApproval(true)}
             onReject={() => void live.resolveApproval(false)}
           />
-          <AgentComposer
-            key={active.id}
-            inputRef={input}
-            onPreview={onPreview}
-            executionPlan={activeExecution?.planSteps && {
-              id: activeExecution.id,
-              steps: activeExecution.planSteps.map((step, index) => ({
-                ...step,
-                toolActivity: renderPlanTools(index + 1),
-              })),
-              goal: planGoal,
-              footerActivity: renderPlanTools(0),
-              collapsedSummary: unattributedSummary,
-            }}
-          />
+          <div className={live.pendingApproval ? "shrink-0" : "contents"}>
+            <AgentComposer
+              key={active.id}
+              inputRef={input}
+              onPreview={onPreview}
+              executionPlan={activeExecution?.planSteps && {
+                id: activeExecution.id,
+                steps: activeExecution.planSteps.map((step, index) => ({
+                  ...step,
+                  toolActivity: renderPlanTools(index + 1),
+                })),
+                goal: planGoal,
+                footerActivity: renderPlanTools(0),
+                collapsedSummary: unattributedSummary,
+              }}
+            />
+          </div>
         </div>
         {!count && !compact && (
           <motion.div

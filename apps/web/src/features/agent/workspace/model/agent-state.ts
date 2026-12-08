@@ -1,5 +1,17 @@
 import { z } from "zod"
+import { WORKSPACE_TOOL_NAME } from "@workbench/agent-tools/enums"
 import type { ToolPart } from "@/components/ai-elements/tool"
+
+/** 工具过程与审批卡共用显示名称。 */
+export const TOOL_TITLES: Record<string, string> = {
+  [WORKSPACE_TOOL_NAME.LIST_FILES]: "列出目录",
+  [WORKSPACE_TOOL_NAME.READ_FILE]: "读取文件",
+  [WORKSPACE_TOOL_NAME.WRITE_FILE]: "写入文件",
+  [WORKSPACE_TOOL_NAME.EDIT_FILE]: "编辑文件",
+  [WORKSPACE_TOOL_NAME.DELETE_FILE]: "删除文件",
+  [WORKSPACE_TOOL_NAME.RUN_COMMAND]: "执行命令",
+  [WORKSPACE_TOOL_NAME.OFFICE_PARSE]: "解析文档",
+}
 
 export const REASONING_EFFORTS = [
   "off",
@@ -123,7 +135,7 @@ export type AgentToolCall = {
   command?: string
   state: ToolPart["state"]
   output?: AgentToolOutput
-  readFile?: { name: string; content: string }
+  readFile?: { name: string; content: string; partial?: boolean }
   fileChange?: {
     oldFile: { name: string; contents: string }
     newFile: { name: string; contents: string }

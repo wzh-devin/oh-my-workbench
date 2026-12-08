@@ -1,6 +1,6 @@
 # Quality gates (security, accessibility, scroll, self-checks)
 
-This is the **done gate**: before you call any ReUI work finished, call `get_audit_checklist` and pass every item below (plus the bar and the states in [layout.md](./layout.md)). Then run the self-checks, typecheck and lint, compare with [anti-patterns.md](./anti-patterns.md), and hand back in the 5 lines below.
+For a local change, check the affected behavior and the relevant security, accessibility, layout and design rules below. Run the applicable type or lint checks for code changes. For a new screen, structural redesign or explicit design audit, also check the [reachable states](./layout.md#states-and-responsive) and [anti-patterns](./anti-patterns.md). Use `get_audit_checklist` when available. If it is unavailable, complete the local audit and mention that limitation.
 
 ## Security
 
@@ -25,7 +25,7 @@ This is the **done gate**: before you call any ReUI work finished, call `get_aud
 
 ## Self-checks
 
-After every UI edit, run these with ripgrep on `<files>`: each file you wrote or changed, by path, never `components/ui` or `components/reui`. A clean check prints nothing; a hit prints `file:line:code`. The last filter drops comment lines.
+When the change affects one of the rules below, run the corresponding search on the completed diff's files. Exclude installed `components/ui` and `components/reui` files from these consumer-code searches. A clean search prints nothing. The last filter drops comment lines.
 
 ```sh
 # C1 banned motion: transition-all, bare or paint transitions, layout keys, bounce, overshoot, scale 0, hover and tap gestures, will-change
@@ -42,13 +42,13 @@ rg -nH '<table\b|<select\b|fixed inset-0|from ["\x27]framer-motion|Math\.random\
 rg -nH '\basChild\b' <files> | rg -v ':[0-9]+:\s*(//|/\*|\*(\s|/|$)|\{/\*)'
 ```
 
-Fix every hit, run again, stop after the second run and list what is left with file and line. A C4 hit stays only when a comment in the file says why. These also stay, named on hand-back line 2: C1 on the motion.md sidebar row or on will-change set in a drag handler and removed when it ends; C2 on a media hover zoom; `Math.min(i, 5) * 0.05`.
+Fix violations introduced by the change, rerun the affected checks and report unresolved findings with their locations. A C4 hit stays only when a comment in the file says why. Document applicable exceptions in the result: C1 on the motion.md sidebar row or on will-change set in a drag handler and removed when it ends; C2 on a media hover zoom; `Math.min(i, 5) * 0.05`.
 
-No `rg` (a missing one also prints nothing): run each first pattern with your own search tool, skipping comment lines. No shell: read each changed file for what each `#` line names.
+If `rg` is unavailable, run the applicable patterns with another search tool, skipping comment lines. Without a shell, inspect the affected files for the applicable rules.
 
 ## Hand-back
 
-End your reply with these 5 lines:
+For local changes, summarize the relevant checks and any unresolved issues. For a full audit, report the following:
 
 1. Installed: each item with its `previewUrl`.
 2. Motion: each animated element and its [motion.md](./motion.md) table row, or "none".

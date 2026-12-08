@@ -24,6 +24,7 @@
     "@pierre/diffs": "^1.6.4",
     "@tanstack/react-table": "^9.2.6",
     "@tanstack/react-virtual": "^3.14.13",
+    "@workbench/agent-tools": "workspace:*",
     "@xyflow/react": "^12.12.0",
     "ai": "^6.0.326",
     "class-variance-authority": "^0.7.1",

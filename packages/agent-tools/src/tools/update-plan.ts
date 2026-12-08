@@ -34,13 +34,11 @@ export function updatePlan(
   return {
     name: PLAN_TOOL_NAME.UPDATE_PLAN,
     label: "更新计划步骤",
-    description: [
-      "按计划中的序号汇报正在执行、已核实完成或失败的步骤。只在实际核实结果后标为完成。",
-      ...steps.map((title, index) => `${index + 1}. ${title}`),
-    ].join("\n"),
+    description:
+      "Report progress using the approved step numbers in the current request. Mark a step complete only after verifying its result.",
     parameters,
     executionMode: "sequential",
-    async execute(_id, input, signal) {
+    async execute(_toolCallId, input, signal) {
       if (
         input.steps.some(
           (step) => !Number.isInteger(step) || step < 1 || step > steps.length

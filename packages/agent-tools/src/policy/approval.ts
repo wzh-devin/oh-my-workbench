@@ -23,30 +23,36 @@ export type ApprovalRequester = (
   signal?: AbortSignal
 ) => Promise<ToolApprovalDecision>
 
-/** 高危工具集合：会改写工作区文件或执行任意 shell 命令。 */
 const HIGH_RISK_TOOLS = new Set<string>([
   WORKSPACE_TOOL_NAME.WRITE_FILE,
+  WORKSPACE_TOOL_NAME.EDIT_FILE,
+  WORKSPACE_TOOL_NAME.DELETE_FILE,
   WORKSPACE_TOOL_NAME.RUN_COMMAND,
 ])
 
-/** 判断指定工具在当前审批模式下是否需要人工确认。 */
+/** 删除与执行命令在 ASK、AUTO 下都需要审批。 */
 export function needApproval(toolName: string, mode: ApprovalMode): boolean {
   if (mode === APPROVAL_MODE.FULL) {
     return false
   }
+
   if (mode === APPROVAL_MODE.AUTO) {
-    return toolName === WORKSPACE_TOOL_NAME.RUN_COMMAND
+    return (
+      toolName === WORKSPACE_TOOL_NAME.RUN_COMMAND ||
+      toolName === WORKSPACE_TOOL_NAME.DELETE_FILE
+    )
   }
+
   return HIGH_RISK_TOOLS.has(toolName)
 }
 
-/** 装饰器：为工具集包装高危审批守卫，用户拒绝时抛错中止本次工具执行。 */
+/** 复用统一审批入口，缺少审批通道时不得放行高危操作。 */
 export function withApprovalPolicy<T extends AnyAgentTool>(
   tools: readonly T[],
   mode: ApprovalMode,
   requestApproval?: ApprovalRequester
 ): T[] {
-  if (mode === APPROVAL_MODE.FULL || !requestApproval) {
+  if (mode === APPROVAL_MODE.FULL) {
     return [...tools]
   }
 
@@ -54,9 +60,17 @@ export function withApprovalPolicy<T extends AnyAgentTool>(
     if (!needApproval(tool.name, mode)) {
       return tool
     }
+
     return {
       ...tool,
+
       async execute(toolCallId, params: unknown, signal, onUpdate) {
+        signal?.throwIfAborted()
+
+        if (!requestApproval) {
+          throw new Error("当前操作需要审批，但审批通道不可用")
+        }
+
         const decision = await requestApproval(
           {
             toolCallId,
@@ -65,9 +79,13 @@ export function withApprovalPolicy<T extends AnyAgentTool>(
           },
           signal
         )
+
+        signal?.throwIfAborted()
+
         if (!decision.approved) {
           throw new Error(decision.reason || "用户已拒绝执行该操作")
         }
+
         return tool.execute(toolCallId, params, signal, onUpdate)
       },
     }

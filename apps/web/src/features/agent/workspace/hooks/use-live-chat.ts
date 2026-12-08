@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "react"
+import { WORKSPACE_TOOL_NAME } from "@workbench/agent-tools/enums"
 import {
   chatApi,
   parseStreamEvent,
@@ -10,7 +11,7 @@ import {
   type ChatStreamEvent,
   type SessionDetail,
 } from "../api/chat-api"
-import type { AgentApprovalRequest } from "../model/agent-state"
+import { TOOL_TITLES, type AgentApprovalRequest } from "../model/agent-state"
 
 type PendingApprovalState = AgentApprovalRequest & {
   runId: string
@@ -165,32 +166,6 @@ const STREAM_EVENT_TYPES = [
   "run.interrupted",
 ] as const
 
-const TOOL_TITLES: Record<string, string> = {
-  list_files: "列出目录",
-  read_file: "读取文件",
-  write_file: "写入文件",
-  run_command: "执行命令",
-  office_parse: "解析文档",
-}
-
-function parseToolDetail(argsJson?: string): string | undefined {
-  if (!argsJson) return undefined
-  try {
-    const parsed = JSON.parse(argsJson) as Record<string, unknown>
-    const raw =
-      typeof parsed.command === "string"
-        ? parsed.command
-        : typeof parsed.path === "string"
-          ? parsed.path
-          : ""
-    const trimmed = raw.trim()
-    if (!trimmed) return undefined
-    return trimmed.length > 80 ? `${trimmed.slice(0, 80)}…` : trimmed
-  } catch {
-    return undefined
-  }
-}
-
 /** 快照与实时事件共用待审批项的展示映射。 */
 function formatApproval(
   runId: string,
@@ -203,13 +178,42 @@ function formatApproval(
 ): PendingApprovalState {
   const toolName = approval.toolName ?? "tool"
   const label = TOOL_TITLES[toolName] ?? toolName
-  const detail = parseToolDetail(approval.argsJson)
+  let items = [label]
+  try {
+    const args = JSON.parse(approval.argsJson ?? "{}") as Record<
+      string,
+      unknown
+    >
+    if (
+      toolName === WORKSPACE_TOOL_NAME.DELETE_FILE &&
+      Array.isArray(args.paths)
+    ) {
+      items = [
+        `删除 ${args.paths.length} 项；${args.recursive === true ? "递归删除目录及其内容" : "仅删除文件和空目录"}`,
+        ...args.paths.map((path) => String(path)),
+      ]
+    } else if (toolName === WORKSPACE_TOOL_NAME.EDIT_FILE) {
+      items = [
+        `文件：${args.path}`,
+        `原文：${args.oldText}`,
+        `替换为：${args.newText}`,
+        `版本：${args.version}`,
+      ]
+    } else if (typeof args.command === "string") {
+      items = [args.command]
+    } else if (typeof args.path === "string") {
+      items = [`文件：${args.path}`]
+    }
+  } catch {
+    // 保留原始参数供用户检查，不能将损坏参数显示成一个无范围的操作。
+    items = [approval.argsJson || label]
+  }
   return {
     id: approval.id,
     runId,
     toolCallId: approval.toolCallId,
     title: `确认${label}`,
-    items: detail ? [`${label}：${detail}`] : [label],
+    items,
     approveLabel: "允许执行",
     rejectLabel: "拒绝",
   }
@@ -311,7 +315,12 @@ function applyStreamEvent(
       let nextPart: ChatMessagePart
       if (event.type === "tool.preparing") {
         if (existing) return item
-        nextPart = { type: "tool_call", toolCallId, toolName, status: "preparing" }
+        nextPart = {
+          type: "tool_call",
+          toolCallId,
+          toolName,
+          status: "preparing",
+        }
       } else if (event.type === "tool.start") {
         nextPart = {
           type: "tool_call",
@@ -377,7 +386,11 @@ function applyStreamEvent(
     return {
       ...base,
       messages: previous.messages.map((item) => {
-        if (item.runId !== event.runId || item.role !== "assistant" || !item.planSteps?.[step - 1]) {
+        if (
+          item.runId !== event.runId ||
+          item.role !== "assistant" ||
+          !item.planSteps?.[step - 1]
+        ) {
           return item
         }
         return {
@@ -414,7 +427,8 @@ function applyStreamEvent(
   // 终态事件：收敛助手消息状态、记录耗时并清理活动 Run。
   const finalStatus = event.type.replace("run.", "")
   const fallbackText = event.data?.text
-  const isPlan = event.type === "run.completed" && event.data?.planReady === true
+  const isPlan =
+    event.type === "run.completed" && event.data?.planReady === true
   const messageId = resolveAssistantMessageId(previous.messages, event)
   const startedAt = previous.runStartedAtByMessage[messageId]
   const resolvedDurationMs =
@@ -429,7 +443,8 @@ function applyStreamEvent(
       (item.runId === event.runId && item.role === "assistant")
     if (!matched) return item
     const settledParts: ChatMessagePart[] = item.parts.map((part) =>
-      part.type === "tool_call" && (part.status === "running" || part.status === "preparing")
+      part.type === "tool_call" &&
+      (part.status === "running" || part.status === "preparing")
         ? { ...part, status: "interrupted" }
         : part
     )

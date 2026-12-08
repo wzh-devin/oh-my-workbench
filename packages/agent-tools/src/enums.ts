@@ -3,12 +3,23 @@ export const WORKSPACE_TOOL_NAME = {
   LIST_FILES: "list_files",
   READ_FILE: "read_file",
   WRITE_FILE: "write_file",
+  DELETE_FILE: "delete_file",
+  EDIT_FILE: "edit_file",
   RUN_COMMAND: "run_command",
   OFFICE_PARSE: "office_parse",
 } as const
 
 export type WorkspaceToolName =
   (typeof WORKSPACE_TOOL_NAME)[keyof typeof WORKSPACE_TOOL_NAME]
+
+/** 模型可见的分页预算，与存储接口约束保持一致。 */
+export const WORKSPACE_LIMITS = {
+  PAGE_ENTRIES: 50,
+  MAX_PAGE_ENTRIES: 200,
+  PAGE_BYTES: 8192,
+  MIN_PAGE_BYTES: 256,
+  MAX_PAGE_BYTES: 32768,
+} as const
 
 /** Office / PDF 文档解析模式。 */
 export const OFFICE_PARSE_MODE = {

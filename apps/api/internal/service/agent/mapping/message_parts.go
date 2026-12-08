@@ -203,9 +203,9 @@ func ContextParts(raw json.RawMessage) ([]agent_dto.ContextPart, error) {
 		case agent_domain.PartTypeFile:
 			result = append(result, agent_dto.ContextPart{Type: agent_domain.PartTypeText, Text: formatFileContextPrompt(part)})
 		case agent_domain.PartTypeTextFile:
-			result = append(result, agent_dto.ContextPart{Type: agent_domain.PartTypeText, Text: "文件 " + part.Name + ":\n" + text})
+			result = append(result, agent_dto.ContextPart{Type: agent_domain.PartTypeText, Text: "File " + part.Name + ":\n" + text})
 		case agent_domain.PartTypePageReference:
-			result = append(result, agent_dto.ContextPart{Type: agent_domain.PartTypeText, Text: "页面引用 " + part.Name + ": " + part.Href})
+			result = append(result, agent_dto.ContextPart{Type: agent_domain.PartTypeText, Text: "Page reference " + part.Name + ": " + part.Href})
 		case agent_domain.PartTypeToolCall:
 			// 工具调用轨迹仅用于界面回放，不作为历史纯文本上下文重复送入模型。
 			continue
@@ -223,15 +223,15 @@ func formatFileContextPrompt(part StoredPart) string {
 		switch {
 		case strings.HasPrefix(strings.ToLower(part.MediaType), "image/") ||
 			ext == ".png" || ext == ".jpg" || ext == ".jpeg" || ext == ".webp" || ext == ".gif":
-			return fmt.Sprintf("用户上传了图片附件 %s，位于工作区路径 %s。", part.Name, part.Path)
+			return fmt.Sprintf("The user uploaded an image: %s\nWorkspace path: %s", part.Name, part.Path)
 		case ext == ".docx" || ext == ".xlsx" || ext == ".pptx" || ext == ".pdf":
-			return fmt.Sprintf("用户上传了文档附件 %s，位于工作区路径 %s，请调用 office_parse 工具解析。", part.Name, part.Path)
+			return fmt.Sprintf("The user uploaded a document: %s\nWorkspace path: %s\nUse office_parse to parse it.", part.Name, part.Path)
 		default:
-			return fmt.Sprintf("用户上传了文件附件 %s，位于工作区路径 %s，请调用 read_file 工具读取。", part.Name, part.Path)
+			return fmt.Sprintf("The user uploaded a file: %s\nWorkspace path: %s\nUse read_file to read it.", part.Name, part.Path)
 		}
 	}
 	if part.Text != nil && *part.Text != "" {
-		return "文件 " + part.Name + ":\n" + *part.Text
+		return "File " + part.Name + ":\n" + *part.Text
 	}
-	return "用户上传了附件 " + part.Name
+	return "The user uploaded an attachment: " + part.Name
 }
