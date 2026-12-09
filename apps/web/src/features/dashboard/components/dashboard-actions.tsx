@@ -22,7 +22,7 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu"
 
-import { type WorkflowRecord } from "./data"
+import { type WorkflowRecord } from "../model/data"
 
 const SUCCESS_ICON = (
   <CircleCheckIcon className="size-4 text-success" aria-hidden="true" />

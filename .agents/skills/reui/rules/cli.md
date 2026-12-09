@@ -64,7 +64,7 @@ bunx --bun shadcn@latest add @reui/<name> --yes # bun
 - **Always pass `--yes`** so the CLI does not block on confirmation prompts.
 - **Do NOT pass `--overwrite` by default.** If the CLI reports an existing file, read the output and resolve deliberately: install under a different name, adjust the path, or ask the user. Only use `--overwrite` when the user explicitly wants to replace a file.
 - **Preview first when touching an existing project**: `npx shadcn@latest add @reui/<name> --dry-run` shows what would change; `--diff <file>` shows a specific file's diff. Use these before overwriting.
-- Run from the **project root** so `components.json` and `.env.local` are found.
+- Run the CLI in the app directory containing `components.json` (`apps/web/` in this repository).
 
 ## Free vs premium boundary
 

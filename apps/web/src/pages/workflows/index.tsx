@@ -1,4 +1,4 @@
-import { Workflows } from "@/features/workflows/components/workflows"
+import { Workflows } from "@/features/workflow/list/components/workflows"
 
 export default function Page() {
   return (

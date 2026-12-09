@@ -14,7 +14,7 @@ import {
   SelectGroup,
   SelectItem,
 } from "@/components/ui/select"
-import type { Draft, NoteContent, Notebook } from "../model"
+import type { Draft, NoteContent, Notebook } from "../model/model"
 
 /** 逗号输入保留用户的编辑文本，解析后的标签直接进入原有保存队列。 */
 export function NoteMetadata({

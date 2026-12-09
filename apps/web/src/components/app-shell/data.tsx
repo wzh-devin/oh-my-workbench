@@ -72,6 +72,13 @@ export const NAV_ITEMS: NavItem[] = [
     pageActions: true,
   },
   {
+    id: "agent",
+    label: "Agent",
+    href: "/agent",
+    icon: <BotIcon aria-hidden="true" />,
+    pageActions: true,
+  },
+  {
     id: "todos",
     label: "Todo",
     href: "/todos",
@@ -141,6 +148,7 @@ export const NAV_ITEMS: NavItem[] = [
 
 // Each section uses the shared inner sidebar or supplies its own panel.
 export const INNER_NAV: Record<string, InnerNavData> = {
+  agent: { sections: [], pagePanel: "Agent 会话" },
   notes: { sections: [], pagePanel: "记事本分类" },
   todos: { sections: [], pagePanel: "待办清单" },
   mail: { sections: [], pagePanel: "邮箱分类" },

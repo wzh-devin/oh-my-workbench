@@ -53,23 +53,23 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu"
-import { ConnectionsTable } from "@/features/workbench/connections-table"
+import { ConnectionsTable } from "@/features/workbench/components/connections-table"
 import {
   Choice,
   EmptyState,
   WorkbenchScreen,
-} from "@/features/workbench/components"
-import { ConnectionDialog } from "@/features/workbench/dialogs"
-import { formatSize, type StorageConnection } from "@/features/workbench/model"
+} from "@/features/workbench/components/components"
+import { ConnectionDialog } from "@/features/workbench/components/dialogs"
+import { formatSize, type StorageConnection } from "@/features/workbench/model/model"
 import {
   RecordsGrid,
   type RecordColumn,
-} from "@/features/workbench/records-grid"
+} from "@/features/workbench/components/records-grid"
 import {
   downloadAsset,
   refreshConnection,
   useWorkbench,
-} from "@/features/workbench/store"
+} from "@/features/workbench/model/store"
 import {
   assetEntries,
   assetHref,
@@ -77,12 +77,12 @@ import {
   folderTrail,
   trashedEntryIds,
   type AssetEntry,
-} from "../asset-rules"
-import { recordOpened, starEntries, retryAssetThumbnail } from "../store"
-import { useAssetOperations } from "../use-asset-operations"
-import { droppedFiles } from "../file-drop"
+} from "../model/asset-rules"
+import { recordOpened, starEntries, retryAssetThumbnail } from "../model/store"
+import { useAssetOperations } from "../hooks/use-asset-operations"
+import { droppedFiles } from "../model/file-drop"
 import type { DataGridFeatures } from "@/components/reui/data-grid/data-grid"
-import { fileNameParts } from "../file-name"
+import { fileNameParts } from "../model/file-name"
 import { InlineRename, type RenameDraft } from "./inline-rename"
 import { AssetActions } from "./asset-actions"
 import { AssetThumbnail } from "./asset-thumbnail"
@@ -93,26 +93,26 @@ import {
   type AssetAction,
 } from "./asset-dialogs"
 import { AssetNavigation } from "./asset-navigation"
-import { AssetPreview } from "./asset-preview"
-import { UploadDialog } from "./upload-dialog"
-import { UploadTransfers } from "./upload-transfers"
+import { AssetPreview } from "./preview/asset-preview"
+import { UploadDialog } from "./upload/upload-dialog"
+import { UploadTransfers } from "./upload/upload-transfers"
 import { Skeleton } from "@/components/ui/skeleton"
 import {
   useAssets,
   loadAssets,
   rememberEntries,
   deleteAssetView,
-} from "../store"
-import { useAssetQuery } from "../use-asset-query"
+} from "../model/store"
+import { useAssetQuery } from "../hooks/use-asset-query"
 import { VirtualAssetGrid } from "./virtual-asset-grid"
-import { assetRuleFields, assetQueryToRule } from "../view-rules"
+import { assetRuleFields, assetQueryToRule } from "../model/view-rules"
 import { AssetImportDialog } from "./import-dialog"
 import { AssetViewDialog } from "./view-dialog"
-import { assetApi } from "../api"
-import type { AssetView } from "../model"
-import { DeleteConfirm } from "@/features/workbench/dialogs"
+import { assetApi } from "../api/api"
+import type { AssetView } from "../model/model"
+import { DeleteConfirm } from "@/features/workbench/components/dialogs"
 
-export { assetKind } from "../asset-rules"
+export { assetKind } from "../model/asset-rules"
 const VIEW_NAMES: Record<string, string> = {
   files: "全部文件",
   recent: "最近访问",

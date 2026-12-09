@@ -6,9 +6,9 @@ import {
   InputGroupInput,
   InputGroupText,
 } from "@/components/ui/input-group"
-import { assetName, type AssetEntry } from "../asset-rules"
-import { fileNameParts } from "../file-name"
-import { renameEntry } from "../store"
+import { assetName, type AssetEntry } from "../model/asset-rules"
+import { fileNameParts } from "../model/file-name"
+import { renameEntry } from "../model/store"
 
 export type RenameDraft = {
   id: string

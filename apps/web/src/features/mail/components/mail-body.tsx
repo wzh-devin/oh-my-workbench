@@ -1,6 +1,6 @@
 import { useMemo } from "react"
 import { ScrollArea } from "@/components/ui/scroll-area"
-import { buildMailDocument } from "../mail-document"
+import { buildMailDocument } from "../model/mail-document"
 
 /** HTML 只进入无脚本、无同源权限的隔离文档；邮件样式不能影响工作台。 */
 export function MailBody({

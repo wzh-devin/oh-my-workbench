@@ -10,6 +10,7 @@ import tseslint from "typescript-eslint"
 export default defineConfig([
   globalIgnores([
     "**/dist/**",
+    "apps/agent-runtime/src/transport/grpc/gen/**",
     "**/coverage/**",
     ".next/**",
     "apps/web/src/components/ui/**",
@@ -55,9 +56,5 @@ export default defineConfig([
       "react/prop-types": "off",
       "react/jsx-no-target-blank": "off",
     },
-  },
-  {
-    files: ["**/*.test.{ts,tsx}", "**/test/**"],
-    languageOptions: { globals: globals.vitest },
   },
 ])

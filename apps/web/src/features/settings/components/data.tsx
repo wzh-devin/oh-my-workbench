@@ -1,7 +1,6 @@
 import type { ReactNode } from "react"
 import {
   BellIcon,
-  BotIcon,
   NetworkIcon,
   SettingsIcon,
   ShieldCheckIcon,
@@ -9,7 +8,7 @@ import {
 } from "lucide-react"
 
 export type SettingsPanelValue =
-  "general" | "profile" | "notifications" | "security" | "proxy" | "models"
+  "general" | "profile" | "notifications" | "security" | "proxy"
 export type SettingsItem = {
   value: SettingsPanelValue
   label: string
@@ -50,11 +49,6 @@ export const SETTINGS_SECTIONS: SettingsSection[] = [
         value: "proxy",
         label: "网络代理",
         icon: <NetworkIcon aria-hidden="true" />,
-      },
-      {
-        value: "models",
-        label: "模型",
-        icon: <BotIcon aria-hidden="true" />,
       },
     ],
   },

@@ -18,7 +18,7 @@ import {
   CASCADER_SCROLL_CLASS,
   warnCascaderOnce,
 } from "@/components/reui/cascader/cascader-lib"
-import { Combobox as ComboboxPrimitive } from "@base-ui/react"
+import { Combobox as combobox_primitive } from "@base-ui/react"
 
 import { cn } from "cn"
 import { ScrollArea } from "@/components/ui/scroll-area"
@@ -239,9 +239,9 @@ function CascaderColumnPanel({
   // The active column IS the Combobox list: only rows inside `Combobox.List`
   // reach the CompositeList, arrow-key navigation and `aria-activedescendant`.
   const body = column.active ? (
-    <ComboboxPrimitive.List {...shared} className={rowsClass}>
+    <combobox_primitive.List {...shared} className={rowsClass}>
       {rows}
-    </ComboboxPrimitive.List>
+    </combobox_primitive.List>
   ) : (
     // A named `group`, not a second listbox competing with the active column.
     <div {...shared} role="group" className={rowsClass}>

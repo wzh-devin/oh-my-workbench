@@ -23,7 +23,7 @@ import {
   inviteSchema,
   type InviteValues,
   NEW_INVITE_ROW,
-} from "./invite-schema"
+} from "../model/invite-schema"
 import { MemberInviteRow } from "./member-invite-row"
 
 /**

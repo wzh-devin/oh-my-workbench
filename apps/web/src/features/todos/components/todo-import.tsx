@@ -3,9 +3,9 @@ import { z } from "zod"
 import { toast } from "sonner"
 import { DownloadIcon } from "lucide-react"
 import { DropdownMenuItem } from "@/components/ui/dropdown-menu"
-import { WORKBENCH_STORAGE_KEY } from "@/features/workbench/store"
-import { todoSchema } from "../model"
-import { importTodos, useTodos } from "../store"
+import { WORKBENCH_STORAGE_KEY } from "@/features/workbench/model/store"
+import { todoSchema } from "../model/model"
+import { importTodos, useTodos } from "../model/store"
 
 const legacySchema = z.object({
   todoLists: z.array(

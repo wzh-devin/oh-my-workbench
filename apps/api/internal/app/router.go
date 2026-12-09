@@ -1,27 +1,40 @@
 package app
 
 import (
+	"context"
 	"net/http"
 	"net/url"
 	"strings"
+	"time"
 
 	"github.com/gin-gonic/gin"
 
-	agent_handler "github.com/devin/oh-my-workbench/api/internal/modules/agent/handler"
-	assethandler "github.com/devin/oh-my-workbench/api/internal/modules/assets/handler"
-	authhandler "github.com/devin/oh-my-workbench/api/internal/modules/auth/handler"
-	mailhandler "github.com/devin/oh-my-workbench/api/internal/modules/mail/handler"
-	notehandler "github.com/devin/oh-my-workbench/api/internal/modules/notes/handler"
-	settingshandler "github.com/devin/oh-my-workbench/api/internal/modules/settings/handler"
-	todohandler "github.com/devin/oh-my-workbench/api/internal/modules/todos/handler"
-	workbenchhandler "github.com/devin/oh-my-workbench/api/internal/modules/workbench/handler"
 	"github.com/devin/oh-my-workbench/api/internal/platform/logging"
+	"github.com/devin/oh-my-workbench/api/internal/repository"
+	agent_router "github.com/devin/oh-my-workbench/api/internal/router/agent"
+	asset_router "github.com/devin/oh-my-workbench/api/internal/router/assets"
+	auth_router "github.com/devin/oh-my-workbench/api/internal/router/auth"
+	mail_router "github.com/devin/oh-my-workbench/api/internal/router/mail"
+	note_router "github.com/devin/oh-my-workbench/api/internal/router/notes"
+	settings_router "github.com/devin/oh-my-workbench/api/internal/router/settings"
+	todo_router "github.com/devin/oh-my-workbench/api/internal/router/todos"
+	workbench_router "github.com/devin/oh-my-workbench/api/internal/router/workbench"
+	agent_service "github.com/devin/oh-my-workbench/api/internal/service/agent"
+	agent_chat "github.com/devin/oh-my-workbench/api/internal/service/agent/chat"
+	asset_service "github.com/devin/oh-my-workbench/api/internal/service/assets"
+	auth_service "github.com/devin/oh-my-workbench/api/internal/service/auth"
+	mail_service "github.com/devin/oh-my-workbench/api/internal/service/mail"
+	note_service "github.com/devin/oh-my-workbench/api/internal/service/notes"
+	settings_service "github.com/devin/oh-my-workbench/api/internal/service/settings"
+	todo_service "github.com/devin/oh-my-workbench/api/internal/service/todos"
+	workbench_service "github.com/devin/oh-my-workbench/api/internal/service/workbench"
+	workspace_service "github.com/devin/oh-my-workbench/api/internal/service/workspace"
 	"github.com/devin/oh-my-workbench/api/internal/shared/response"
 )
 
-// newRouter 只注册中间件与路由，业务依赖统一由 newServices 创建。
-func newRouter(services *Services) *gin.Engine {
-	handler := authhandler.NewHandler(services.Auth)
+func newRouter(repos *repository.Store, mailService *mail_service.Service, proxySettings *settings_service.ProxyService, systemSettings *settings_service.SystemService, signingKey string, agentService *agent_service.Service, chatService *agent_chat.Service, workspaceService *workspace_service.Service, assetServices ...*asset_service.Service) (*gin.Engine, error) {
+	accountService := auth_service.NewService(repos, signingKey)
+	accountRouter := auth_router.NewRouter(accountService)
 	r := gin.New()
 	r.Use(logging.HTTP())
 	_ = r.SetTrustedProxies([]string{"127.0.0.1", "::1"})
@@ -44,36 +57,39 @@ func newRouter(services *Services) *gin.Engine {
 		}
 		c.Next()
 	})
-	handler.RegisterRoutes(api.Group("/auth"))
-	handler.RegisterSecurityRoutes(api.Group("/account/security", handler.RequireSession))
+	accountRouter.RegisterRoutes(api.Group("/auth"))
+	agent_router.NewRouter(agentService).RegisterRoutes(api.Group("/agent", accountRouter.RequireSession))
+	agent_router.NewChatRouter(chatService).RegisterRoutes(api.Group("/agent", accountRouter.RequireSession))
+	if workspaceService != nil {
+		agent_router.NewWorkspaceRouter(workspaceService).RegisterRoutes(api.Group("/agent", accountRouter.RequireSession))
+	}
+	accountRouter.RegisterSecurityRoutes(api.Group("/account/security", accountRouter.RequireSession))
+	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
+	defer cancel()
+	noteService, err := note_service.NewService(ctx, repos, accountService)
+	if err != nil {
+		return nil, err
+	}
 	api.GET("/notes/health", func(c *gin.Context) {
-		if !services.Notes.Ready() {
+		if !noteService.Ready() {
 			c.Status(http.StatusServiceUnavailable)
 			return
 		}
 		c.Status(http.StatusNoContent)
 	})
-	notehandler.NewHandler(services.Notes).RegisterRoutes(api.Group("/notes", handler.RequireSession))
-	todoHandler := todohandler.NewHandler(services.Todos)
-	todoHandler.RegisterRoutes(api.Group("/todos", handler.RequireSession))
-	workbenchhandler.NewHandler(services.Workbench).RegisterRoutes(api.Group("/workbench", handler.RequireSession))
-	mailhandler.NewHandler(services.Mail).RegisterRoutes(api.Group("/mail", handler.RequireSession))
-	if services.Proxies != nil {
-		settingshandler.NewProxyHandler(services.Proxies).RegisterRoutes(api.Group("/settings/proxies", handler.RequireSession))
+	note_router.NewRouter(noteService).RegisterRoutes(api.Group("/notes", accountRouter.RequireSession))
+	todoRouter := todo_router.NewRouter(todo_service.NewService(repos))
+	todoRouter.RegisterRoutes(api.Group("/todos", accountRouter.RequireSession))
+	workbench_router.NewRouter(workbench_service.NewService(repos)).RegisterRoutes(api.Group("/workbench", accountRouter.RequireSession))
+	mail_router.NewRouter(mailService).RegisterRoutes(api.Group("/mail", accountRouter.RequireSession))
+	if proxySettings != nil {
+		settings_router.NewProxyRouter(proxySettings).RegisterRoutes(api.Group("/settings/proxies", accountRouter.RequireSession))
 	}
-	if services.System != nil {
-		settingshandler.NewSystemHandler(services.System).RegisterRoutes(api.Group("/settings/system", handler.RequireSession))
+	if systemSettings != nil {
+		settings_router.NewSystemRouter(systemSettings).RegisterRoutes(api.Group("/settings/system", accountRouter.RequireSession))
 	}
-	if services.Models != nil {
-		settingshandler.NewModelsHandler(services.Models).RegisterRoutes(api.Group("/settings/models", handler.RequireSession))
+	if len(assetServices) > 0 {
+		asset_router.NewRouter(assetServices[0]).RegisterRoutes(api.Group("/assets", accountRouter.RequireSession))
 	}
-	if services.Assets != nil {
-		assethandler.NewHandler(services.Assets).RegisterRoutes(api.Group("/assets", handler.RequireSession))
-	}
-	if services.Agent != nil {
-		agent_handler.NewHandler(services.Agent).RegisterRoutes(
-			api.Group("/agent", handler.RequireSession),
-		)
-	}
-	return r
+	return r, nil
 }

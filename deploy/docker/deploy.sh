@@ -45,8 +45,7 @@ docker login ghcr.io --username "$registry_user" --password-stdin
 
 "${compose[@]}" pull
 expected_id=$(docker image inspect "$image" --format '{{.Id}}')
-# Refuse missing/corrupt recovery keys before stopping the current application.
-"${compose[@]}" run --rm --no-deps notes-init
+# Validate persisted database keys before stopping the current application.
 "${compose[@]}" run --rm --no-deps --entrypoint /usr/local/bin/flowly-api app notes-key-check
 "${compose[@]}" down
 "${compose[@]}" up -d --no-build --pull never --wait --wait-timeout 180

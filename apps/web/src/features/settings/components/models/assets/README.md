@@ -1,3 +1,0 @@
-DeepSeek 标识来自 [官方品牌素材 ICON.svg](https://github.com/deepseek-ai/awesome-deepseek-integration/blob/main/docs/_logo%20svg/ICON.svg)，按原文件保存。使用遵循[官方品牌素材规范](https://github.com/deepseek-ai/awesome-deepseek-integration/blob/main/docs/_logo%20svg/guidelines.md)。仅用于识别用户实际配置的 DeepSeek API，未声明合作或背书。
-
-OpenAI 与 Anthropic 标识使用 [Lobe Icons](https://github.com/lobehub/lobe-icons) 的 [openai.svg](https://github.com/lobehub/lobe-icons/blob/master/packages/static-svg/icons/openai.svg) 和 [anthropic.svg](https://github.com/lobehub/lobe-icons/blob/master/packages/static-svg/icons/anthropic.svg)，保留原始路径与比例，许可见 lobe-icons-LICENSE。品牌商标分别归原权利人所有，仅用于识别服务商，不表示合作或背书。

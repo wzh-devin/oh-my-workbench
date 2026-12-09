@@ -15,16 +15,16 @@ import {
 import { toast } from "sonner"
 import { RuleFilters } from "@/components/shared/rule-filters"
 import { Button } from "@/components/ui/button"
-import { AssetApiError } from "../api"
+import { AssetApiError } from "../api/api"
 import { ViewFormDialog } from "@/components/shared/view-form-dialog"
-import { Choice } from "@/features/workbench/components"
-import type { AssetView } from "../model"
+import { Choice } from "@/features/workbench/components/components"
+import type { AssetView } from "../model/model"
 import {
   assetQueryToRule,
   assetRuleToQuery,
   assetRuleFields,
-} from "../view-rules"
-import { saveAssetView, useAssets, getAssets, loadAssets } from "../store"
+} from "../model/view-rules"
+import { saveAssetView, useAssets, getAssets, loadAssets } from "../model/store"
 
 export const ASSET_VIEW_ICONS = {
   files: FilesIcon,

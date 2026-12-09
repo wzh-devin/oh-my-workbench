@@ -32,8 +32,8 @@ import {
   DialogTitle,
   DialogFooter,
 } from "@/components/ui/dialog"
-import type { TodoPriority } from "../configuration"
-import { saveTodoPriorities, useTodos } from "../store"
+import type { TodoPriority } from "../model/configuration"
+import { saveTodoPriorities, useTodos } from "../model/store"
 
 const COLOR_LABELS: ColorPickerI18nOverrides = {
   labels: {

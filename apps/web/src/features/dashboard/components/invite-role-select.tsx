@@ -11,7 +11,7 @@ import {
   SelectValue,
 } from "@/components/ui/select"
 
-import { type InviteRoleId } from "./invite-schema"
+import { type InviteRoleId } from "../model/invite-schema"
 
 interface InviteRoleOption {
   value: InviteRoleId

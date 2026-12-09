@@ -1,0 +1,425 @@
+/* Arc Pro (uiarc.dev) ModelPicker 样式：单滑块高亮、平滑宽幅形变触发胶囊、双层子菜单与窄屏分页。 */
+.root {
+  display: inline-flex;
+  min-width: 0;
+  max-width: 100%;
+}
+
+/* 触发胶囊：锚定菜单，按压反馈用背景色而非缩放 */
+.trigger {
+  --arc-surface: var(--card);
+  --arc-surface-muted: color-mix(in oklab, var(--foreground) 6%, transparent);
+  --arc-surface-press: color-mix(in oklab, var(--foreground) 10%, transparent);
+  --arc-border-strong: color-mix(in oklab, var(--foreground) 20%, var(--border));
+
+  display: inline-flex;
+  max-width: 100%;
+  height: 32px;
+  align-items: center;
+  gap: 7px;
+  padding: 0 10px 0 10px;
+  border: 0;
+  border-radius: 9999px;
+  background: transparent;
+  color: var(--foreground);
+  font: inherit;
+  font-size: 13px;
+  letter-spacing: -0.01em;
+  cursor: pointer;
+  transition: background-color 120ms cubic-bezier(0.2, 0, 0, 1),
+    color 160ms cubic-bezier(0.2, 0, 0, 1);
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .trigger:hover {
+    background: var(--arc-surface-muted);
+  }
+}
+
+.trigger[data-popup-open] {
+  background: var(--arc-surface-muted);
+}
+
+.trigger:active {
+  background: var(--arc-surface-press);
+}
+
+.triggerMark {
+  position: relative;
+  display: inline-grid;
+  width: 16px;
+  height: 16px;
+  flex: none;
+  place-items: center;
+}
+
+.triggerMarkLayer {
+  display: grid;
+  grid-area: 1 / 1;
+  place-items: center;
+}
+
+.triggerText {
+  position: relative;
+  display: inline-flex;
+  min-width: 0;
+  overflow-x: clip;
+}
+
+.triggerInner {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 6px;
+  white-space: nowrap;
+}
+
+.measure {
+  position: absolute;
+  top: 0;
+  left: 0;
+  visibility: hidden;
+  pointer-events: none;
+}
+
+.triggerName {
+  max-width: 132px;
+  overflow: hidden;
+  font-weight: 500;
+  text-overflow: ellipsis;
+}
+
+.triggerEffort {
+  color: var(--muted-foreground);
+  font-size: 12px;
+}
+
+.chevron {
+  width: 14px;
+  height: 14px;
+  flex: none;
+  color: var(--muted-foreground);
+  stroke-width: 1.75;
+  transition: transform 240ms cubic-bezier(0.2, 0, 0, 1);
+}
+
+.trigger[data-popup-open] .chevron {
+  transform: rotate(180deg);
+}
+
+.letter {
+  display: inline-grid;
+  width: 100%;
+  height: 100%;
+  place-items: center;
+  border-radius: 4px;
+  background: var(--muted);
+  color: var(--muted-foreground);
+  font-size: 10px;
+  font-weight: 500;
+}
+
+/* 悬浮菜单面板：从触发边轻柔展开，带单滑块悬停高亮 */
+.positioner {
+  z-index: 60;
+  outline: none;
+}
+
+.menu {
+  --menu-x: 0px;
+  --menu-y: -6px;
+  position: relative;
+  width: 264px;
+  max-width: min(264px, calc(100vw - 24px));
+  padding: 0;
+  overflow: hidden;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: var(--popover);
+  box-shadow: 0 10px 30px -8px color-mix(in oklab, var(--foreground) 12%, transparent),
+    0 2px 8px -2px color-mix(in oklab, var(--foreground) 6%, transparent);
+  color: var(--popover-foreground);
+  font-size: 12px;
+  letter-spacing: -0.01em;
+  transform-origin: var(--transform-origin);
+  outline: none;
+  transition: opacity 150ms cubic-bezier(0.2, 0, 0, 1),
+    transform 240ms cubic-bezier(0.2, 0, 0, 1);
+}
+
+.menu[data-side="top"] {
+  --menu-y: 6px;
+}
+
+.menu[data-side="right"] {
+  --menu-x: -6px;
+  --menu-y: 0px;
+}
+
+.menu[data-side="left"] {
+  --menu-x: 6px;
+  --menu-y: 0px;
+}
+
+.menu[data-starting-style],
+.menu[data-ending-style] {
+  opacity: 0;
+  transform: translate(var(--menu-x), var(--menu-y)) scale(0.97);
+}
+
+.effortMenu {
+  width: 232px;
+}
+
+.moreMenu {
+  width: 248px;
+}
+
+.searchWrap {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  padding: 8px 10px;
+  border-bottom: 1px solid var(--border);
+}
+
+.searchIcon {
+  width: 14px;
+  height: 14px;
+  flex: none;
+  color: var(--muted-foreground);
+}
+
+.searchInput {
+  min-width: 0;
+  flex: 1;
+  border: 0;
+  background: transparent;
+  color: var(--popover-foreground);
+  font: inherit;
+  font-size: 12px;
+  outline: none;
+}
+
+.searchInput::placeholder {
+  color: var(--muted-foreground);
+}
+
+.emptySearch {
+  padding: 16px 10px;
+  color: var(--muted-foreground);
+  font-size: 12px;
+  text-align: center;
+}
+
+.autoHeight {
+  overflow: hidden;
+}
+
+.list {
+  position: relative;
+  max-height: min(360px, calc(var(--available-height, 360px) - 2px));
+  padding: 4px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+}
+
+.page {
+  display: block;
+}
+
+.back .rowLabel {
+  font-weight: 500;
+}
+
+.highlight {
+  position: absolute;
+  top: 0;
+  right: 4px;
+  left: 4px;
+  border-radius: 8px;
+  background: color-mix(in oklab, var(--foreground) 6%, transparent);
+  opacity: 0;
+  pointer-events: none;
+}
+
+.item,
+.row {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 0 8px;
+  border-radius: 8px;
+  color: var(--popover-foreground);
+  cursor: pointer;
+  outline: none;
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+.item:focus-visible,
+.row:focus-visible {
+  outline: none;
+}
+
+.item {
+  min-height: 40px;
+  padding-top: 5px;
+  padding-bottom: 5px;
+}
+
+.row {
+  min-height: 32px;
+}
+
+.itemMark {
+  display: grid;
+  width: 16px;
+  height: 16px;
+  flex: none;
+  place-items: center;
+}
+
+.itemText {
+  display: grid;
+  min-width: 0;
+  flex: 1;
+  gap: 1px;
+}
+
+.itemName {
+  display: flex;
+  align-items: baseline;
+  gap: 7px;
+  font-weight: 500;
+  line-height: 1.3;
+}
+
+.itemBlurb {
+  overflow: hidden;
+  color: var(--muted-foreground);
+  font-size: 12px;
+  line-height: 1.35;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.defaultBadge {
+  color: var(--muted-foreground);
+  font-size: 11px;
+  font-weight: 400;
+}
+
+.effortItem {
+  min-height: 48px;
+  padding-left: 12px;
+}
+
+.check {
+  display: inline-flex;
+  flex: none;
+  color: var(--foreground);
+}
+
+.check svg {
+  width: 15px;
+  height: 15px;
+  stroke-width: 2;
+}
+
+.rowIcon {
+  width: 16px;
+  height: 16px;
+  flex: none;
+  color: var(--muted-foreground);
+  stroke-width: 1.75;
+}
+
+.rowLabel {
+  flex: 1;
+  font-weight: 400;
+}
+
+.rowValue {
+  max-width: 120px;
+  overflow: hidden;
+  color: var(--muted-foreground);
+  font-size: 12px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.rowChevron {
+  width: 14px;
+  height: 14px;
+  flex: none;
+  margin-right: -2px;
+  color: var(--muted-foreground);
+  stroke-width: 1.75;
+}
+
+.row[data-popup-open] .rowIcon,
+.row[data-popup-open] .rowChevron {
+  color: var(--foreground);
+}
+
+.separator {
+  height: 1px;
+  margin: 6px 6px;
+  background: var(--border);
+}
+
+.groupLabel {
+  padding: 8px 10px 4px;
+  color: var(--muted-foreground);
+  font-size: 11px;
+  font-weight: 500;
+  line-height: 1.3;
+}
+
+.groupLabel:first-child {
+  padding-top: 4px;
+}
+
+.compact {
+  min-height: 36px;
+  gap: 10px;
+}
+
+.compactMark {
+  display: grid;
+  width: 16px;
+  height: 16px;
+  flex: none;
+  place-items: center;
+}
+
+.compactName {
+  min-width: 0;
+  flex: 1;
+  overflow: hidden;
+  font-weight: 500;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.tag {
+  flex: none;
+  color: var(--muted-foreground);
+  font-size: 11px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .trigger,
+  .chevron {
+    transition: none;
+  }
+
+  .menu,
+  .menu[data-starting-style],
+  .menu[data-ending-style] {
+    transform: none;
+    transition: opacity 100ms linear;
+  }
+}

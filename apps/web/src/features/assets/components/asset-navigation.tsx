@@ -6,13 +6,13 @@ import {
 } from "@/components/app-shell/inner-sidebar-nav"
 import { Button } from "@/components/ui/button"
 import { DirectoryTree } from "./directory-tree"
-import type { AssetView } from "../model"
+import type { AssetView } from "../model/model"
 import { AssetViewIcon } from "./view-dialog"
 import { ScrollArea } from "@/components/ui/scroll-area"
 import { Skeleton } from "@/components/ui/skeleton"
 import { useSidebar } from "@/components/ui/sidebar"
-import type { Workbench } from "@/features/workbench/model"
-import { folderTrail, trashedEntryIds } from "../asset-rules"
+import type { Workbench } from "@/features/workbench/model/model"
+import { folderTrail, trashedEntryIds } from "../model/asset-rules"
 
 type DirectoryNode = {
   name: string

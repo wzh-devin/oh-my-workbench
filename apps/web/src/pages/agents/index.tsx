@@ -1,4 +1,4 @@
-import { Agents } from "@/features/agents/components/agents"
+import { Agents } from "@/features/agent/registry/components/agents"
 
 export default function Page() {
   return (

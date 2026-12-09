@@ -11,12 +11,22 @@ import (
 	"time"
 
 	"github.com/devin/oh-my-workbench/api/internal/config"
+	"github.com/devin/oh-my-workbench/api/internal/platform/agentruntime"
 	"github.com/devin/oh-my-workbench/api/internal/platform/cache"
 	"github.com/devin/oh-my-workbench/api/internal/platform/database"
+	"github.com/devin/oh-my-workbench/api/internal/platform/outbound"
+	"github.com/devin/oh-my-workbench/api/internal/platform/sandbox"
+	workbench_storage "github.com/devin/oh-my-workbench/api/internal/platform/workbench-storage"
+	"github.com/devin/oh-my-workbench/api/internal/repository"
+	agent_service "github.com/devin/oh-my-workbench/api/internal/service/agent"
+	agent_chat "github.com/devin/oh-my-workbench/api/internal/service/agent/chat"
+	asset_service "github.com/devin/oh-my-workbench/api/internal/service/assets"
+	mail_service "github.com/devin/oh-my-workbench/api/internal/service/mail"
+	settings_service "github.com/devin/oh-my-workbench/api/internal/service/settings"
+	workspace_service "github.com/devin/oh-my-workbench/api/internal/service/workspace"
 	"github.com/devin/oh-my-workbench/api/migrations"
 )
 
-// Run 管理基础设施、后台任务和 HTTP 服务的完整生命周期。
 func Run() error {
 	conf := config.Get()
 	db, pool, err := database.InitDatabase(&conf)
@@ -32,23 +42,118 @@ func Run() error {
 		return err
 	}
 	defer rdb.Close()
-	services, err := newServices(context.Background(), db, rdb, conf.AgentRuntimeAddr)
+	repos := repository.New(db, rdb)
+	runtimeClient, err := agentruntime.NewClient(agentruntime.SocketPath())
 	if err != nil {
 		return err
 	}
-	defer services.Close()
-
-	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
-	defer stop()
-	workersDone := make(chan struct{})
-	go func() { defer close(workersDone); services.Mail.Run(ctx) }()
-	assetsDone := make(chan struct{})
-	go func() { defer close(assetsDone); services.Assets.Run(ctx) }()
-	server := &http.Server{
-		Addr: ":11990", Handler: newRouter(services),
-		ReadHeaderTimeout: 10 * time.Second, IdleTimeout: 90 * time.Second,
-		ErrorLog: slog.NewLogLogger(slog.Default().Handler(), slog.LevelError),
+	defer runtimeClient.Close()
+	systemSettings := settings_service.NewSystemService(repos)
+	runtime, err := systemSettings.Initialize(context.Background())
+	if err != nil {
+		return err
 	}
+	agentService, err := agent_service.NewService(repos, agent_service.Options{
+		Runtime: runtimeClient, CredentialEncryptionKey: runtime.CredentialEncryptionKey,
+	})
+	if err != nil {
+		return err
+	}
+	proxySettings, err := settings_service.NewProxyService(repos, runtime.CredentialEncryptionKey)
+	if err != nil {
+		return err
+	}
+	routes := outbound.NewRoutes(proxySettings.ProxyURL, nil)
+	defer routes.Close()
+	mailbox, err := mail_service.NewService(repos, mail_service.Options{
+		Routes:        routes,
+		EncryptionKey: runtime.MailEncryptionKey, VAPIDPublicKey: runtime.VAPIDPublicKey,
+		VAPIDPrivateKey: runtime.VAPIDPrivateKey, VAPIDSubject: runtime.PushSubject,
+		PushSubject: systemSettings.PushSubject,
+	})
+	if err != nil {
+		return err
+	}
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	assetService, err := asset_service.NewService(repos, asset_service.Options{
+		EncryptionKey: runtime.CredentialEncryptionKey, ConverterURL: runtime.ConverterURL, Routes: routes,
+		ConverterAddress: systemSettings.ConverterURL,
+	})
+	if err != nil {
+		stop()
+		return err
+	}
+	defer stop()
+	var storageClient workspace_service.StorageClient
+	if conf.WorkspaceStorageURL != "" && conf.WorkspaceStorageToken != "" {
+		client, clientErr := workbench_storage.NewClient(workbench_storage.Config{
+			BaseURL: conf.WorkspaceStorageURL,
+			Token:   conf.WorkspaceStorageToken,
+		})
+		if clientErr != nil {
+			stop()
+			return clientErr
+		}
+		storageClient = client
+	}
+	var sandboxProvider sandbox.Provider
+	if conf.SandboxProxyURL != "" && conf.WorkspacesHostRoot != "" {
+		provider, provErr := sandbox.NewDockerProxyProvider(sandbox.DockerProxyConfig{
+			ProxyBaseURL:       conf.SandboxProxyURL,
+			NetworkName:        conf.SandboxNetwork,
+			Image:              conf.SandboxImage,
+			WorkspacesHostRoot: conf.WorkspacesHostRoot,
+			PublishLoopback:    conf.SandboxPublishLoopback,
+		})
+		if provErr != nil {
+			stop()
+			return provErr
+		}
+		reapCtx, cancelReap := context.WithTimeout(context.Background(), 10*time.Second)
+		if reaped, reapErr := provider.ReapOrphans(reapCtx); reapErr != nil {
+			slog.Warn("failed to reap orphan sandboxes on startup", "error", reapErr)
+		} else if reaped > 0 {
+			slog.Info("reaped orphan sandboxes on startup", "count", reaped)
+		}
+		cancelReap()
+		sandboxProvider = provider
+	}
+	workspaceService := workspace_service.New(workspace_service.Options{
+		Store:   repos,
+		Storage: storageClient,
+		Sandbox: sandboxProvider,
+	})
+	workspaceRuntime := agent_chat.WorkspaceRuntimeConfig{
+		StorageBaseURL: conf.WorkspaceStorageURL,
+		StorageToken:   conf.WorkspaceStorageToken,
+		Storage:        storageClient,
+		Sandbox:        sandboxProvider,
+	}
+	chatService := agent_chat.NewService(repos, agentService, runtimeClient).
+		WithWorkspaceRuntime(workspaceRuntime).
+		WithRunConcurrency(conf.AgentRunConcurrency)
+	// 先收敛上一进程遗留的活动 Run，再开放 HTTP，避免新请求看到无人执行的 running 状态。
+	if err := chatService.RecoverRuns(ctx); err != nil {
+		return err
+	}
+	router, err := newRouter(repos, mailbox, proxySettings, systemSettings, runtime.JWTSecret, agentService, chatService, workspaceService, assetService)
+	if err != nil {
+		return err
+	}
+	chatDone := make(chan struct{})
+	go func() { defer close(chatDone); chatService.Run(ctx) }()
+	workersDone := make(chan struct{})
+	go func() { defer close(workersDone); mailbox.Run(ctx) }()
+	assetsDone := make(chan struct{})
+	go func() { defer close(assetsDone); assetService.Run(ctx) }()
+	sandboxGCDone := make(chan struct{})
+	if sandboxProvider != nil {
+		go func() { defer close(sandboxGCDone); sandboxProvider.StartGC(ctx) }()
+	} else {
+		close(sandboxGCDone)
+	}
+	server := &http.Server{Addr: ":11990", Handler: router, ReadHeaderTimeout: 10 * time.Second, IdleTimeout: 90 * time.Second,
+		ErrorLog: slog.NewLogLogger(slog.Default().Handler(), slog.LevelError)}
 	// Stop network workers before closing their database and Redis pools.
 	shutdownDone := make(chan struct{})
 	go func() {
@@ -57,11 +162,17 @@ func Run() error {
 		shutdown, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 		defer cancel()
 		_ = server.Shutdown(shutdown)
+		if sandboxProvider != nil {
+			_ = sandboxProvider.Close(shutdown)
+		}
 	}()
 	err = server.ListenAndServe()
 	stop()
 	<-workersDone
 	<-assetsDone
+	// 等待执行中的 Run 写回 interrupted 终态后再关闭数据库连接池。
+	<-chatDone
+	<-sandboxGCDone
 	<-shutdownDone
 	if errors.Is(err, http.ErrServerClosed) {
 		return nil

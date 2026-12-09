@@ -17,7 +17,7 @@ import type {
   CascaderNode,
   CascaderValueDisplay,
 } from "@/components/reui/cascader/cascader-types"
-import { Combobox as ComboboxPrimitive } from "@base-ui/react"
+import { Combobox as combobox_primitive } from "@base-ui/react"
 import { useDirection } from "@base-ui/react/direction-provider"
 import { mergeProps } from "@base-ui/react/merge-props"
 import { useRender } from "@base-ui/react/use-render"
@@ -229,14 +229,14 @@ function CascaderBreadcrumb({
 /*                                    Input                                   */
 /* -------------------------------------------------------------------------- */
 
-export interface CascaderInputProps extends ComboboxPrimitive.Input.Props {
+export interface CascaderInputProps extends combobox_primitive.Input.Props {
   /** Renders the back control inline, before the field. Defaults to true. */
   showBack?: boolean
 }
 
 /** Base UI hands its input handlers an event carrying the veto hook. */
 type CascaderInputKeyEvent = Parameters<
-  NonNullable<ComboboxPrimitive.Input.Props["onKeyDown"]>
+  NonNullable<combobox_primitive.Input.Props["onKeyDown"]>
 >[0]
 
 /**
@@ -488,7 +488,7 @@ function CascaderInput({
       )}
     >
       {showBack ? <CascaderBack /> : null}
-      <ComboboxPrimitive.Input
+      <combobox_primitive.Input
         data-slot="cascader-input"
         placeholder={resolvedPlaceholder}
         onKeyDown={handleKeyDown}

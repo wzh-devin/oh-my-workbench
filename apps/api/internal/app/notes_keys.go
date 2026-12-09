@@ -6,13 +6,13 @@ import (
 	"time"
 
 	"github.com/devin/oh-my-workbench/api/internal/config"
-	noterepo "github.com/devin/oh-my-workbench/api/internal/modules/notes/repository"
-	noteservice "github.com/devin/oh-my-workbench/api/internal/modules/notes/service"
 	"github.com/devin/oh-my-workbench/api/internal/platform/database"
+	"github.com/devin/oh-my-workbench/api/internal/repository"
+	note_service "github.com/devin/oh-my-workbench/api/internal/service/notes"
 	"github.com/devin/oh-my-workbench/api/migrations"
 )
 
-// PrepareNotesKeys is a deployment preflight, before replacing the running application.
+// PrepareNotesKeys initializes an empty database's keys and validates persisted key references.
 func PrepareNotesKeys() error {
 	conf := config.Get()
 	db, pool, err := database.InitDatabase(&conf)
@@ -25,5 +25,6 @@ func PrepareNotesKeys() error {
 	if err := migrations.Up(ctx, pool); err != nil {
 		return errors.New("记事本密钥预检无法完成数据库迁移，请检查数据库状态")
 	}
-	return noteservice.PrepareKeys(ctx, noterepo.NewRepository(db, nil), noteservice.KeyFile)
+	repos := repository.New(db, nil)
+	return note_service.PrepareKeys(ctx, repos)
 }

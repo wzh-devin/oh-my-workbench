@@ -6,8 +6,8 @@ import {
   PopoverContent,
   PopoverTrigger,
 } from "@/components/ui/popover"
-import type { AssetFolder } from "@/features/workbench/model"
-import { folderTrail } from "../asset-rules"
+import type { AssetFolder } from "@/features/workbench/model/model"
+import { folderTrail } from "../model/asset-rules"
 import { DirectoryTree, type DirectoryNode } from "./directory-tree"
 
 function FolderTree({

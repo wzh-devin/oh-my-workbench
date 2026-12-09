@@ -18,8 +18,8 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu"
-import type { Asset } from "@/features/workbench/model"
-import type { AssetEntry } from "../asset-rules"
+import type { Asset } from "@/features/workbench/model/model"
+import type { AssetEntry } from "../model/asset-rules"
 import type { AssetAction } from "./asset-dialogs"
 
 /** 文件菜单沿用资产操作；缩略图重试只在真实失败时出现。 */

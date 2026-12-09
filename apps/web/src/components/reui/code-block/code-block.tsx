@@ -20,7 +20,7 @@ import {
 import type {
   ComponentProps,
   CSSProperties,
-  KeyboardEvent as ReactKeyboardEvent,
+  KeyboardEvent as react_keyboard_event,
   ReactNode,
 } from "react"
 import {
@@ -1475,7 +1475,7 @@ function CodeBlockSurface({
   )
 
   const handleKeyDown = useCallback(
-    (event: ReactKeyboardEvent<HTMLElement>) => {
+    (event: react_keyboard_event<HTMLElement>) => {
       if (!selectable) return
 
       if (event.key === "Escape") {

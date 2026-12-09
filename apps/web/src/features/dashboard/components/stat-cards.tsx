@@ -31,7 +31,7 @@ import {
   RUNS_BY_DAY,
   runsOf,
   triageOrder,
-} from "./ops-data"
+} from "../model/ops-data"
 
 type Segment = { key: string; label: string; count: number; tone: string }
 

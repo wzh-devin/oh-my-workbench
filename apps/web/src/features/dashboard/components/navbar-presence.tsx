@@ -14,7 +14,7 @@ import { Button } from "@/components/ui/button"
 import { Separator } from "@/components/ui/separator"
 
 import { CollaboratorInviteDialog } from "./collaborator-invite-dialog"
-import { TEAM_EXTRA_COUNT, TEAM_MEMBERS } from "./data"
+import { TEAM_EXTRA_COUNT, TEAM_MEMBERS } from "../model/data"
 
 // Navbar presence with team avatars, and Invite opening the dialog-8 invite
 

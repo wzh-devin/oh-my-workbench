@@ -1,0 +1,7 @@
+{
+  "name": "@workbench/workspace-storage",
+  "private": true,
+  "scripts": {
+    "dev": "go run ."
+  }
+}

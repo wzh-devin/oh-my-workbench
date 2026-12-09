@@ -1,0 +1,22 @@
+{
+  "name": "@workbench/agent-runtime",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "node --watch --experimental-strip-types --env-file-if-exists=../../.env.local src/main.ts",
+    "start": "node --experimental-strip-types --env-file-if-exists=../../.env.local src/main.ts",
+    "typecheck": "tsc --noEmit",
+    "generate:grpc": "node scripts/generate-grpc.mjs"
+  },
+  "dependencies": {
+    "@grpc/grpc-js": "^1.14.7",
+    "@grpc/proto-loader": "^0.8.1",
+    "@mariozechner/pi-agent-core": "0.73.1",
+    "@mariozechner/pi-ai": "0.73.1",
+    "@workbench/agent-tools": "workspace:*",
+    "axios": "^1.21.1"
+  },
+  "devDependencies": {
+    "@types/node": "^26.6.6"
+  }
+}

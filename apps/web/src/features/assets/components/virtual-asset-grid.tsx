@@ -1,6 +1,6 @@
 import { useLayoutEffect, useRef, useState, type ReactNode } from "react"
 import { useVirtualizer } from "@tanstack/react-virtual"
-import type { AssetEntry } from "../asset-rules"
+import type { AssetEntry } from "../model/asset-rules"
 
 /** 以响应式卡片行虚拟化，加载更多文件不会持续增加DOM与图片请求。 */
 export function VirtualAssetGrid({

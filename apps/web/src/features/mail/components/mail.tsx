@@ -23,13 +23,13 @@ import {
   WorkbenchNavigation,
   EmptyState,
   WorkbenchScreen,
-} from "@/features/workbench/components"
-import { ConnectionsTable } from "@/features/workbench/connections-table"
+} from "@/features/workbench/components/components"
+import { ConnectionsTable } from "@/features/workbench/components/connections-table"
 import {
   RecordHint,
   RecordsGrid,
   type RecordColumn,
-} from "@/features/workbench/records-grid"
+} from "@/features/workbench/components/records-grid"
 import {
   DropdownMenu,
   DropdownMenuTrigger,
@@ -37,16 +37,16 @@ import {
   DropdownMenuItem,
 } from "@/components/ui/dropdown-menu"
 import { mailFilterFields } from "./filter-fields"
-import { useMessagePage } from "../use-message-page"
-import { mailFilterRule } from "../filters"
-import type { Message } from "../model"
+import { useMessagePage } from "../hooks/use-message-page"
+import { mailFilterRule } from "../model/filters"
+import type { Message } from "../model/model"
 import {
   bulkMailMessages,
   changeMailMessage,
   loadMail,
   syncMailAccount,
   useMail,
-} from "../store"
+} from "../model/store"
 import { MailAccountDialog } from "./account-dialog"
 import { MailDetail } from "./mail-detail"
 import { MailProviderIcon } from "./mail-provider-icon"

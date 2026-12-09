@@ -1,6 +1,6 @@
 import { useEffect, useId, useState, type FormEvent } from "react"
 import { FingerprintIcon } from "lucide-react"
-import { supportsPlatformPasskey } from "../passkeys"
+import { supportsPlatformPasskey } from "../model/passkeys"
 import { toast } from "sonner"
 import { Button } from "@/components/ui/button"
 import {
@@ -15,9 +15,9 @@ import { Input } from "@/components/ui/input"
 import { Textarea } from "@/components/ui/textarea"
 import { Skeleton } from "@/components/ui/skeleton"
 import { formatDateTime } from "@/lib/format-date-time"
-import { noteApi, type NoteApi } from "../api"
-import type { Draft, Note, NoteContent, Notebook, Revision } from "../model"
-import { MarkdownPreview } from "./markdown-preview"
+import { noteApi, type NoteApi } from "../api/api"
+import type { Draft, Note, NoteContent, Notebook, Revision } from "../model/model"
+import { MarkdownPreview } from "./editor/markdown-preview"
 
 /** 只验证访问；凭据管理在账号安全设置，密码不会离开弹窗内存。 */
 export function UnlockDialog({

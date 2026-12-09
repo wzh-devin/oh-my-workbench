@@ -2,7 +2,38 @@
 
 记录个人工作台每个版本中值得关注的变化，最新版本在前。未发布内容归入 `Unreleased`，发布前更新版本号和日期。
 
-## [Unreleased](https://github.com/wzh-devin/oh-my-workbench/compare/v1.1.1...HEAD)
+## [Unreleased](https://github.com/wzh-devin/oh-my-workbench/compare/v1.1.3...HEAD)
+
+### Features
+
+- **Agent 聊天：** 回复操作行和输入区新增用量入口，可查看上下文占用比例、总消耗、输入输出 token 与缓存命中率；回复弹层同时列出本次回复与当前会话累计，输入区弹层列出全部会话累计及按模型拆分；切换模型后上下文占用按新模型的窗口估算。单次回复的用量改为统计全部模型请求，而不只是最后一次。
+- **Agent 聊天：** 后续轮次能看到此前的工具调用（名称、参数、输出摘录）及被停止或中断的轮次；历史按模型上下文窗口自动裁剪，先省略较早轮次的工具输出，再省略最早的对话，输入本身超出窗口时明确提示。
+- **Agent 聊天：** 执行改由进程内调度器统一管理，`AGENT_RUN_CONCURRENCY`（默认 4）限制同时执行的 Run，超出部分排队；排队中的 Run 可直接停止，执行刚开始时的停止请求也不再丢失。
+
+### Bug Fixes
+
+- **Agent 聊天：** 服务启动时把上次进程遗留的执行统一标记为已中断，不再等打开会话才收敛；停服时先中断执行中的 Run 并写回终态再退出。
+
+## [v1.1.3](https://github.com/wzh-devin/oh-my-workbench/compare/v1.1.2...v1.1.3) - 2026-11-10
+
+### Code Refactoring
+
+- **记事本：** 移除已完成的旧密钥导入命令及部署文件兼容逻辑，统一使用数据库中的密钥进行初始化、校验和读写。([31dab41](https://github.com/wzh-devin/oh-my-workbench/commit/31dab41d0641bedeb77a630709ed8ff855f5374e))
+
+## [v1.1.2](https://github.com/wzh-devin/oh-my-workbench/compare/v1.1.1...v1.1.2) - 2026-11-09
+
+### Code Refactoring
+
+- **后端：** 按 router、service、repository 和 domain 集中职责，表结构与查询按表维护，统一 Request/Response 命名，并将通用 S3 服务独立维护，保留现有 HTTP 接口与数据格式。 ([f0fc64c](https://github.com/wzh-devin/oh-my-workbench/commit/f0fc64c3eb6492d234608339972360adc5d84c70))
+
+### Bug Fixes
+
+- **记事本：** 加密密钥统一存入系统设置表，空库首次启动自动初始化，重启和多实例复用；已有正文与历史版本使用原密钥迁入，不再依赖项目目录中的密钥文件。 ([f0fc64c](https://github.com/wzh-devin/oh-my-workbench/commit/f0fc64c3eb6492d234608339972360adc5d84c70))
+- **部署：** 升级时在切换服务前迁移并验证原密钥，新版本健康后清理旧文件；迁移或预检失败保留旧服务，并修正发布镜像标签渲染。 ([f0fc64c](https://github.com/wzh-devin/oh-my-workbench/commit/f0fc64c3eb6492d234608339972360adc5d84c70))
+
+### BREAKING CHANGES
+
+- **记事本升级：** 停用独立密钥初始化脚本和 `notes-key-init` 命令；发布脚本自动迁移旧容器中的原密钥，源码或手动镜像升级需先通过 `notes-key-import` 标准输入导入原 keyring。 ([f0fc64c](https://github.com/wzh-devin/oh-my-workbench/commit/f0fc64c3eb6492d234608339972360adc5d84c70))
 
 ## [v1.1.1](https://github.com/wzh-devin/oh-my-workbench/compare/v1.1.0...v1.1.1) - 2026-11-03
 

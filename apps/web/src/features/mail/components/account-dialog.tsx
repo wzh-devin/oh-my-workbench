@@ -25,8 +25,8 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select"
-import { saveMailAccount, useMail } from "../store"
-import type { MailAccount } from "../model"
+import { saveMailAccount, useMail } from "../model/store"
+import type { MailAccount } from "../model/model"
 import { MailProviderIcon } from "./mail-provider-icon"
 
 /** Keep the original edit version and draft until the authenticated save succeeds. */

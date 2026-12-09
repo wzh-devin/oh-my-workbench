@@ -18,14 +18,14 @@ import { Textarea } from "@/components/ui/textarea"
 import { ScrollArea } from "@/components/ui/scroll-area"
 import { Separator } from "@/components/ui/separator"
 import { Sheet, SheetContent, SheetTitle } from "@/components/ui/sheet"
-import { Choice } from "@/features/workbench/components"
-import { todoSchema, formatTime, type Todo } from "@/features/workbench/model"
-import { useWorkbench } from "@/features/workbench/store"
+import { Choice } from "@/features/workbench/components/components"
+import { todoSchema, formatTime, type Todo } from "@/features/workbench/model/model"
+import { useWorkbench } from "@/features/workbench/model/store"
 import {
   SHEET_SHELL,
   SHEET_FOOTER,
 } from "@/features/settings/components/sections/sheet-parts"
-import { createTodo, updateTodo, useTodos } from "../store"
+import { createTodo, updateTodo, useTodos } from "../model/store"
 import { TodoDatePicker } from "./todo-date-picker"
 import { PrioritySelect } from "./priority-select"
 

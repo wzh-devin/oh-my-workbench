@@ -5,7 +5,7 @@ import { useNavigate } from "react-router"
 import { RuleFilters } from "@/components/shared/rule-filters"
 import { createFilterQuery } from "@/components/reui/filters/filters-query"
 import type { FilterField } from "@/components/reui/filters/filters-types"
-import { EQUALITY_OPERATORS, matchesQuery } from "@/features/workbench/filters"
+import { EQUALITY_OPERATORS, matchesQuery } from "@/features/workbench/model/filters"
 import {
   DataGrid,
   dataGridFeatures,
@@ -55,7 +55,7 @@ import {
   WORKFLOW_STATUS_OPTIONS,
   type WorkflowRecord,
   type WorkflowStatus,
-} from "./data"
+} from "../model/data"
 
 type WorkflowSort = "name" | "lastRunAt" | "successRate" | "status"
 

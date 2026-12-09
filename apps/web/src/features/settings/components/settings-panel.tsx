@@ -1,5 +1,5 @@
 import { useEffect } from "react"
-import { loadMailPreferences } from "@/features/mail/store"
+import { loadMailPreferences } from "@/features/mail/model/store"
 import { useId, useState, type FormEvent } from "react"
 import { SaveIcon } from "lucide-react"
 import { toast } from "sonner"
@@ -7,20 +7,19 @@ import { toast } from "sonner"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { Switch } from "@/components/ui/switch"
-import { WorkbenchScreen } from "@/features/workbench/components"
-import { personalProfileSchema } from "@/features/workbench/model"
-import { updateWorkbench, useWorkbench } from "@/features/workbench/store"
+import { WorkbenchScreen } from "@/features/workbench/components/components"
+import { personalProfileSchema } from "@/features/workbench/model/model"
+import { updateWorkbench, useWorkbench } from "@/features/workbench/model/store"
 import type { SettingsItem } from "./data"
 import { AccountSecuritySettings } from "./account-security-settings"
 import { SettingGroup } from "./sections/setting-group"
 import { SettingRow } from "./sections/setting-row"
 import { SettingsSection } from "./sections/settings-section"
 import { MailPushSettings } from "@/features/mail/components/push-settings"
-import { setMailNotifications, useMail } from "@/features/mail/store"
+import { setMailNotifications, useMail } from "@/features/mail/model/store"
 import { ProxySettings } from "./proxy-settings"
 import { GeneralSettings } from "./general-settings"
 import { SystemSettings } from "./system-settings"
-import { ModelSettings } from "./models/model-settings"
 
 /** 编辑个人资料；失败保留草稿，成功后同步用户菜单。 */
 function ProfileSettings() {
@@ -132,7 +131,6 @@ function NotificationSettings() {
 }
 
 export function SettingsPanel({ item }: { item: SettingsItem }) {
-  if (item.value === "models") return <ModelSettings />
   const content = (
     <div className="mx-auto flex w-full max-w-4xl flex-col gap-6 py-4">
       {item.value === "general" && (

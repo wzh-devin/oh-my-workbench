@@ -38,6 +38,28 @@ export const routes: RouteObject[] = [
         Component: AppLayout,
         children: [
           {
+            path: "agent",
+            lazy: async () => ({
+              Component: (await import("@/pages/agent")).default,
+            }),
+          },
+          {
+            path: "agent/chat/:sessionId",
+            lazy: async () => ({
+              Component: (await import("@/pages/agent")).default,
+            }),
+          },
+          {
+            path: "agent/settings",
+            element: <Navigate to="/agent/settings/models" replace />,
+          },
+          {
+            path: "agent/settings/:section",
+            lazy: async () => ({
+              Component: (await import("@/pages/agent-settings")).default,
+            }),
+          },
+          {
             path: "notes",
             lazy: async () => ({
               Component: (await import("@/pages/notes")).default,

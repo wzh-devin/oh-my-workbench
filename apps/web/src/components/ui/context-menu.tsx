@@ -1,26 +1,26 @@
 "use client"
 
 import * as React from "react"
-import { ContextMenu as ContextMenuPrimitive } from "@base-ui/react/context-menu"
+import { ContextMenu as context_menu_primitive } from "@base-ui/react/context-menu"
 import { cn } from "cn"
 import { ChevronRightIcon, CheckIcon } from "lucide-react"
 
-function ContextMenu({ ...props }: ContextMenuPrimitive.Root.Props) {
-  return <ContextMenuPrimitive.Root data-slot="context-menu" {...props} />
+function ContextMenu({ ...props }: context_menu_primitive.Root.Props) {
+  return <context_menu_primitive.Root data-slot="context-menu" {...props} />
 }
 
-function ContextMenuPortal({ ...props }: ContextMenuPrimitive.Portal.Props) {
+function ContextMenuPortal({ ...props }: context_menu_primitive.Portal.Props) {
   return (
-    <ContextMenuPrimitive.Portal data-slot="context-menu-portal" {...props} />
+    <context_menu_primitive.Portal data-slot="context-menu-portal" {...props} />
   )
 }
 
 function ContextMenuTrigger({
   className,
   ...props
-}: ContextMenuPrimitive.Trigger.Props) {
+}: context_menu_primitive.Trigger.Props) {
   return (
-    <ContextMenuPrimitive.Trigger
+    <context_menu_primitive.Trigger
       data-slot="context-menu-trigger"
       className={cn("select-none", className)}
       {...props}
@@ -35,21 +35,21 @@ function ContextMenuContent({
   side = "right",
   sideOffset = 0,
   ...props
-}: ContextMenuPrimitive.Popup.Props &
+}: context_menu_primitive.Popup.Props &
   Pick<
-    ContextMenuPrimitive.Positioner.Props,
+    context_menu_primitive.Positioner.Props,
     "align" | "alignOffset" | "side" | "sideOffset"
   >) {
   return (
-    <ContextMenuPrimitive.Portal>
-      <ContextMenuPrimitive.Positioner
+    <context_menu_primitive.Portal>
+      <context_menu_primitive.Positioner
         className="isolate z-50 outline-none"
         align={align}
         alignOffset={alignOffset}
         side={side}
         sideOffset={sideOffset}
       >
-        <ContextMenuPrimitive.Popup
+        <context_menu_primitive.Popup
           data-slot="context-menu-content"
           className={cn(
             "z-50 max-h-(--available-height) min-w-36 origin-(--transform-origin) overflow-x-hidden overflow-y-auto rounded-lg bg-popover p-1 text-popover-foreground shadow-md ring-1 ring-foreground/10 duration-100 outline-none data-[side=bottom]:slide-in-from-top-2 data-[side=inline-end]:slide-in-from-left-2 data-[side=inline-start]:slide-in-from-right-2 data-[side=left]:slide-in-from-right-2 data-[side=right]:slide-in-from-left-2 data-[side=top]:slide-in-from-bottom-2 data-open:animate-in data-open:fade-in-0 data-open:zoom-in-95 data-closed:animate-out data-closed:fade-out-0 data-closed:zoom-out-95",
@@ -57,14 +57,14 @@ function ContextMenuContent({
           )}
           {...props}
         />
-      </ContextMenuPrimitive.Positioner>
-    </ContextMenuPrimitive.Portal>
+      </context_menu_primitive.Positioner>
+    </context_menu_primitive.Portal>
   )
 }
 
-function ContextMenuGroup({ ...props }: ContextMenuPrimitive.Group.Props) {
+function ContextMenuGroup({ ...props }: context_menu_primitive.Group.Props) {
   return (
-    <ContextMenuPrimitive.Group data-slot="context-menu-group" {...props} />
+    <context_menu_primitive.Group data-slot="context-menu-group" {...props} />
   )
 }
 
@@ -72,11 +72,11 @@ function ContextMenuLabel({
   className,
   inset,
   ...props
-}: ContextMenuPrimitive.GroupLabel.Props & {
+}: context_menu_primitive.GroupLabel.Props & {
   inset?: boolean
 }) {
   return (
-    <ContextMenuPrimitive.GroupLabel
+    <context_menu_primitive.GroupLabel
       data-slot="context-menu-label"
       data-inset={inset}
       className={cn(
@@ -93,12 +93,12 @@ function ContextMenuItem({
   inset,
   variant = "default",
   ...props
-}: ContextMenuPrimitive.Item.Props & {
+}: context_menu_primitive.Item.Props & {
   inset?: boolean
   variant?: "default" | "destructive"
 }) {
   return (
-    <ContextMenuPrimitive.Item
+    <context_menu_primitive.Item
       data-slot="context-menu-item"
       data-inset={inset}
       data-variant={variant}
@@ -111,9 +111,14 @@ function ContextMenuItem({
   )
 }
 
-function ContextMenuSub({ ...props }: ContextMenuPrimitive.SubmenuRoot.Props) {
+function ContextMenuSub({
+  ...props
+}: context_menu_primitive.SubmenuRoot.Props) {
   return (
-    <ContextMenuPrimitive.SubmenuRoot data-slot="context-menu-sub" {...props} />
+    <context_menu_primitive.SubmenuRoot
+      data-slot="context-menu-sub"
+      {...props}
+    />
   )
 }
 
@@ -122,11 +127,11 @@ function ContextMenuSubTrigger({
   inset,
   children,
   ...props
-}: ContextMenuPrimitive.SubmenuTrigger.Props & {
+}: context_menu_primitive.SubmenuTrigger.Props & {
   inset?: boolean
 }) {
   return (
-    <ContextMenuPrimitive.SubmenuTrigger
+    <context_menu_primitive.SubmenuTrigger
       data-slot="context-menu-sub-trigger"
       data-inset={inset}
       className={cn(
@@ -137,7 +142,7 @@ function ContextMenuSubTrigger({
     >
       {children}
       <ChevronRightIcon className="ml-auto" />
-    </ContextMenuPrimitive.SubmenuTrigger>
+    </context_menu_primitive.SubmenuTrigger>
   )
 }
 
@@ -160,11 +165,11 @@ function ContextMenuCheckboxItem({
   checked,
   inset,
   ...props
-}: ContextMenuPrimitive.CheckboxItem.Props & {
+}: context_menu_primitive.CheckboxItem.Props & {
   inset?: boolean
 }) {
   return (
-    <ContextMenuPrimitive.CheckboxItem
+    <context_menu_primitive.CheckboxItem
       data-slot="context-menu-checkbox-item"
       data-inset={inset}
       className={cn(
@@ -175,20 +180,20 @@ function ContextMenuCheckboxItem({
       {...props}
     >
       <span className="pointer-events-none absolute right-2">
-        <ContextMenuPrimitive.CheckboxItemIndicator>
+        <context_menu_primitive.CheckboxItemIndicator>
           <CheckIcon />
-        </ContextMenuPrimitive.CheckboxItemIndicator>
+        </context_menu_primitive.CheckboxItemIndicator>
       </span>
       {children}
-    </ContextMenuPrimitive.CheckboxItem>
+    </context_menu_primitive.CheckboxItem>
   )
 }
 
 function ContextMenuRadioGroup({
   ...props
-}: ContextMenuPrimitive.RadioGroup.Props) {
+}: context_menu_primitive.RadioGroup.Props) {
   return (
-    <ContextMenuPrimitive.RadioGroup
+    <context_menu_primitive.RadioGroup
       data-slot="context-menu-radio-group"
       {...props}
     />
@@ -200,11 +205,11 @@ function ContextMenuRadioItem({
   children,
   inset,
   ...props
-}: ContextMenuPrimitive.RadioItem.Props & {
+}: context_menu_primitive.RadioItem.Props & {
   inset?: boolean
 }) {
   return (
-    <ContextMenuPrimitive.RadioItem
+    <context_menu_primitive.RadioItem
       data-slot="context-menu-radio-item"
       data-inset={inset}
       className={cn(
@@ -214,21 +219,21 @@ function ContextMenuRadioItem({
       {...props}
     >
       <span className="pointer-events-none absolute right-2">
-        <ContextMenuPrimitive.RadioItemIndicator>
+        <context_menu_primitive.RadioItemIndicator>
           <CheckIcon />
-        </ContextMenuPrimitive.RadioItemIndicator>
+        </context_menu_primitive.RadioItemIndicator>
       </span>
       {children}
-    </ContextMenuPrimitive.RadioItem>
+    </context_menu_primitive.RadioItem>
   )
 }
 
 function ContextMenuSeparator({
   className,
   ...props
-}: ContextMenuPrimitive.Separator.Props) {
+}: context_menu_primitive.Separator.Props) {
   return (
-    <ContextMenuPrimitive.Separator
+    <context_menu_primitive.Separator
       data-slot="context-menu-separator"
       className={cn("-mx-1 my-1 h-px bg-border", className)}
       {...props}

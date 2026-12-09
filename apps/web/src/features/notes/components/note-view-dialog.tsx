@@ -12,11 +12,11 @@ import { toast } from "sonner"
 import { Button } from "@/components/ui/button"
 import { ViewFormDialog } from "@/components/shared/view-form-dialog"
 import { RuleFilters } from "@/components/shared/rule-filters"
-import { Choice } from "@/features/workbench/components"
+import { Choice } from "@/features/workbench/components/components"
 import { createFilterQuery } from "@/components/reui/filters/filters-query"
-import { noteApi, NoteApiError } from "../api"
-import { noteFields, noteRule, noteRuleToQuery } from "../filters"
-import type { NoteView, Notebook } from "../model"
+import { noteApi, NoteApiError } from "../api/api"
+import { noteFields, noteRule, noteRuleToQuery } from "../model/filters"
+import type { NoteView, Notebook } from "../model/model"
 
 const icons = {
   "file-text": { icon: FileTextIcon, label: "笔记" },

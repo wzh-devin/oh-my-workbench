@@ -4,7 +4,7 @@ import { cn } from "cn"
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar"
 import { type TeamMember } from "@/lib/workspace/team"
 
-import { INTEGRATIONS, type IntegrationId } from "./ops-data"
+import { INTEGRATIONS, type IntegrationId } from "../model/ops-data"
 
 /** The app's mark in an outline tile; the tile sizes the logo. */
 export function IntegrationLogo({

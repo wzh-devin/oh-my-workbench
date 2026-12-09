@@ -13,7 +13,7 @@ import {
   isCascaderRtl,
 } from "@/components/reui/cascader/cascader-lib"
 import type { CascaderActionItem } from "@/components/reui/cascader/cascader-types"
-import { Popover as PopoverPrimitive } from "@base-ui/react"
+import { Popover as popover_primitive } from "@base-ui/react"
 import { useDirection } from "@base-ui/react/direction-provider"
 
 import { cn } from "cn"
@@ -418,14 +418,14 @@ function CascaderSubmenu({
 
   return (
     <CascaderSubmenuContext.Provider value={context}>
-      <PopoverPrimitive.Root
+      <popover_primitive.Root
         open={open}
         onOpenChange={setOpen}
         /* NEVER modal: it would disable the combobox that owns it. */
         modal={false}
       >
         {children}
-      </PopoverPrimitive.Root>
+      </popover_primitive.Root>
     </CascaderSubmenuContext.Provider>
   )
 }
@@ -439,7 +439,7 @@ export interface CascaderSubmenuTriggerProps extends Omit<
 
 /** Carries the handler-veto hook, derived so a Base UI bump cannot drift. */
 type CascaderSubmenuTriggerClickEvent = Parameters<
-  NonNullable<PopoverPrimitive.Trigger.Props["onClick"]>
+  NonNullable<popover_primitive.Trigger.Props["onClick"]>
 >[0]
 
 /**
@@ -512,7 +512,7 @@ function CascaderSubmenuTrigger({
   )
 
   return (
-    <PopoverPrimitive.Trigger
+    <popover_primitive.Trigger
       ref={rowRef}
       id={triggerId}
       data-slot="cascader-submenu-trigger"
@@ -546,21 +546,21 @@ function CascaderSubmenuTrigger({
         aria-hidden="true"
         className="-me-0.5 size-4 shrink-0 text-muted-foreground rtl:-scale-x-100"
       />
-    </PopoverPrimitive.Trigger>
+    </popover_primitive.Trigger>
   )
 }
 
 export interface CascaderSubmenuContentProps
   extends
-    PopoverPrimitive.Popup.Props,
+    popover_primitive.Popup.Props,
     Pick<
-      PopoverPrimitive.Positioner.Props,
+      popover_primitive.Positioner.Props,
       "side" | "align" | "sideOffset" | "alignOffset"
     > {}
 
 /** Carries Base UI's handler-veto hook, so a plain React event will not do. */
 type CascaderSubmenuKeyEvent = Parameters<
-  NonNullable<PopoverPrimitive.Popup.Props["onKeyDown"]>
+  NonNullable<popover_primitive.Popup.Props["onKeyDown"]>
 >[0]
 
 /**
@@ -676,8 +676,8 @@ function CascaderSubmenuContent({
   )
 
   return (
-    <PopoverPrimitive.Portal>
-      <PopoverPrimitive.Positioner
+    <popover_primitive.Portal>
+      <popover_primitive.Positioner
         /* The ROW, not whatever Base UI last treated as the trigger. */
         anchor={rowRef}
         side={side}
@@ -686,7 +686,7 @@ function CascaderSubmenuContent({
         alignOffset={alignOffset}
         className="isolate z-50"
       >
-        <PopoverPrimitive.Popup
+        <popover_primitive.Popup
           ref={popupRef}
           initialFocus={initialFocus}
           data-slot="cascader-submenu-content"
@@ -712,9 +712,9 @@ function CascaderSubmenuContent({
           <CascaderMenuContext.Provider value={true}>
             {children}
           </CascaderMenuContext.Provider>
-        </PopoverPrimitive.Popup>
-      </PopoverPrimitive.Positioner>
-    </PopoverPrimitive.Portal>
+        </popover_primitive.Popup>
+      </popover_primitive.Positioner>
+    </popover_primitive.Portal>
   )
 }
 

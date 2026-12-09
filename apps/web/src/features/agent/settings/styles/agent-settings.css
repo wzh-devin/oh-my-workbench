@@ -1,0 +1,34 @@
+/* 沉浸式翻译在 html 下挂载最高层 Shadow DOM；仅本设置页弹层打开期间避让。 */
+html:has([data-agent-settings]):has(
+    [data-slot="dialog-content"],
+    [data-slot="sheet-content"]
+  )
+  #immersive-translate-popup {
+  /* 扩展宿主自带内联 all: initial，需仅在这个匹配范围内覆盖。 */
+  display: none !important;
+}
+
+/* 模型配置页保留全部操作空间；离开该页后恢复扩展宿主原样。 */
+html:has([data-agent-model-settings]) #immersive-translate-popup {
+  display: none !important;
+}
+
+/* 只收起本页侧栏开关的静态手柄；悬停、键盘焦点和实际操作继续保留。 */
+html:has([data-agent-model-settings]) [data-inner-sidebar-rail-toggle] > span {
+  opacity: 0;
+}
+html:has([data-agent-model-settings])
+  [data-inner-sidebar-rail-toggle]:is(:hover, :focus-visible)
+  > span {
+  opacity: 1;
+}
+
+/* 减少动态效果时保留 Sheet 原有淡入淡出，只移除侧向位移。 */
+@media (prefers-reduced-motion: reduce) {
+  [data-provider-settings-sheet] [data-slot="accordion-content"] {
+    animation: none;
+  }
+  [data-provider-settings-sheet][data-side="right"] {
+    translate: none;
+  }
+}
