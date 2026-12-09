@@ -15,7 +15,7 @@ import (
 	minio "github.com/minio/minio-go/v7"
 	"golang.org/x/net/proxy"
 
-	assetdomain "github.com/devin/oh-my-workbench/api/internal/domain/assets"
+	asset_domain "github.com/devin/oh-my-workbench/api/internal/domain/assets"
 	"github.com/devin/oh-my-workbench/api/internal/platform/outbound"
 	"github.com/devin/oh-my-workbench/api/internal/repository"
 )
@@ -27,14 +27,14 @@ func (s *Service) Preview(ctx context.Context, userID, id int64, create bool) (r
 		return repository.AssetPreview{}, err
 	}
 	if repository.AssetOfficeFilename(e) == "" || b.SizeBytes > 50<<20 {
-		return repository.AssetPreview{}, fmt.Errorf("%w：Office 预览最大 50 MiB", assetdomain.ErrInvalid)
+		return repository.AssetPreview{}, fmt.Errorf("%w：Office 预览最大 50 MiB", asset_domain.ErrInvalid)
 	}
 	if create {
 		cached, err := s.repo.AssetPreview.Preview(ctx, userID, b.ID, false)
 		if err == nil && cached.Status == "ready" {
 			return cached, nil
 		}
-		if err != nil && !errors.Is(err, assetdomain.ErrNotFound) {
+		if err != nil && !errors.Is(err, asset_domain.ErrNotFound) {
 			return repository.AssetPreview{}, err
 		}
 		// 转换器未启动时立即提供下载，不让用户等待多轮后台重试。
@@ -42,23 +42,23 @@ func (s *Service) Preview(ctx context.Context, userID, id int64, create bool) (r
 		defer cancel()
 		address, err := s.converterBase(checkCtx)
 		if err != nil {
-			return repository.AssetPreview{}, assetdomain.ErrPreviewUnavailable
+			return repository.AssetPreview{}, asset_domain.ErrPreviewUnavailable
 		}
 		request, err := http.NewRequestWithContext(checkCtx, http.MethodGet, address+"/health", nil)
 		if err != nil {
-			return repository.AssetPreview{}, assetdomain.ErrPreviewUnavailable
+			return repository.AssetPreview{}, asset_domain.ErrPreviewUnavailable
 		}
 		gateway, err := s.converterHTTPClient(checkCtx, userID)
 		if err != nil {
-			return repository.AssetPreview{}, assetdomain.ErrPreviewUnavailable
+			return repository.AssetPreview{}, asset_domain.ErrPreviewUnavailable
 		}
 		response, err := gateway.Do(request)
 		if err != nil {
-			return repository.AssetPreview{}, assetdomain.ErrPreviewUnavailable
+			return repository.AssetPreview{}, asset_domain.ErrPreviewUnavailable
 		}
 		response.Body.Close()
 		if response.StatusCode != http.StatusOK {
-			return repository.AssetPreview{}, assetdomain.ErrPreviewUnavailable
+			return repository.AssetPreview{}, asset_domain.ErrPreviewUnavailable
 		}
 	}
 	return s.repo.AssetPreview.Preview(ctx, userID, b.ID, create)
@@ -154,7 +154,7 @@ func (s *Service) convertPreview(ctx context.Context, preview repository.AssetPr
 	go func() {
 		written, err := io.Copy(pdfWriter, io.LimitReader(buffered, 100<<20+1))
 		if err == nil && written > 100<<20 {
-			err = assetdomain.ErrInvalid
+			err = asset_domain.ErrInvalid
 		}
 		_ = pdfWriter.CloseWithError(err)
 	}()

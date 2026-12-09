@@ -11,7 +11,7 @@ import {
   AlertDialogHeader,
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog"
-import { assetApi } from "../api"
+import { assetApi } from "../api/api"
 import { FileTypeIcon } from "@/components/shared/file-type-icon"
 import { Skeleton } from "@/components/ui/skeleton"
 import { Button } from "@/components/ui/button"
@@ -31,14 +31,14 @@ import {
   SheetFooter,
   SheetTitle,
 } from "@/components/ui/sheet"
-import { Choice } from "@/features/workbench/components"
+import { Choice } from "@/features/workbench/components/components"
 import { FolderPicker } from "./folder-picker"
 import {
   formatSize,
   formatTime,
   type Asset,
   type Workbench,
-} from "@/features/workbench/model"
+} from "@/features/workbench/model/model"
 import {
   assetEntries,
   folderTrail,
@@ -46,13 +46,13 @@ import {
   subtreeIds,
   trashedEntryIds,
   type AssetEntry,
-} from "../asset-rules"
+} from "../model/asset-rules"
 import {
   copyEntries,
   createFolder,
   moveEntries,
   permanentlyDeleteEntries,
-} from "../store"
+} from "../model/store"
 
 export type AssetAction = {
   mode: "new" | "move" | "copy"

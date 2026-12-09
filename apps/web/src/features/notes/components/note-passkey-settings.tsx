@@ -21,8 +21,8 @@ import { Field, FieldLabel } from "@/components/ui/field"
 import { Input } from "@/components/ui/input"
 import { Skeleton } from "@/components/ui/skeleton"
 import { SettingRow } from "@/features/settings/components/sections/setting-row"
-import { createNoteApi, noteApi } from "../api"
-import { registerPasskey, supportsPlatformPasskey } from "../passkeys"
+import { createNoteApi, noteApi } from "../api/api"
+import { registerPasskey, supportsPlatformPasskey } from "../model/passkeys"
 
 function PasskeyDialog({
   enabled,

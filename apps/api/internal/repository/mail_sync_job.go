@@ -8,7 +8,7 @@ import (
 	"gorm.io/gorm"
 	"gorm.io/gorm/clause"
 
-	maildomain "github.com/devin/oh-my-workbench/api/internal/domain/mail"
+	mail_domain "github.com/devin/oh-my-workbench/api/internal/domain/mail"
 )
 
 type MailSyncJob struct {
@@ -38,7 +38,7 @@ func (r *MailSyncJobRepository) Enqueue(ctx context.Context, userID, id int64, t
 			return mailFound(err)
 		}
 		if !a.Enabled {
-			return maildomain.ErrInvalid
+			return mail_domain.ErrInvalid
 		}
 		if err := tx.Where("account_id = ? AND status IN ?", id, []string{"queued", "running"}).First(&j).Error; err == nil {
 			return nil
@@ -61,8 +61,8 @@ func (r *MailSyncJobRepository) FinishSync(ctx context.Context, a MailAccount, t
 		accountChanges := map[string]any{"last_sync_at": now, "last_error": nil, "updated_at": now}
 		if syncErr != nil {
 			changes["status"] = "failed"
-			changes["last_error"] = maildomain.ErrUnavailable.Error()
-			accountChanges = map[string]any{"last_error": maildomain.ErrUnavailable.Error(), "updated_at": now}
+			changes["last_error"] = mail_domain.ErrUnavailable.Error()
+			accountChanges = map[string]any{"last_error": mail_domain.ErrUnavailable.Error(), "updated_at": now}
 		}
 		if err := tx.Model(&MailSyncJob{}).Where("id = ? AND status = 'running'", job.ID).Updates(changes).Error; err != nil {
 			return err

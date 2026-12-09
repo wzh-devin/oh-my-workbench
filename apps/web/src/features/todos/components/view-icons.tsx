@@ -19,7 +19,7 @@ import {
   ZapIcon,
 } from "lucide-react"
 import { Button } from "@/components/ui/button"
-import type { TodoView } from "../configuration"
+import type { TodoView } from "../model/configuration"
 
 export const VIEW_ICONS = {
   "list-todo": { icon: ListTodoIcon, label: "待办清单" },

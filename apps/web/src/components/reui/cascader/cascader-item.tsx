@@ -16,7 +16,7 @@ import type {
   CascaderLoadState,
   CascaderNode,
 } from "@/components/reui/cascader/cascader-types"
-import { Combobox as ComboboxPrimitive } from "@base-ui/react"
+import { Combobox as combobox_primitive } from "@base-ui/react"
 import { mergeProps } from "@base-ui/react/merge-props"
 import { useRender } from "@base-ui/react/use-render"
 
@@ -118,7 +118,7 @@ const INDICATOR_MARK_CLASS = "text-foreground! **:text-foreground!"
 const CASCADER_HOVER_EXPAND_DELAY = 150
 
 export interface CascaderItemProps extends Omit<
-  ComboboxPrimitive.Item.Props,
+  combobox_primitive.Item.Props,
   "value" | "children" | "className" | "style" | "onClick" | "onMouseUp"
 > {
   /** No state callback: the row merges `className` and `style` itself. */
@@ -471,7 +471,7 @@ const CascaderItem = React.memo(function CascaderItem({
     }
 
     return (
-      <ComboboxPrimitive.Item
+      <combobox_primitive.Item
         {...moreShared}
         value={node}
         {...(virtualized && index != null ? { index } : null)}
@@ -483,7 +483,7 @@ const CascaderItem = React.memo(function CascaderItem({
         {...props}
       >
         {moreBody}
-      </ComboboxPrimitive.Item>
+      </combobox_primitive.Item>
     )
   }
 
@@ -730,7 +730,7 @@ const CascaderItem = React.memo(function CascaderItem({
             </span>
           )
         ) : (
-          <ComboboxPrimitive.ItemIndicator
+          <combobox_primitive.ItemIndicator
             /* Kept mounted for a partial selection too: the row is not
                selected, so Base UI would unmount the box the dash lives in. */
             keepMounted={multiple || indeterminate}
@@ -742,7 +742,7 @@ const CascaderItem = React.memo(function CascaderItem({
             }
           >
             {indicator}
-          </ComboboxPrimitive.ItemIndicator>
+          </combobox_primitive.ItemIndicator>
         )
       ) : null}
     </>
@@ -815,7 +815,7 @@ const CascaderItem = React.memo(function CascaderItem({
   }
 
   return (
-    <ComboboxPrimitive.Item
+    <combobox_primitive.Item
       {...shared}
       value={node}
       /* THE one gate for the explicit index: supply one outside virtualized mode
@@ -848,7 +848,7 @@ const CascaderItem = React.memo(function CascaderItem({
       {...props}
     >
       {body}
-    </ComboboxPrimitive.Item>
+    </combobox_primitive.Item>
   )
 })
 
@@ -994,7 +994,7 @@ const CASCADER_SEPARATOR_CLASS =
   "h-px bg-border my-1 mx-[calc(var(--cascader-list-pad,4px)*-1)]! shrink-0"
 
 export interface CascaderGroupProps extends Omit<
-  ComboboxPrimitive.Group.Props,
+  combobox_primitive.Group.Props,
   "className"
 > {
   /** Base UI also accepts a state callback here; the group has no state. */
@@ -1009,7 +1009,7 @@ export interface CascaderGroupProps extends Omit<
 function CascaderGroup({ className, ...props }: CascaderGroupProps) {
   return (
     <CascaderGroupContext.Provider value={true}>
-      <ComboboxPrimitive.Group
+      <combobox_primitive.Group
         data-slot="cascader-group"
         className={cn("flex flex-col", className)}
         {...props}
@@ -1019,7 +1019,7 @@ function CascaderGroup({ className, ...props }: CascaderGroupProps) {
 }
 
 export interface CascaderLabelProps extends Omit<
-  ComboboxPrimitive.GroupLabel.Props,
+  combobox_primitive.GroupLabel.Props,
   "className" | "style"
 > {
   /** No state callback; outside a group this is not a Base UI part at all. */
@@ -1030,7 +1030,7 @@ export interface CascaderLabelProps extends Omit<
 /** Inside a group: the real thing, with the id association Base UI wires up. */
 function CascaderGroupLabel({ className, ...props }: CascaderLabelProps) {
   return (
-    <ComboboxPrimitive.GroupLabel
+    <combobox_primitive.GroupLabel
       data-slot="cascader-label"
       className={cn(CASCADER_LABEL_CLASS, className)}
       {...props}
@@ -1065,7 +1065,7 @@ function CascaderLabel(props: CascaderLabelProps) {
 }
 
 export interface CascaderSeparatorProps extends Omit<
-  ComboboxPrimitive.Separator.Props,
+  combobox_primitive.Separator.Props,
   "className"
 > {
   /** Base UI also accepts a state callback here; only the orientation varies. */
@@ -1077,7 +1077,7 @@ export interface CascaderSeparatorProps extends Omit<
  *  needs a `CascaderGroup`, not a line. A consumer can pass the role back. */
 function CascaderSeparator({ className, ...props }: CascaderSeparatorProps) {
   return (
-    <ComboboxPrimitive.Separator
+    <combobox_primitive.Separator
       data-slot="cascader-separator"
       role="presentation"
       aria-hidden="true"

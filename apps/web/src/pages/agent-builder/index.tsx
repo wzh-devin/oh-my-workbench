@@ -1,4 +1,4 @@
-import { AgentBuilder } from "@/features/agent-builder/components/agent-builder"
+import { AgentBuilder } from "@/features/agent/builder/components/agent-builder"
 
 export default function Page() {
   return (

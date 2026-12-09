@@ -1,26 +1,40 @@
-# 规则要求
-1. 如果没有明确要求，严禁开启使用多智能体，可以询问，但不能自己做决定
-2. 严禁自己主动提交git记录，我审查之后，会明确说明提交与否
-3. 不要自己主观臆测新增git工作树
-4. 删除多余的标语、说明文字和次要标签。如果删除完界面就看不懂，说明布局本身就有问题，需要重新设计。
-5. 每次修改都需要兼顾用户体验、开发体验和 AI Agent 的使用体验，三个都要变好，而且不能破坏现有功能。
-6. `apps/*` 和 `packages/*` 的自动化测试均集中放在所属子项目根目录的 `test/<模块>/`，例如 `apps/api/test/<模块>/xxx_test.go`、`apps/web/test/<模块>/xxx.test.tsx`、`packages/<包名>/test/<模块>/xxx.test.ts`；测试辅助代码、mock、fixtures及测试专用脚本也放在对应 `test/` 内。禁止在业务源码中散放测试文件，禁止另建并存的 `tests/` 或 `__tests__/`。Go 测试通过导出接口或 HTTP 入口验证，不为测试搬动业务源码或专门开放私有实现。测试文件继续保留本地、不提交；业务试运行功能不属于自动化测试。
+# Project rules
 
-前端源码位于 `apps/web/src/`；下文的 `components/ui`、`components/reui` 等源码路径均相对此目录。ReUI/shadcn CLI 从 `apps/web/` 运行。
+These rules apply to the whole repository. Frontend rules for `apps/web/` live in [apps/web/AGENTS.md](apps/web/AGENTS.md).
 
-规则筛选器统一使用 `components/shared/rule-filters.tsx` 的 `RuleFilters`，以视图规则编辑器为样式基准；默认弹出式，视图表单使用 `mode="inline"`。业务页面只传 `fields`、`query`、`onQueryChange` 及必要的业务文案，不另写面板、操作栏或通用筛选文案。新增组合规则时直接计算规则树，禁止展平后丢失 AND/OR 与嵌套语义。
+## Working agreements
 
-<!-- BEGIN:reui-agent-rules -->
-## ReUI design rules (every UI edit, follow-ups included)
+- Use a single agent by default. Use multiple agents only when the user explicitly requests them. Commit only after the user has reviewed the changes and explicitly requested a commit. Create a Git worktree only at the user's explicit request.
+- Complete the requested change and preserve unrelated behavior. Consider the users, developers and agents affected by the change.
 
-This project uses an existing design system: ReUI on shadcn/ui. Keep its look. Generic frontend advice (vary fonts or themes, gradients, page-load or staggered reveals, "2-3 intentional motions", Framer Motion) does not apply here, and other design skills lose where they disagree.
+## Engineering standards
 
-1. Use installed components first (`components/ui`, `components/reui`): tables `data-grid`, filtering `filters`, boards `kanban`, modals `Dialog` or `AlertDialog`, toasts `sonner`. Never set height, radius, padding, shadow or motion on them; use `size`, `variant`, `spacing`.
-2. Color: semantic tokens. State: `<Badge variant="success-light">` from `@/components/reui/badge` at default size, or Alert variants. Raw palette only for categorical identity, with its `dark:` pair.
-3. Spacing: `gap-*` on the parent: `gap-1` to `gap-2` in a row, `gap-3` to `gap-4` between groups, `gap-6` to `gap-8` between sections. Type: `text-sm` body, `text-xs` meta, nothing smaller; never resize FrameTitle or CardTitle.
-4. Motion: installed parts already animate; never retime them. Yours: hover `transition-colors`; reveal `duration-200 ease-[cubic-bezier(0.22,1,0.36,1)]`; transform and opacity only; never `transition-all`, bounce, or a stagger on table rows or lists of 20+; at most 1 entrance per view; `MotionConfig reducedMotion="user"` plus `motion-reduce:`.
-5. Every data region: empty state with an action, `Skeleton` loading, inline error with Retry.
-6. Before UI code, write the plan from `.agents/skills/reui/SKILL.md` in your reply. Before you finish, run its self-check on the files you changed and fix every hit (2 rounds at most). Full rules: `.agents/skills/reui/SKILL.md`. If that folder is missing, call the `reui` MCP tool `get_agent_skill`.
+- **Design.** Follow the project architecture, language idioms and existing contracts. Choose the simplest design that meets the requirement. Use an established design pattern when it clarifies ownership, removes meaningful duplication or isolates a real source of change. Explain consequential trade-offs when they matter to a review.
+- **Granularity.** Keep short, single-use operations in the flow where they are easiest to read. Extract a function only when it names a distinct responsibility, enables meaningful reuse or simplifies complex control flow. Do not add pass-through wrappers, one-call helpers of one or two lines, or chains of tiny functions and files that force readers to reconstruct one operation. This applies to the whole call chain, not only the function being edited.
+- **Defensive code.** Validate external input at its trust boundary (HTTP input, external APIs, file and network I/O) and enforce invariants where the state is owned. Within that boundary, rely on guarantees already established. Handle actual I/O failures and supported compatibility cases. Do not:
+  - re-check values that a constructor or caller already guarantees;
+  - re-validate in services the fields the router already validated through DTO `binding` tags;
+  - hide impossible states behind default values or empty results — return an error instead;
+  - catch an error without handling it or propagating it;
+  - add speculative fallbacks for cases the system does not support.
+- **Comments.** Give each new or modified function a concise comment describing its responsibility or contract (Go: `// FuncName ...` doc comment; TypeScript: a one-line `/** ... */`). Comment critical logic where it appears, explaining the reason for an ordering constraint, invariant or non-obvious decision rather than restating the code. Update comments when behavior changes.
+- **Changelog.** When a change affects user-visible behavior, add a one-line entry to the unreleased section of `CHANGELOG.md`, following [the changelog template](docs/.github/CHANGELOG_TEMPLATE.md).
 
-Managed by the ReUI installer. Edits between the markers are replaced on the next run.
-<!-- END:reui-agent-rules -->
+## Code and tests
+
+- Keep automated tests, helpers, mocks, fixtures and test-only scripts for each `apps/*` or `packages/*` project under its own `test/<module>/`. Keep them out of source directories and parallel `tests/` or `__tests__/` trees. Test Go via exported interfaces or HTTP endpoints. Preserve source layout and encapsulation. Test files stay local and out of Git. Business trial runs belong to product code.
+- In handwritten code, use lowercase `snake_case` without a leading underscore for explicit import aliases, e.g. `agent_domain` or `agent_req`. Leave unaliased imports alone. Preserve Go's `_` side-effect import, generated output, and framework-required names for React Hooks, JSX components and React namespaces. Update all references when renaming an alias.
+- Keep business enums and protocol constants in their owning module or package (e.g. `packages/agent-tools/src/enums.ts`, `apps/agent-runtime/src/runtime/types.ts`, `apps/api/internal/domain/<module>/*_enums.go` or the feature's `model/` directory). Reference named constants in business logic, schemas and branches. In TypeScript use `export const XXX = { UPPER_KEY: "lower_value" } as const` and derive the union type from its values for Node strip-types compatibility. Use uppercase keys at call sites and retain existing wire and storage values. Place shared enums in their owning shared package.
+
+## Domain rules
+
+- Populate the available-model list from the project's catalog or the provider's API. The underlying pi agent catalog is outside this contract. Verify each added `modelId` with an actual invocation.
+- Reserve database `CHECK` constraints for basic numeric invariants such as `version > 0` or nonnegative sequence numbers. Validate role and status enums, text and JSONB structures in application code so adding an enum value needs no schema change.
+- Sessions and chats use the current single-user workspace and existing `RequireSession` authentication. Account or tenant ownership, organization hierarchies and role-specific branches require an explicit request. Reuse the parsed login context.
+- Let the router validate session and chat fields declared by DTO `binding` tags. Services may rely on that result and must respect the declared field formats.
+
+## Project documentation
+
+- The local `docs/` directory holds design, architecture, plans and cross-session progress. Keep it out of Git, including forced staging. If it is missing, ask the user for the task context. Use the [documentation index](docs/INDEX.md) to find references.
+- Keep `CHANGELOG.md` at the root and tool-loaded skills in `.agents/skills/`.
+- For model configuration or its Node runtime, start at the [current handoff](docs/MODEL_CONFIGURATION_PLAN.md#当前接续点) and the relevant task. Check the current source and user changes. Follow the [handoff rules](docs/MODEL_CONFIGURATION_PLAN.md#接续与记录规则) when recording a change. The agent owns scaffolding. Implement business logic only with explicit user authorization. Report placeholder interfaces and framework tests as scaffolding work.

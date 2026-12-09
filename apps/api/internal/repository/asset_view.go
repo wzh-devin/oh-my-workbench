@@ -5,8 +5,8 @@ import (
 	"encoding/json"
 	"time"
 
-	assetdomain "github.com/devin/oh-my-workbench/api/internal/domain/assets"
-	assetreq "github.com/devin/oh-my-workbench/api/internal/domain/req/assets"
+	asset_domain "github.com/devin/oh-my-workbench/api/internal/domain/assets"
+	asset_req "github.com/devin/oh-my-workbench/api/internal/domain/req/assets"
 )
 
 type AssetView struct {
@@ -33,7 +33,7 @@ func (r *AssetViewRepository) EnsureViews(ctx context.Context, userID int64) err
 		if err := tx.db.Model(&AssetView{}).Where("user_id=?", userID).Count(&count).Error; err != nil || count > 0 {
 			return err
 		}
-		for _, v := range []struct{ key, name, icon, rule, sort string }{{"files", "全部文件", "files", assetdomain.AlwaysRule, "name"}, {"recent", "最近访问", "clock", `{"schemaVersion":1,"root":{"kind":"not","child":{"kind":"condition","op":"is_null","args":[{"kind":"fact","path":"lastOpenedAt"}]}}}`, "opened"}, {"starred", "收藏", "star", `{"schemaVersion":1,"root":{"kind":"condition","op":"eq","args":[{"kind":"fact","path":"starred"},{"kind":"constant","value":true}]}}`, "name"}} {
+		for _, v := range []struct{ key, name, icon, rule, sort string }{{"files", "全部文件", "files", asset_domain.AlwaysRule, "name"}, {"recent", "最近访问", "clock", `{"schemaVersion":1,"root":{"kind":"not","child":{"kind":"condition","op":"is_null","args":[{"kind":"fact","path":"lastOpenedAt"}]}}}`, "opened"}, {"starred", "收藏", "star", `{"schemaVersion":1,"root":{"kind":"condition","op":"eq","args":[{"kind":"fact","path":"starred"},{"kind":"constant","value":true}]}}`, "name"}} {
 			key := v.key
 			view := AssetView{AssetBase: NewAssetBase(userID), Name: v.name, Icon: v.icon, BuiltinKey: &key, FilterQuery: json.RawMessage(v.rule), Sort: v.sort, Version: 1}
 			if err := tx.db.Create(&view).Error; err != nil {
@@ -63,7 +63,7 @@ func (r *AssetViewRepository) view(userID, id int64) (AssetView, error) {
 	return v, assetsMissing(err)
 }
 
-func (r *AssetViewRepository) SaveView(ctx context.Context, userID, id int64, input assetreq.SaveViewRequest) (AssetView, error) {
+func (r *AssetViewRepository) SaveView(ctx context.Context, userID, id int64, input asset_req.SaveViewRequest) (AssetView, error) {
 	var saved AssetView
 	err := r.AssetEntry.Write(ctx, userID, func(tx *Store) error {
 		if err := tx.AssetEntry.validateReferences(userID, input.FilterQuery); err != nil {
@@ -74,7 +74,7 @@ func (r *AssetViewRepository) SaveView(ctx context.Context, userID, id int64, in
 			return err
 		}
 		if count > 0 {
-			return assetdomain.ErrName
+			return asset_domain.ErrName
 		}
 		view := AssetView{AssetBase: NewAssetBase(userID), Version: 1}
 		if id != 0 {
@@ -84,7 +84,7 @@ func (r *AssetViewRepository) SaveView(ctx context.Context, userID, id int64, in
 				return err
 			}
 			if view.Version != input.Version {
-				return assetdomain.ErrConflict
+				return asset_domain.ErrConflict
 			}
 			view.Version++
 		}
@@ -100,23 +100,23 @@ func (r *AssetViewRepository) SaveView(ctx context.Context, userID, id int64, in
 }
 
 // DeleteViews applies the last-view and version checks in one user transaction.
-func (r *AssetViewRepository) DeleteViews(ctx context.Context, userID int64, items []assetreq.BatchItemRequest) error {
+func (r *AssetViewRepository) DeleteViews(ctx context.Context, userID int64, items []asset_req.BatchItemRequest) error {
 	return r.AssetEntry.Write(ctx, userID, func(tx *Store) error {
 		var count int64
 		if e := tx.db.Model(&AssetView{}).Where("user_id=? AND deleted_at IS NULL", userID).Count(&count).Error; e != nil {
 			return e
 		}
 		if count <= int64(len(items)) {
-			return assetdomain.ErrLastView
+			return asset_domain.ErrLastView
 		}
 		for _, item := range items {
-			id, _ := assetdomain.ParseID(item.ID)
+			id, _ := asset_domain.ParseID(item.ID)
 			v, e := tx.AssetView.view(userID, id)
 			if e != nil {
 				return e
 			}
 			if v.Version != item.Version {
-				return assetdomain.ErrConflict
+				return asset_domain.ErrConflict
 			}
 			if e = tx.db.Model(&v).Updates(map[string]any{"deleted_at": time.Now().UTC(), "updated_at": time.Now().UTC(), "version": v.Version + 1}).Error; e != nil {
 				return e
@@ -127,7 +127,7 @@ func (r *AssetViewRepository) DeleteViews(ctx context.Context, userID int64, ite
 }
 
 func (r *AssetViewRepository) DeleteView(ctx context.Context, userID, id int64, version int) error {
-	return r.DeleteViews(ctx, userID, []assetreq.BatchItemRequest{{ID: assetdomain.FormatID(id), Version: version}})
+	return r.DeleteViews(ctx, userID, []asset_req.BatchItemRequest{{ID: asset_domain.FormatID(id), Version: version}})
 }
 
 type AssetViewRepository struct{ *Store }

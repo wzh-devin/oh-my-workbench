@@ -11,7 +11,7 @@ import {
   PopoverTrigger,
 } from "@/components/ui/popover"
 import { CalendarIcon } from "lucide-react"
-import { todayDate } from "../task-rules"
+import { todayDate } from "../model/task-rules"
 
 /** 复用 ReUI c-calendar-24；按本地日历日读写，保留任务原有日期契约。 */
 export function TodoDatePicker({

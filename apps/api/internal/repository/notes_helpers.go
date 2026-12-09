@@ -8,13 +8,13 @@ import (
 	"gorm.io/gorm"
 	"gorm.io/gorm/clause"
 
-	notedomain "github.com/devin/oh-my-workbench/api/internal/domain/notes"
+	note_domain "github.com/devin/oh-my-workbench/api/internal/domain/notes"
 	"github.com/devin/oh-my-workbench/api/internal/shared/idgen"
 )
 
 func notesMissing(err error) error {
 	if errors.Is(err, gorm.ErrRecordNotFound) {
-		return notedomain.ErrNotFound
+		return note_domain.ErrNotFound
 	}
 	return err
 }

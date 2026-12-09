@@ -4,8 +4,8 @@ import (
 	"context"
 	"time"
 
-	assetdomain "github.com/devin/oh-my-workbench/api/internal/domain/assets"
-	assetreq "github.com/devin/oh-my-workbench/api/internal/domain/req/assets"
+	asset_domain "github.com/devin/oh-my-workbench/api/internal/domain/assets"
+	asset_req "github.com/devin/oh-my-workbench/api/internal/domain/req/assets"
 )
 
 type AssetUpload struct {
@@ -66,8 +66,8 @@ func (r *AssetUploadRepository) Uploads(ctx context.Context, userID int64) ([]As
 // LookupUpload 与初始化共用用户锁，取消响应丢失的初始化请求时不会漏掉已提交会话。
 func (r *AssetUploadRepository) LookupUpload(ctx context.Context, userID int64, key string) ([]AssetUpload, error) {
 	uploads := []AssetUpload{}
-	if !assetdomain.ValidText(key, 64) {
-		return uploads, assetdomain.ErrInvalid
+	if !asset_domain.ValidText(key, 64) {
+		return uploads, asset_domain.ErrInvalid
 	}
 	err := r.AssetEntry.Write(ctx, userID, func(tx *Store) error {
 		return tx.db.Where("user_id=? AND request_key=?", userID, key).Find(&uploads).Error
@@ -75,29 +75,29 @@ func (r *AssetUploadRepository) LookupUpload(ctx context.Context, userID int64, 
 	return uploads, err
 }
 
-func (r *AssetUploadRepository) InitUpload(ctx context.Context, userID int64, input assetreq.InitUploadRequest) (AssetUpload, error) {
+func (r *AssetUploadRepository) InitUpload(ctx context.Context, userID int64, input asset_req.InitUploadRequest) (AssetUpload, error) {
 	var result AssetUpload
 	err := r.AssetEntry.Write(ctx, userID, func(tx *Store) error {
 		var old AssetUpload
 		found := tx.db.Where("user_id=? AND request_key=?", userID, input.RequestKey).First(&old)
 		if found.Error == nil {
-			parent, err := assetdomain.ParentID(input.ParentID)
-			if err != nil || old.ConnectionID != assetsMustID(input.ConnectionID) || !assetdomain.SameParent(old.ParentID, parent) || old.FileName != input.Name || old.SizeBytes != input.Size || old.ExpectedSHA256 != input.SHA256 {
-				return assetdomain.ErrConflict
+			parent, err := asset_domain.ParentID(input.ParentID)
+			if err != nil || old.ConnectionID != assetsMustID(input.ConnectionID) || !asset_domain.SameParent(old.ParentID, parent) || old.FileName != input.Name || old.SizeBytes != input.Size || old.ExpectedSHA256 != input.SHA256 {
+				return asset_domain.ErrConflict
 			}
 			var err2 error
 			result, err2 = tx.AssetUpload.upload(userID, old.ID)
 			return err2
 		}
-		if assetsMissing(found.Error) != assetdomain.ErrNotFound {
+		if assetsMissing(found.Error) != asset_domain.ErrNotFound {
 			return found.Error
 		}
-		connectionID, _ := assetdomain.ParseID(input.ConnectionID)
+		connectionID, _ := asset_domain.ParseID(input.ConnectionID)
 		c, err := tx.AssetConnection.FindConnection(userID, connectionID)
 		if err != nil || !c.Enabled {
-			return assetdomain.ErrNotFound
+			return asset_domain.ErrNotFound
 		}
-		parent, err := assetdomain.ParentID(input.ParentID)
+		parent, err := asset_domain.ParentID(input.ParentID)
 		if err != nil {
 			return err
 		}
@@ -121,17 +121,17 @@ func (r *AssetUploadRepository) InitUpload(ctx context.Context, userID int64, in
 		if err != nil {
 			return err
 		}
-		if suggested := assetdomain.UploadName(input.Name, names); suggested != input.Name {
-			return &assetdomain.UploadNameConflict{SuggestedName: suggested}
+		if suggested := asset_domain.UploadName(input.Name, names); suggested != input.Name {
+			return &asset_domain.UploadNameConflict{SuggestedName: suggested}
 		}
 		b := AssetBlob{AssetBase: NewAssetBase(userID), ConnectionID: connectionID, SizeBytes: input.Size, Status: "uploading", NextRetryAt: time.Now().UTC()}
 		b.ObjectKey = AssetObjectKey(c, b.ID, input.Name)
-		u := AssetUpload{AssetBase: NewAssetBase(userID), ConnectionID: connectionID, BlobID: b.ID, ParentID: parent, FileName: input.Name, ContentType: input.ContentType, ExpectedSHA256: input.SHA256, SizeBytes: input.Size, PartSize: assetdomain.PartSize, RequestKey: input.RequestKey, Status: "initializing", ExpiresAt: time.Now().UTC().Add(7 * 24 * time.Hour), Version: 1, LegacyID: input.LegacyID}
-		if input.Size < assetdomain.MultipartThreshold {
+		u := AssetUpload{AssetBase: NewAssetBase(userID), ConnectionID: connectionID, BlobID: b.ID, ParentID: parent, FileName: input.Name, ContentType: input.ContentType, ExpectedSHA256: input.SHA256, SizeBytes: input.Size, PartSize: asset_domain.PartSize, RequestKey: input.RequestKey, Status: "initializing", ExpiresAt: time.Now().UTC().Add(7 * 24 * time.Hour), Version: 1, LegacyID: input.LegacyID}
+		if input.Size < asset_domain.MultipartThreshold {
 			u.PartSize = input.Size
 			u.PartCount = 1
 		} else {
-			u.PartCount = int((input.Size + assetdomain.PartSize - 1) / assetdomain.PartSize)
+			u.PartCount = int((input.Size + asset_domain.PartSize - 1) / asset_domain.PartSize)
 		}
 		if err = tx.db.Create(&b).Error; err != nil {
 			return err
@@ -157,14 +157,14 @@ func (r *AssetUploadRepository) PublishDedup(ctx context.Context, userID, upload
 			return nil
 		}
 		if u.Status != "initializing" {
-			return assetdomain.ErrConflict
+			return asset_domain.ErrConflict
 		}
 		var b AssetBlob
 		if err = tx.db.Where("id=? AND user_id=? AND connection_id=? AND status='ready' AND verified_at IS NOT NULL", blobID, userID, u.ConnectionID).First(&b).Error; err != nil {
-			return assetdomain.ErrConflict
+			return asset_domain.ErrConflict
 		}
 		if b.SHA256 == nil || *b.SHA256 != u.ExpectedSHA256 || b.SizeBytes != u.SizeBytes {
-			return assetdomain.ErrConflict
+			return asset_domain.ErrConflict
 		}
 		oldBlob := u.BlobID
 		u.BlobID = blobID
@@ -199,8 +199,8 @@ func (r *AssetUploadRepository) publishUpload(u *AssetUpload, b AssetBlob) error
 		return err
 	}
 	// 发布期间发生重命名等竞争时继续递增；会话原名不变，保证初始化重放幂等。
-	name := assetdomain.UploadName(u.FileName, names)
-	e := AssetEntry{AssetBase: NewAssetBase(u.UserID), ConnectionID: u.ConnectionID, ParentID: u.ParentID, Kind: "file", Name: name, NormalizedName: assetdomain.NormalizeName(name), BlobID: &b.ID, ContentType: u.ContentType, Version: 1, Status: "ready", LegacyID: u.LegacyID}
+	name := asset_domain.UploadName(u.FileName, names)
+	e := AssetEntry{AssetBase: NewAssetBase(u.UserID), ConnectionID: u.ConnectionID, ParentID: u.ParentID, Kind: "file", Name: name, NormalizedName: asset_domain.NormalizeName(name), BlobID: &b.ID, ContentType: u.ContentType, Version: 1, Status: "ready", LegacyID: u.LegacyID}
 	e.Size = b.SizeBytes
 	if err = r.db.Create(&e).Error; err != nil {
 		return err
@@ -228,9 +228,9 @@ func (r *AssetUploadRepository) ClaimUpload(ctx context.Context, userID, id int6
 		}
 		now := time.Now().UTC()
 		if u.LeaseUntil != nil && u.LeaseUntil.After(now) || !AssetsContains(states, u.Status) {
-			return assetdomain.ErrConflict
+			return asset_domain.ErrConflict
 		}
-		u.LeaseToken = assetdomain.FormatID(NewAssetBase(userID).ID)
+		u.LeaseToken = asset_domain.FormatID(NewAssetBase(userID).ID)
 		until := now.Add(3 * time.Minute)
 		u.LeaseUntil = &until
 		u.UpdatedAt = now
@@ -250,7 +250,7 @@ func (r *AssetUploadRepository) RenewUpload(ctx context.Context, u AssetUpload) 
 		return res.Error
 	}
 	if res.RowsAffected != 1 {
-		return assetdomain.ErrConflict
+		return asset_domain.ErrConflict
 	}
 	return nil
 }
@@ -267,7 +267,7 @@ func (r *AssetUploadRepository) UploadPhase(ctx context.Context, u AssetUpload, 
 			return result.Error
 		}
 		if result.RowsAffected != 1 {
-			return assetdomain.ErrConflict
+			return asset_domain.ErrConflict
 		}
 		return tx.db.Model(&AssetBlob{}).Where("user_id=? AND id=?", u.UserID, u.BlobID).Update("object_version_id", version).Error
 	})
@@ -280,7 +280,7 @@ func (r *AssetUploadRepository) UploadState(ctx context.Context, u AssetUpload, 
 			return err
 		}
 		if current.LeaseToken != u.LeaseToken || current.Status == "cleaning" || current.Status == "closed" {
-			return assetdomain.ErrConflict
+			return asset_domain.ErrConflict
 		}
 		current.Status = status
 		if uploadID != "" {
@@ -304,14 +304,14 @@ func (r *AssetUploadRepository) ControlUpload(ctx context.Context, userID, id in
 			return err
 		}
 		if version != 0 && version != u.Version {
-			return assetdomain.ErrConflict
+			return asset_domain.ErrConflict
 		}
 		if u.Status == "completed" || u.Status == "closed" {
 			result = u
 			return nil
 		}
 		if status != "cleaning" && u.Status != "uploading" && u.Status != "paused" && u.Status != "failed" {
-			return assetdomain.ErrConflict
+			return asset_domain.ErrConflict
 		}
 		u.Status = status
 		u.Version++
@@ -341,7 +341,7 @@ func (r *AssetUploadRepository) CompleteRequest(ctx context.Context, userID, id 
 			return nil
 		}
 		if u.Status != "uploading" || len(u.Parts) != u.PartCount {
-			return assetdomain.ErrConflict
+			return asset_domain.ErrConflict
 		}
 		u.Status = "completing"
 		u.UpdatedAt = time.Now().UTC()
@@ -362,7 +362,7 @@ func (r *AssetUploadRepository) VerifiedUpload(ctx context.Context, u AssetUploa
 			return err
 		}
 		if current.LeaseToken != u.LeaseToken || !AssetsContains([]string{"completing", "verifying"}, current.Status) {
-			return assetdomain.ErrConflict
+			return asset_domain.ErrConflict
 		}
 		var b AssetBlob
 		if err = tx.db.Where("id=? AND user_id=?", u.BlobID, u.UserID).First(&b).Error; err != nil {

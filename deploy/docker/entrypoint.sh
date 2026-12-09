@@ -17,9 +17,12 @@ trap 'stop; exit 0' TERM INT
 /usr/local/bin/flowly-api &
 pids+=("$!")
 
-# Conversion processes do not need database or Redis deployment credentials.
-preview_env=(env -u DATABASE_URL -u REDIS_ADDR -u REDIS_PASSWORD -u COOKIE_SECURE -u WORKER_ID)
-nice -n 10 "${preview_env[@]}" /usr/bin/gotenberg \
+# Runtime and converters receive their own inputs through the API, without deployment credentials.
+worker_env=(env -u DATABASE_URL -u REDIS_ADDR -u REDIS_PASSWORD -u COOKIE_SECURE -u WORKER_ID -u WORKSPACE_STORAGE_TOKEN)
+"${worker_env[@]}" /usr/local/bin/node --experimental-strip-types /app/agent/apps/agent-runtime/src/main.ts &
+pids+=("$!")
+
+nice -n 10 "${worker_env[@]}" /usr/bin/gotenberg \
   --api-bind-ip=127.0.0.1 \
   --api-timeout=60s \
   --api-body-limit=55MB \
@@ -30,7 +33,7 @@ nice -n 10 "${preview_env[@]}" /usr/bin/gotenberg \
   --libreoffice-max-queue-size=4 &
 pids+=("$!")
 
-nice -n 10 "${preview_env[@]}" /usr/local/bin/asset-renderer --listen=127.0.0.1:13040 &
+nice -n 10 "${worker_env[@]}" /usr/local/bin/asset-renderer --listen=127.0.0.1:13040 &
 pids+=("$!")
 
 /usr/sbin/nginx -c /etc/flowly/nginx.conf -g 'daemon off;' &

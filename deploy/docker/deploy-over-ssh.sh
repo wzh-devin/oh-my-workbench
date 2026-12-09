@@ -46,11 +46,11 @@ fi
 target="$DEPLOY_USER@$DEPLOY_HOST"
 
 mkdir "$ssh_dir/release"
-sed "s|^    image: .*|    image: $APP_IMAGE|" deploy/docker/compose.yaml > "$ssh_dir/release/compose.yaml"
+sed "s|\${WORKBENCH_IMAGE:-ghcr\.io/wzh-devin/oh-my-workbench:latest}|$APP_IMAGE|g" deploy/docker/compose.yaml > "$ssh_dir/release/compose.yaml"
 cp deploy/docker/deploy.sh "$ssh_dir/release/deploy.sh"
 printf -v remote_path '%q' "$DEPLOY_PATH"
 tar -C "$ssh_dir/release" -cf - compose.yaml deploy.sh |
   ssh "${ssh_options[@]}" "$target" "mkdir -p -- $remote_path && tar -xf - -C $remote_path"
 
-printf -v remote_command 'bash %q %q' "$DEPLOY_PATH/deploy.sh" "$GHCR_USER"
+printf -v remote_command 'bash %q %q %q' "$DEPLOY_PATH/deploy.sh" "$GHCR_USER" "$APP_IMAGE"
 printf '%s\n' "$GHCR_TOKEN" | ssh "${ssh_options[@]}" "$target" "$remote_command"

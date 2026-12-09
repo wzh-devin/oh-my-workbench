@@ -5,7 +5,7 @@ import (
 
 	"gorm.io/gorm"
 
-	assetdomain "github.com/devin/oh-my-workbench/api/internal/domain/assets"
+	asset_domain "github.com/devin/oh-my-workbench/api/internal/domain/assets"
 )
 
 const AssetsHiddenEntriesCTE = assetsHiddenCTE
@@ -18,7 +18,7 @@ const (
 	AssetsPreviewWriteUnknown
 )
 
-func assetsMustID(value string) int64 { id, _ := assetdomain.ParseID(value); return id }
+func assetsMustID(value string) int64 { id, _ := asset_domain.ParseID(value); return id }
 
 func AssetsContains(values []string, value string) bool {
 	for _, v := range values {
@@ -31,7 +31,7 @@ func AssetsContains(values []string, value string) bool {
 
 func assetsMissing(err error) error {
 	if errors.Is(err, gorm.ErrRecordNotFound) {
-		return assetdomain.ErrNotFound
+		return asset_domain.ErrNotFound
 	}
 	return err
 }

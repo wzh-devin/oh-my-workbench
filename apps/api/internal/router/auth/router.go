@@ -3,15 +3,15 @@ package auth
 import (
 	"github.com/gin-gonic/gin"
 
-	authresp "github.com/devin/oh-my-workbench/api/internal/domain/resp/auth"
-	authservice "github.com/devin/oh-my-workbench/api/internal/service/auth"
+	auth_resp "github.com/devin/oh-my-workbench/api/internal/domain/resp/auth"
+	auth_service "github.com/devin/oh-my-workbench/api/internal/service/auth"
 )
 
 const cookieName = "omw_session"
 
-type Router struct{ service *authservice.Service }
+type Router struct{ service *auth_service.Service }
 
-func NewRouter(service *authservice.Service) *Router { return &Router{service: service} }
+func NewRouter(service *auth_service.Service) *Router { return &Router{service: service} }
 
 func (h *Router) RegisterRoutes(r *gin.RouterGroup) {
 	r.GET("/status", h.Status)
@@ -23,5 +23,5 @@ func (h *Router) RegisterRoutes(r *gin.RouterGroup) {
 
 // CurrentUserID 仅从 RequireSession 已验证的会话读取身份。
 func CurrentUserID(c *gin.Context) int64 {
-	return c.MustGet("auth.session").(authresp.SessionResponse).User.ID
+	return c.MustGet("auth.session").(auth_resp.SessionResponse).User.ID
 }

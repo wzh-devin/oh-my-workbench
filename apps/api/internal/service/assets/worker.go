@@ -6,7 +6,7 @@ import (
 	"sync"
 	"time"
 
-	assetdomain "github.com/devin/oh-my-workbench/api/internal/domain/assets"
+	asset_domain "github.com/devin/oh-my-workbench/api/internal/domain/assets"
 	"github.com/devin/oh-my-workbench/api/internal/platform/logging"
 	"github.com/devin/oh-my-workbench/api/internal/repository"
 )
@@ -32,7 +32,7 @@ func (s *Service) Run(ctx context.Context) {
 }
 
 func workerError(kind string, err error) {
-	if err != nil && !errors.Is(err, assetdomain.ErrConflict) && !errors.Is(err, context.Canceled) {
+	if err != nil && !errors.Is(err, asset_domain.ErrConflict) && !errors.Is(err, context.Canceled) {
 		logging.Error(context.Background(), "assets.worker_failed", err, "task", kind)
 	}
 }
@@ -146,7 +146,7 @@ func (s *Service) cleanupBlob(ctx context.Context, blob repository.AssetBlob) er
 	}
 	for _, p := range previews {
 		if p.LeaseUntil != nil && p.LeaseUntil.After(time.Now()) {
-			err = assetdomain.ErrConflict
+			err = asset_domain.ErrConflict
 			break
 		}
 		if p.ObjectKey != "" {

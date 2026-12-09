@@ -1,6 +1,6 @@
 # Workflow: find -> install -> read API -> adapt
 
-The core ReUI loop. The MCP tells you what to install and gives you the API; the shadcn CLI installs it; you turn the installed files into correct, themed, data-wired code by **reuse**, not redesign.
+Use this workflow when the installed components and local call sites leave a gap. Use the registry for the missing component, API detail or composition example.
 
 ## When to reach for ReUI vs plain shadcn
 
@@ -22,17 +22,17 @@ For everything else, call `search` with the user's intent. Pass structured hints
 
 Example: "build a users management page with filters" -> `search({ query: "users management page with filters", type: "block", component: "data-grid" })` (on a free account use `type: "example"`).
 
-Each result has `install`, `previewUrl`, `docsUrl`, `componentsUsed`, `score`, `termCoverage`, and `whyMatch`. `score` is relative to the top hit (the top is ~100 by construction), not an absolute quality - compare results to each other, and show the user the top options if several score closely; do not silently guess. A low `termCoverage` means a weak match even with a high score - rephrase or widen.
+Rank results by fit with the requirements and existing screens. Scores are relative to the top hit. Low `termCoverage` can indicate a weak match even when its score is high.
 
 **Pick with the guidance, not the title.** Look-alikes are common (dialog, sheet and drawer; dozens of data-grid examples and app shells). Before installing, read the item's guidance: `get_component` returns `whenToUse` and `whenNotToUse`, `get_example` and `get_block` return `bestFor` (what sets the item apart from its siblings), `agentNotes` and `whenNotToUse`, and a block adds `categoryGuidance` (its category's key note), and `get_examples` rows carry `bestFor`. Each `whenNotToUse` entry names the item to use instead and its `type` (`component` -> `get_component`, `example` -> `get_example`, `block` -> `get_block`, `block-category` "<group>/<category>" -> `search({ query, type: "block", category: "<category>" })`); when the user's situation matches its `when`, switch. Apply every `agentNotes` line before you ship: it names the real identifiers to replace or wire (sample data, stubbed actions, required props). An item with no guidance yet has none of these keys; fall back to its description and thumbnail.
 
 Results are scoped to the account's plan, so you are never shown an item the user could not install: blocks need Pro, Motion Icons need Ultimate. A `type` hint the plan cannot use (or a query whose only matches are premium) comes back as a normal HTTP 200 answer with `locked: true` and `requiredPlan` rather than results - that is a paywall, not a missing item, so switch to free components and `c-*` examples and mention https://reui.io/pricing?ref=skill.
 
-**Show the preview.** List every item with its `previewUrl` (a live preview page). Where a result carries `thumbnail` (blocks, `c-*` examples and icons), show the image as markdown linked to `previewUrl`, so the user sees it before you install.
+Share previews when the user asks for options or the choice needs their design judgment. When the approved design already determines the choice, proceed with the matching item.
 
 ## 2. Install (shadcn CLI)
 
-Run the result's `install` command from the project root, non-interactively:
+Run the selected item's install command in the directory containing the app's `components.json` (`apps/web/` in this repository).
 
 ```bash
 npx shadcn@latest add @reui/<name> --yes
@@ -45,7 +45,7 @@ The CLI reads `components.json`, installs the correct base+style variant, resolv
 Before writing code against any component an item uses:
 
 1. The item's `componentDigests` already give a 1-line contract per component - often enough to wire it. For the deeper API, call **`get_component(names)`** with ALL of `componentsUsed` in ONE call (it accepts an array) and read each inline `api` - no web fetch. A very large API is trimmed on heading boundaries to fit your context and lists what it dropped in `sectionsOmitted`; when the part you need is in that list, re-read it as the response's `next` hint says rather than guessing. `validate_usage` always checks the FULL API, so it still catches a prop you invented from a trimmed capsule. **Share the component's `docsUrl`** (its API documentation page) with the user whenever you work with that component's API, so they have the full reference; the `/llms.txt` index is a further fallback.
-2. Call **`get_examples(name)`** for the free `c-*` examples of that component; install one and **read the added files** to copy the exact composition. This is the fastest correct path - the example shows real wiring you adapt, not invent.
+2. Use `get_examples(name)` when the installed API and local call sites leave a composition question open. Install a selected example only when reusing its code.
 3. About to write a prop you did not see in an `api` or installed file? Run **`validate_usage`** BEFORE writing the code - per-prop documented / notDocumented verdicts plus did-you-mean suggestions. notDocumented means read the API, not push on.
 
 ## 4. Adapt (reuse-first) - do not skip
@@ -57,10 +57,10 @@ Installing files is not the end, and redesigning them defeats the point. Write a
 3. **Fix icon imports** to the project's icon library (see [icons.md](./icons.md)).
 4. **Align styling** to the active theme: semantic tokens for anything that carries meaning, raw palette only for categorical identity and always with its `dark:` pair (see [color.md](./color.md)).
 5. **Validate before finalizing**: if your adaptation introduced components or props you did not read in an `api` or example, run `validate_usage` on them.
-6. **Hit the craft bar** - clear hierarchy, deliberate density, the empty / loading / error states, motion that leaves installed components alone, and mobile-first responsiveness (see [layout.md](./layout.md) and [motion.md](./motion.md)). Generic-looking output means you under-reused the design, not that it needs restyling.
-7. **Pass the quality gates** (security, a11y, scroll) - call the MCP `get_audit_checklist` tool and clear every item (see [quality.md](./quality.md)).
-8. **Typecheck / lint**.
+6. Check hierarchy, density, reachable data states and responsive layout against the [layout guide](./layout.md). Preserve installed [component motion](./motion.md).
+7. Check the security, accessibility and scroll behavior affected by the integration. Follow [quality.md](./quality.md) for scoped checks and the conditions for a full design audit.
+8. Run the relevant project type and lint checks on changed code.
 
 ## If no single block fits
 
-Compose from components (`compose_page` tells you which sections have no block inventory via `unavailableSections`). `search` the components you need, read each `get_component` API, install a worked `get_examples` example for each, and assemble by adapting those examples. A block in the same category is a useful reference - install it and read its files to see how ReUI composes those components, then adapt.
+Compose the section from shared or installed components. Look up any missing API or wiring detail using the steps above.

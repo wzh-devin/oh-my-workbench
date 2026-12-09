@@ -8,7 +8,7 @@ import (
 	"encoding/json"
 	"errors"
 
-	notedto "github.com/devin/oh-my-workbench/api/internal/domain/dto/notes"
+	note_dto "github.com/devin/oh-my-workbench/api/internal/domain/dto/notes"
 	"github.com/devin/oh-my-workbench/api/internal/repository"
 )
 
@@ -40,7 +40,7 @@ func prepareKeys(ctx context.Context, repos *repository.Store) (*keyring, error)
 				return err
 			}
 			active := hex.EncodeToString(id[:])
-			data, err := json.Marshal(notedto.Keyring{Active: active, Keys: map[string]string{active: base64.StdEncoding.EncodeToString(key[:])}})
+			data, err := json.Marshal(note_dto.Keyring{Active: active, Keys: map[string]string{active: base64.StdEncoding.EncodeToString(key[:])}})
 			if err != nil {
 				return err
 			}

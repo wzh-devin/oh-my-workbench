@@ -4,7 +4,7 @@ import (
 	"encoding/json"
 	"time"
 
-	tododomain "github.com/devin/oh-my-workbench/api/internal/domain/todos"
+	todo_domain "github.com/devin/oh-my-workbench/api/internal/domain/todos"
 	"github.com/devin/oh-my-workbench/api/internal/shared/rules"
 )
 
@@ -51,13 +51,13 @@ type ruleNode struct {
 
 func validateViewRule(document json.RawMessage) ([]int64, error) {
 	if _, err := viewRuleEngine.Compile(document); err != nil {
-		return nil, tododomain.ErrRule
+		return nil, todo_domain.ErrRule
 	}
 	var rule struct {
 		Root ruleNode `json:"root"`
 	}
 	if json.Unmarshal(document, &rule) != nil {
-		return nil, tododomain.ErrRule
+		return nil, todo_domain.ErrRule
 	}
 	listIDs := map[int64]bool{}
 	var walk func(ruleNode) error
@@ -74,12 +74,12 @@ func validateViewRule(document json.RawMessage) ([]int64, error) {
 			return nil
 		case "not":
 			if node.Child == nil {
-				return tododomain.ErrRule
+				return todo_domain.ErrRule
 			}
 			return walk(*node.Child)
 		}
 		if len(node.Args) == 0 || node.Args[0].Kind != "fact" {
-			return tododomain.ErrRule
+			return todo_domain.ErrRule
 		}
 		field := node.Args[0].Path
 		if node.Op == "is_null" && (field == "dueDate" || field == "plannedFor") {
@@ -89,69 +89,69 @@ func validateViewRule(document json.RawMessage) ([]int64, error) {
 			return nil
 		}
 		if len(node.Args) != 2 {
-			return tododomain.ErrRule
+			return todo_domain.ErrRule
 		}
 		arg := node.Args[1]
 		if field == "dueDate" || field == "plannedFor" {
 			if node.Op != "eq" && node.Op != "ne" && node.Op != "gt" && node.Op != "gte" && node.Op != "lt" && node.Op != "lte" {
-				return tododomain.ErrRule
+				return todo_domain.ErrRule
 			}
 			if arg.Kind == "context" && (arg.Path == "today" || arg.Path == "yesterday" || arg.Path == "tomorrow") {
 				return nil
 			}
 			var date string
 			if arg.Kind != "constant" || arg.Type != "date" || json.Unmarshal(arg.Value, &date) != nil {
-				return tododomain.ErrRule
+				return todo_domain.ErrRule
 			}
 			parsed, err := time.Parse(time.DateOnly, date)
 			if err != nil || parsed.Year() < 1 {
-				return tododomain.ErrRule
+				return todo_domain.ErrRule
 			}
 			return nil
 		}
 		if arg.Kind != "constant" {
-			return tododomain.ErrRule
+			return todo_domain.ErrRule
 		}
 		switch field {
 		case "text":
 			var text string
-			if node.Op != "contains" || json.Unmarshal(arg.Value, &text) != nil || !tododomain.ValidText(text, 1, 200) {
-				return tododomain.ErrRule
+			if node.Op != "contains" || json.Unmarshal(arg.Value, &text) != nil || !todo_domain.ValidText(text, 1, 200) {
+				return todo_domain.ErrRule
 			}
 		case "done":
 			var v bool
 			if (node.Op != "eq" && node.Op != "ne") || string(arg.Value) == "null" || json.Unmarshal(arg.Value, &v) != nil {
-				return tododomain.ErrRule
+				return todo_domain.ErrRule
 			}
 		case "listId":
 			var v string
 			if (node.Op != "eq" && node.Op != "ne") || json.Unmarshal(arg.Value, &v) != nil {
-				return tododomain.ErrRule
+				return todo_domain.ErrRule
 			}
 			if v != "list-inbox" {
-				id, err := tododomain.ParseID(v)
+				id, err := todo_domain.ParseID(v)
 				if err != nil {
-					return tododomain.ErrRule
+					return todo_domain.ErrRule
 				}
 				listIDs[id] = true
 			}
 		case "priority":
 			var v int
 			if (node.Op != "eq" && node.Op != "ne") || json.Unmarshal(arg.Value, &v) != nil || v < 1 || v > 4 {
-				return tododomain.ErrRule
+				return todo_domain.ErrRule
 			}
 		case "tags":
 			var tags []string
 			if (node.Op != "has_any" && node.Op != "has_all") || json.Unmarshal(arg.Value, &tags) != nil || len(tags) == 0 || len(tags) > 10 {
-				return tododomain.ErrRule
+				return todo_domain.ErrRule
 			}
 			for _, tag := range tags {
-				if !tododomain.ValidText(tag, 1, 24) {
-					return tododomain.ErrRule
+				if !todo_domain.ValidText(tag, 1, 24) {
+					return todo_domain.ErrRule
 				}
 			}
 		default:
-			return tododomain.ErrRule
+			return todo_domain.ErrRule
 		}
 		return nil
 	}

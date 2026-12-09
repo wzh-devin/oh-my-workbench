@@ -1,0 +1,301 @@
+/* Arc Pro (uiarc.dev) ResponseFeedback / FeedbackActions 样式：光学左对齐、原地填充拇指与弹簧自适配反馈面板。 */
+.feedback {
+  container-type: inline-size;
+  min-width: 0;
+  width: 100%;
+}
+
+.row {
+  display: flex;
+  min-height: 28px;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.actions {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  margin-left: -6px;
+}
+
+.trailing {
+  min-width: 0;
+  overflow: hidden;
+  color: var(--muted-foreground);
+  font-size: 12px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.iconButton,
+.close {
+  position: relative;
+  display: inline-grid;
+  width: 28px;
+  height: 28px;
+  flex: none;
+  place-items: center;
+  padding: 0;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--muted-foreground);
+  font: inherit;
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+  transition: background-color 140ms cubic-bezier(0.2, 0, 0, 1),
+    color 140ms cubic-bezier(0.2, 0, 0, 1),
+    transform 220ms cubic-bezier(0.2, 0, 0, 1);
+}
+
+.iconButton:active:not(:disabled),
+.close:active {
+  transform: scale(0.94);
+  transition-duration: 140ms, 140ms, 80ms;
+}
+
+.iconButton:disabled {
+  color: var(--muted-foreground);
+  opacity: 0.45;
+  cursor: default;
+}
+
+.iconButton[data-active] {
+  color: var(--foreground);
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .iconButton:hover:not(:disabled),
+  .close:hover {
+    background: color-mix(in oklab, var(--foreground) 6%, transparent);
+    color: var(--foreground);
+  }
+}
+
+.thumb {
+  display: grid;
+  width: 15px;
+  height: 15px;
+}
+
+.thumb > svg {
+  display: block;
+  grid-area: 1 / 1;
+}
+
+.thumbFill {
+  opacity: 0;
+  transition: opacity 150ms cubic-bezier(0.2, 0, 0, 1);
+}
+
+.iconButton[data-active] .thumbFill {
+  opacity: 1;
+}
+
+/* 展开反馈面板：外层裁切高度，内层 ResizeObserver 弹簧自适配内容高度 */
+.panelClip {
+  overflow: hidden;
+}
+
+.panelPad {
+  padding-top: 8px;
+}
+
+.panel {
+  max-width: 460px;
+  overflow: hidden;
+  border: 1px solid var(--border);
+  border-radius: 14px;
+  background: color-mix(in oklab, var(--muted) 38%, var(--card));
+}
+
+.panelInner {
+  position: relative;
+  padding: 12px;
+}
+
+.panelContent {
+  min-width: 0;
+}
+
+.form {
+  display: grid;
+  gap: 10px;
+}
+
+.head {
+  display: flex;
+  height: 20px;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.heading {
+  color: var(--foreground);
+  font-size: 13px;
+  font-weight: 500;
+  line-height: 20px;
+}
+
+.close {
+  width: 26px;
+  height: 26px;
+  margin: -3px -5px -3px 0;
+  border-radius: 8px;
+  color: var(--muted-foreground);
+}
+
+.chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.chip {
+  display: inline-flex;
+  height: 28px;
+  align-items: center;
+  padding: 0 11px;
+  border: 1px solid var(--border);
+  border-radius: 9999px;
+  background: var(--card);
+  color: var(--muted-foreground);
+  font: inherit;
+  font-size: 12px;
+  line-height: 1;
+  white-space: nowrap;
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+  transition: background-color 140ms cubic-bezier(0.2, 0, 0, 1),
+    border-color 140ms cubic-bezier(0.2, 0, 0, 1),
+    color 140ms cubic-bezier(0.2, 0, 0, 1),
+    transform 200ms cubic-bezier(0.2, 0, 0, 1);
+}
+
+.chip:active:not(:disabled) {
+  transform: scale(0.96);
+}
+
+.chip[aria-pressed="true"] {
+  border-color: var(--foreground);
+  background: var(--foreground);
+  color: var(--background);
+}
+
+.chip:disabled {
+  cursor: default;
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .chip:hover:not(:disabled):not([aria-pressed="true"]) {
+    border-color: color-mix(in oklab, var(--foreground) 22%, var(--border));
+    background: var(--muted);
+    color: var(--foreground);
+  }
+}
+
+@media (pointer: coarse) {
+  .chip {
+    height: 32px;
+  }
+}
+
+.comment {
+  display: block;
+  width: 100%;
+  min-height: 64px;
+  box-sizing: border-box;
+  resize: none;
+  padding: 8px 10px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--card);
+  color: var(--foreground);
+  font: inherit;
+  font-size: 13px;
+  line-height: 1.45;
+  outline: none;
+  transition: border-color 140ms cubic-bezier(0.2, 0, 0, 1);
+}
+
+.comment::placeholder {
+  color: var(--muted-foreground);
+}
+
+.comment:focus {
+  border-color: color-mix(in oklab, var(--foreground) 24%, var(--border));
+}
+
+.footer {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 6px;
+}
+
+.headAction {
+  height: 26px;
+  margin-block: -3px;
+  padding: 0 10px;
+  font-size: 12px;
+}
+
+.thanks {
+  position: relative;
+  display: flex;
+  min-height: 28px;
+  flex-wrap: wrap;
+  align-items: center;
+  column-gap: 8px;
+  row-gap: 2px;
+  padding-left: 24px;
+}
+
+.thanks:focus {
+  outline: none;
+}
+
+.thanksIcon {
+  position: absolute;
+  top: 6px;
+  left: 0;
+  display: grid;
+  width: 16px;
+  height: 16px;
+  place-items: center;
+  color: var(--foreground);
+}
+
+.thanksTitle {
+  color: var(--foreground);
+  font-size: 13px;
+  font-weight: 500;
+  line-height: 20px;
+}
+
+.srOnly {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .iconButton,
+  .close,
+  .chip,
+  .thumbFill {
+    transition: none;
+  }
+
+  .iconButton:active:not(:disabled),
+  .close:active,
+  .chip:active:not(:disabled) {
+    transform: none;
+  }
+}

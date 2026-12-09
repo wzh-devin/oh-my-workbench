@@ -4,8 +4,8 @@ import type {
 } from "@/components/reui/filters/filters-types"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
-import { EQUALITY_OPERATORS } from "@/features/workbench/filters"
-import type { MailAccount } from "../model"
+import { EQUALITY_OPERATORS } from "@/features/workbench/model/filters"
+import type { MailAccount } from "../model/model"
 
 /** 使用本地日期控件，提交时转为带时区的时间戳。 */
 function MailTimeEditor({

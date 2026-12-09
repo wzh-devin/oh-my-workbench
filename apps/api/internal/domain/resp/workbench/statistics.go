@@ -1,6 +1,6 @@
 package workbench
 
-import assetdto "github.com/devin/oh-my-workbench/api/internal/domain/dto/assets"
+import asset_dto "github.com/devin/oh-my-workbench/api/internal/domain/dto/assets"
 
 type TodoStatsResponse struct {
 	Total     int64            `json:"total"`
@@ -17,10 +17,10 @@ type MailStatsResponse struct {
 }
 
 type StatisticsResponse struct {
-	Todos           TodoStatsResponse   `json:"todos"`
-	Mail            MailStatsResponse   `json:"mail"`
-	Assets          assetdto.Statistics `json:"assets"`
-	StorageCount    int64               `json:"storageCount"`
-	Healthy         int64               `json:"healthy"`
-	ConnectionTotal int64               `json:"connectionTotal"`
+	Todos           TodoStatsResponse    `json:"todos"`
+	Mail            MailStatsResponse    `json:"mail"`
+	Assets          asset_dto.Statistics `json:"assets"`
+	StorageCount    int64                `json:"storageCount"`
+	Healthy         int64                `json:"healthy"`
+	ConnectionTotal int64                `json:"connectionTotal"`
 }

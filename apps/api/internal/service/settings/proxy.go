@@ -10,9 +10,9 @@ import (
 	"slices"
 	"strings"
 
-	settingsreq "github.com/devin/oh-my-workbench/api/internal/domain/req/settings"
-	settingsresp "github.com/devin/oh-my-workbench/api/internal/domain/resp/settings"
-	settingsdomain "github.com/devin/oh-my-workbench/api/internal/domain/settings"
+	settings_req "github.com/devin/oh-my-workbench/api/internal/domain/req/settings"
+	settings_resp "github.com/devin/oh-my-workbench/api/internal/domain/resp/settings"
+	settings_domain "github.com/devin/oh-my-workbench/api/internal/domain/settings"
 	"github.com/devin/oh-my-workbench/api/internal/platform/outbound"
 	"github.com/devin/oh-my-workbench/api/internal/repository"
 	"github.com/devin/oh-my-workbench/api/internal/shared/credentialkey"
@@ -56,12 +56,12 @@ func (s *ProxyService) decrypt(userID int64, service string, encrypted []byte) (
 	return string(value), nil
 }
 
-func (s *ProxyService) view(service string, record repository.SystemSetting) (settingsresp.ProxySettingsResponse, error) {
+func (s *ProxyService) view(service string, record repository.SystemSetting) (settings_resp.ProxySettingsResponse, error) {
 	address, err := s.decrypt(record.UserID, service, record.Value)
 	if err != nil {
-		return settingsresp.ProxySettingsResponse{}, err
+		return settings_resp.ProxySettingsResponse{}, err
 	}
-	view := settingsresp.ProxySettingsResponse{Service: service, Version: record.Version, Configured: address != ""}
+	view := settings_resp.ProxySettingsResponse{Service: service, Version: record.Version, Configured: address != ""}
 	if address != "" {
 		u, err := url.Parse(address)
 		if err != nil {
@@ -73,14 +73,14 @@ func (s *ProxyService) view(service string, record repository.SystemSetting) (se
 	return view, nil
 }
 
-func (s *ProxyService) List(ctx context.Context, userID int64) ([]settingsresp.ProxySettingsResponse, error) {
+func (s *ProxyService) List(ctx context.Context, userID int64) ([]settings_resp.ProxySettingsResponse, error) {
 	records, err := s.repository.SystemSetting.ProxyList(ctx, userID, services)
 	if err != nil {
 		return nil, err
 	}
-	out := make([]settingsresp.ProxySettingsResponse, 0, len(services))
+	out := make([]settings_resp.ProxySettingsResponse, 0, len(services))
 	for _, service := range services {
-		record := repository.SystemSetting{UserID: userID, Key: settingsdomain.ProxyKeyPrefix + service}
+		record := repository.SystemSetting{UserID: userID, Key: settings_domain.ProxyKeyPrefix + service}
 		for _, saved := range records {
 			if saved.Key == record.Key {
 				record = saved
@@ -99,7 +99,7 @@ func (s *ProxyService) List(ctx context.Context, userID int64) ([]settingsresp.P
 // ProxyURL is only consumed inside the API process; authenticated responses never contain credentials.
 func (s *ProxyService) ProxyURL(ctx context.Context, userID int64, service string) (string, error) {
 	if !slices.Contains(services, service) {
-		return "", settingsdomain.ErrInvalid
+		return "", settings_domain.ErrInvalid
 	}
 	record, err := s.repository.SystemSetting.ProxyGet(ctx, userID, service)
 	if err != nil {
@@ -108,25 +108,25 @@ func (s *ProxyService) ProxyURL(ctx context.Context, userID int64, service strin
 	return s.decrypt(userID, service, record.Value)
 }
 
-func (s *ProxyService) Save(ctx context.Context, userID int64, service string, input settingsreq.ProxySettingsRequest) (settingsresp.ProxySettingsResponse, error) {
+func (s *ProxyService) Save(ctx context.Context, userID int64, service string, input settings_req.ProxySettingsRequest) (settings_resp.ProxySettingsResponse, error) {
 	address := strings.TrimSpace(input.ProxyURL)
 	if !slices.Contains(services, service) || input.Version < 0 || len(address) > 2048 || strings.ContainsAny(address, "\x00\r\n") {
-		return settingsresp.ProxySettingsResponse{}, settingsdomain.ErrInvalid
+		return settings_resp.ProxySettingsResponse{}, settings_domain.ErrInvalid
 	}
 	if _, err := outbound.NewDialer(address); err != nil {
-		return settingsresp.ProxySettingsResponse{}, settingsdomain.ErrInvalid
+		return settings_resp.ProxySettingsResponse{}, settings_domain.ErrInvalid
 	}
 	var encrypted []byte
 	if address != "" {
 		nonce := make([]byte, s.cipher.NonceSize())
 		if _, err := rand.Read(nonce); err != nil {
-			return settingsresp.ProxySettingsResponse{}, err
+			return settings_resp.ProxySettingsResponse{}, err
 		}
 		encrypted = s.cipher.Seal(nonce, nonce, []byte(address), []byte(fmt.Sprintf("%d:%s", userID, service)))
 	}
 	record, err := s.repository.SystemSetting.ProxySave(ctx, userID, service, encrypted, input.Version)
 	if err != nil {
-		return settingsresp.ProxySettingsResponse{}, err
+		return settings_resp.ProxySettingsResponse{}, err
 	}
 	return s.view(service, record)
 }

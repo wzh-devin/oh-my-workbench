@@ -1,7 +1,7 @@
 "use client"
 
 import * as React from "react"
-import { ScrollArea as ScrollAreaPrimitive } from "@base-ui/react/scroll-area"
+import { ScrollArea as scroll_area_primitive } from "@base-ui/react/scroll-area"
 import { cn } from "cn"
 
 function ScrollArea({
@@ -9,16 +9,16 @@ function ScrollArea({
   children,
   orientation = "vertical",
   ...props
-}: ScrollAreaPrimitive.Root.Props & {
+}: scroll_area_primitive.Root.Props & {
   orientation?: "vertical" | "horizontal"
 }) {
   return (
-    <ScrollAreaPrimitive.Root
+    <scroll_area_primitive.Root
       data-slot="scroll-area"
       className={cn("relative", className)}
       {...props}
     >
-      <ScrollAreaPrimitive.Viewport
+      <scroll_area_primitive.Viewport
         data-slot="scroll-area-viewport"
         className={cn(
           "size-full rounded-[inherit] transition-[color,box-shadow] outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50 focus-visible:outline-1",
@@ -28,10 +28,10 @@ function ScrollArea({
         )}
       >
         {children}
-      </ScrollAreaPrimitive.Viewport>
+      </scroll_area_primitive.Viewport>
       <ScrollBar orientation={orientation} />
-      <ScrollAreaPrimitive.Corner />
-    </ScrollAreaPrimitive.Root>
+      <scroll_area_primitive.Corner />
+    </scroll_area_primitive.Root>
   )
 }
 
@@ -39,9 +39,9 @@ function ScrollBar({
   className,
   orientation = "vertical",
   ...props
-}: ScrollAreaPrimitive.Scrollbar.Props) {
+}: scroll_area_primitive.Scrollbar.Props) {
   return (
-    <ScrollAreaPrimitive.Scrollbar
+    <scroll_area_primitive.Scrollbar
       data-slot="scroll-area-scrollbar"
       data-orientation={orientation}
       orientation={orientation}
@@ -51,11 +51,11 @@ function ScrollBar({
       )}
       {...props}
     >
-      <ScrollAreaPrimitive.Thumb
+      <scroll_area_primitive.Thumb
         data-slot="scroll-area-thumb"
         className="relative flex-1 rounded-full scrollbar-thumb"
       />
-    </ScrollAreaPrimitive.Scrollbar>
+    </scroll_area_primitive.Scrollbar>
   )
 }
 

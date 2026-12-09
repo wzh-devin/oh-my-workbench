@@ -8,8 +8,8 @@ import (
 
 	redis "github.com/redis/go-redis/v9"
 
-	authdomain "github.com/devin/oh-my-workbench/api/internal/domain/auth"
-	authdto "github.com/devin/oh-my-workbench/api/internal/domain/dto/auth"
+	auth_domain "github.com/devin/oh-my-workbench/api/internal/domain/auth"
+	auth_dto "github.com/devin/oh-my-workbench/api/internal/domain/dto/auth"
 )
 
 func (r *AuthSessionRepository) LoginFailures(ctx context.Context, username string) (int, error) {
@@ -29,24 +29,24 @@ func (r *AuthSessionRepository) ClearFailures(ctx context.Context, username stri
 }
 
 func (r *AuthSessionRepository) SaveSession(ctx context.Context, value string, user User) error {
-	payload, err := json.Marshal(authdto.CachedSession{UserResponse: UserInfo(user), Version: user.SessionVersion})
+	payload, err := json.Marshal(auth_dto.CachedSession{UserResponse: UserInfo(user), Version: user.SessionVersion})
 	if err != nil {
 		return err
 	}
-	return r.rdb.Set(ctx, authSessionKey(value), payload, authdomain.SessionDuration).Err()
+	return r.rdb.Set(ctx, authSessionKey(value), payload, auth_domain.SessionDuration).Err()
 }
 
-func (r *AuthSessionRepository) SessionUser(ctx context.Context, value string) (authdto.CachedSession, error) {
-	var user authdto.CachedSession
+func (r *AuthSessionRepository) SessionUser(ctx context.Context, value string) (auth_dto.CachedSession, error) {
+	var user auth_dto.CachedSession
 	cached, err := r.rdb.Get(ctx, authSessionKey(value)).Result()
 	if errors.Is(err, redis.Nil) {
-		return user, authdomain.ErrUnauthorized
+		return user, auth_domain.ErrUnauthorized
 	}
 	if err != nil {
 		return user, err
 	}
 	if json.Unmarshal([]byte(cached), &user) != nil {
-		return user, authdomain.ErrUnauthorized
+		return user, auth_domain.ErrUnauthorized
 	}
 	return user, nil
 }
@@ -62,7 +62,7 @@ func (r *AuthSessionRepository) ReservePasswordAttempt(ctx context.Context, id i
 		return err
 	}
 	if count > 10 {
-		return authdomain.ErrRateLimited
+		return auth_domain.ErrRateLimited
 	}
 	return nil
 }

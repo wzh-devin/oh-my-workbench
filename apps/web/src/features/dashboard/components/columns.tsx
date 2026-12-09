@@ -24,7 +24,7 @@ import {
   StarIcon,
 } from "lucide-react"
 
-import { type WorkflowRecord, type WorkflowStatus } from "./data"
+import { type WorkflowRecord, type WorkflowStatus } from "../model/data"
 
 export type WorkflowRowAction = "open" | "favorite" | "duplicate" | "archive"
 

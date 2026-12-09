@@ -9,9 +9,9 @@ import (
 	"gorm.io/gorm"
 	"gorm.io/gorm/clause"
 
-	maildto "github.com/devin/oh-my-workbench/api/internal/domain/dto/mail"
-	maildomain "github.com/devin/oh-my-workbench/api/internal/domain/mail"
-	mailreq "github.com/devin/oh-my-workbench/api/internal/domain/req/mail"
+	mail_dto "github.com/devin/oh-my-workbench/api/internal/domain/dto/mail"
+	mail_domain "github.com/devin/oh-my-workbench/api/internal/domain/mail"
+	mail_req "github.com/devin/oh-my-workbench/api/internal/domain/req/mail"
 )
 
 type MailMessageView struct {
@@ -70,7 +70,7 @@ type MailMessage struct {
 
 func (MailMessage) TableName() string { return "omw_mail_message" }
 
-func (r *MailMessageRepository) Query(ctx context.Context, userID, accountID int64, input mailreq.MessagePageRequest, predicate clause.Expression) (MailPage, error) {
+func (r *MailMessageRepository) Query(ctx context.Context, userID, accountID int64, input mail_req.MessagePageRequest, predicate clause.Expression) (MailPage, error) {
 	result := MailPage{Messages: []MailMessage{}}
 	err := r.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
 		q := mailFilteredMessages(tx, userID, accountID, input, predicate)
@@ -123,7 +123,7 @@ func (r *MailMessageRepository) Message(ctx context.Context, userID, id int64) (
 	return view, err
 }
 
-func (r *MailMessageRepository) ChangeMessage(ctx context.Context, userID, id int64, input mailreq.UpdateMessageRequest) (MailMessage, error) {
+func (r *MailMessageRepository) ChangeMessage(ctx context.Context, userID, id int64, input mail_req.UpdateMessageRequest) (MailMessage, error) {
 	changes := map[string]any{"version": input.Version + 1, "updated_at": time.Now().UTC()}
 	if input.Read != nil {
 		changes["is_read"] = *input.Read
@@ -144,9 +144,9 @@ func (r *MailMessageRepository) ChangeMessage(ctx context.Context, userID, id in
 			return MailMessage{}, err
 		}
 		if count == 0 {
-			return MailMessage{}, maildomain.ErrNotFound
+			return MailMessage{}, mail_domain.ErrNotFound
 		}
-		return MailMessage{}, maildomain.ErrConflict
+		return MailMessage{}, mail_domain.ErrConflict
 	}
 	var m MailMessage
 	err := r.db.WithContext(ctx).Select("id", "account_id", "sender", "address", "subject", "preview", "received_at", "size_bytes", "is_read", "is_starred", "is_archived", "attachment_count", "version", "created_at", "updated_at").Where("user_id = ? AND id = ?", userID, id).First(&m).Error
@@ -267,7 +267,7 @@ func (r *MailMessageRepository) Overview(ctx context.Context, userID int64) (Mai
 }
 
 // bulkMessages 使用一条参数化 UPDATE，避免取回 ID 列表和逐封请求。
-func (r *MailMessageRepository) BulkMessages(ctx context.Context, userID, accountID int64, input mailreq.BulkMessagesRequest, predicate clause.Expression) (maildto.BulkResult, error) {
+func (r *MailMessageRepository) BulkMessages(ctx context.Context, userID, accountID int64, input mail_req.BulkMessagesRequest, predicate clause.Expression) (mail_dto.BulkResult, error) {
 	db := r.db.WithContext(ctx)
 	matches := mailFilteredMessages(db, userID, accountID, input.MessagePageRequest, predicate).Select("m.id")
 	q := db.Model(&MailMessage{}).Where("user_id = ? AND id IN (?)", userID, matches)
@@ -280,7 +280,7 @@ func (r *MailMessageRepository) BulkMessages(ctx context.Context, userID, accoun
 		changes["is_archived"] = true
 	}
 	result := q.Updates(changes)
-	return maildto.BulkResult{Affected: result.RowsAffected}, result.Error
+	return mail_dto.BulkResult{Affected: result.RowsAffected}, result.Error
 }
 
 type MailMessageRepository struct{ *Store }

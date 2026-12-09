@@ -11,9 +11,9 @@ import {
 } from "react"
 import type {
   ComponentProps,
-  KeyboardEvent as ReactKeyboardEvent,
+  KeyboardEvent as react_keyboard_event,
   ReactNode,
-  PointerEvent as ReactPointerEvent,
+  PointerEvent as react_pointer_event,
   Ref,
 } from "react"
 import { cn } from "cn"
@@ -1773,7 +1773,7 @@ export function ColorPickerPanel({
 /* Cmd+C or Ctrl+C on a control with nothing selected copies the value in the
    format on screen. A selection in a field keeps the browser's own copy. */
 function copyOnShortcut(
-  event: ReactKeyboardEvent<HTMLElement>,
+  event: react_keyboard_event<HTMLElement>,
   context: ColorPickerContextValue
 ) {
   if (
@@ -1839,7 +1839,7 @@ const CONTROL_CLASS =
 /* Where the pointer sits, 0 to 1 each way, over a travel `inset` pixels
    shorter than the element: a slider thumb stays inside its track. */
 function pointerRatio(
-  event: ReactPointerEvent<HTMLElement>,
+  event: react_pointer_event<HTMLElement>,
   element: HTMLElement,
   inset = 0
 ) {
@@ -1861,11 +1861,14 @@ const travel = (fraction: number) =>
    mousedown focuses it, so a click never paints the keyboard ring. */
 function useDrag(
   context: ColorPickerContextValue,
-  update: (event: ReactPointerEvent<HTMLElement>, element: HTMLElement) => void
+  update: (
+    event: react_pointer_event<HTMLElement>,
+    element: HTMLElement
+  ) => void
 ) {
   const pointer = useRef<number | null>(null)
   const [dragging, setDragging] = useState(false)
-  const end = (event: ReactPointerEvent<HTMLElement>) => {
+  const end = (event: react_pointer_event<HTMLElement>) => {
     if (pointer.current !== event.pointerId) return
     pointer.current = null
     setDragging(false)
@@ -1874,7 +1877,7 @@ function useDrag(
   return {
     dragging,
     handlers: {
-      onPointerDown: (event: ReactPointerEvent<HTMLElement>) => {
+      onPointerDown: (event: react_pointer_event<HTMLElement>) => {
         if (event.button !== 0 || !context.editable) return
         pointer.current = event.pointerId
         event.currentTarget.setPointerCapture?.(event.pointerId)
@@ -1882,7 +1885,7 @@ function useDrag(
         context.startInteraction()
         update(event, event.currentTarget)
       },
-      onPointerMove: (event: ReactPointerEvent<HTMLElement>) => {
+      onPointerMove: (event: react_pointer_event<HTMLElement>) => {
         if (pointer.current === event.pointerId) {
           update(event, event.currentTarget)
         }
@@ -1894,7 +1897,7 @@ function useDrag(
 }
 
 /* Arrows move a step, ten with Shift; Page keys ten; Home and End the ends. */
-function keyDelta(event: ReactKeyboardEvent, step: number) {
+function keyDelta(event: react_keyboard_event, step: number) {
   const size = event.shiftKey ? step * 10 : step
   switch (event.key) {
     case "ArrowUp":
@@ -2143,7 +2146,7 @@ export function ColorPickerWheel({
   })
   /* Only the ring starts a drag. The thumb rides the ring's middle, so the
      hole's edge is that radius times two, less the outer radius. */
-  const onPointerDown = (event: ReactPointerEvent<HTMLElement>) => {
+  const onPointerDown = (event: react_pointer_event<HTMLElement>) => {
     const rect = event.currentTarget.getBoundingClientRect()
     const thumb = event.currentTarget
       .querySelector("[data-slot=color-picker-wheel-thumb]")

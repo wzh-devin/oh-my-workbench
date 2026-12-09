@@ -12,12 +12,12 @@ The design IS the product. A ReUI block/component encodes senior-designer decisi
 
 ## Reuse the parts: examples and the block's own elements
 
-- **Examples are building parts.** A free `c-*` example is a correct, single-pattern composition you can reuse. Before composing from scratch, `get_examples(component)`, install the closest one, and reuse its wiring - assemble UI from examples instead of hand-rolling what an example already shows.
+- Check existing call sites for the wiring you need. If the composition is still unclear, consult the [registry workflow](./workflow.md#3-read-the-api-do-not-guess-props) for examples.
 - **Reuse a block's own elements.** Need more rows, cards, items, or sections than ship by default? Repeat the block's **existing** element by mapping real data through the same markup - never invent parallel markup that drifts from its design. Need a variant (empty / loading / expanded)? Derive it from an element the block already has.
 
 ## Don't invent (read, don't guess)
 
-- Never write a prop, variant value, import path, or `@reui/...` name you didn't read in a component's inline `api`, an installed example, or a `search` result. If you didn't see it, treat it as nonexistent - call `get_component` / `get_examples` / `search` first, or run the MCP `validate_usage` tool to check planned names + props against the docs before writing code.
+- Verify props, variants and imports against the installed component. Use the registry API or `validate_usage` when the local contract leaves a question open.
 - If a getter returns `found: false` or `search` returns nothing, say so and fall back (plain shadcn, or ask) - never fabricate an install command or an API.
 
 ## What to change vs leave alone

@@ -3,23 +3,23 @@ package todos
 import (
 	"time"
 
-	tododto "github.com/devin/oh-my-workbench/api/internal/domain/dto/todos"
+	todo_dto "github.com/devin/oh-my-workbench/api/internal/domain/dto/todos"
 )
 
 type ImportTaskRequest struct {
-	ID          string          `json:"id"`
-	ListID      string          `json:"listId"`
-	Title       string          `json:"title"`
-	Note        string          `json:"note"`
-	Done        bool            `json:"done"`
-	Priority    int             `json:"priority"`
-	DueDate     *string         `json:"dueDate"`
-	PlannedFor  *string         `json:"plannedFor"`
-	CompletedAt *time.Time      `json:"completedAt"`
-	CreatedAt   time.Time       `json:"createdAt"`
-	Tags        []string        `json:"tags"`
-	Steps       []StepRequest   `json:"steps"`
-	Source      *tododto.Source `json:"source"`
+	ID          string           `json:"id"`
+	ListID      string           `json:"listId"`
+	Title       string           `json:"title"`
+	Note        string           `json:"note"`
+	Done        bool             `json:"done"`
+	Priority    int              `json:"priority"`
+	DueDate     *string          `json:"dueDate"`
+	PlannedFor  *string          `json:"plannedFor"`
+	CompletedAt *time.Time       `json:"completedAt"`
+	CreatedAt   time.Time        `json:"createdAt"`
+	Tags        []string         `json:"tags"`
+	Steps       []StepRequest    `json:"steps"`
+	Source      *todo_dto.Source `json:"source"`
 }
 
 type ImportRequest struct {

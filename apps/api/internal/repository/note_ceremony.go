@@ -7,8 +7,8 @@ import (
 
 	redis "github.com/redis/go-redis/v9"
 
-	authdomain "github.com/devin/oh-my-workbench/api/internal/domain/auth"
-	notedomain "github.com/devin/oh-my-workbench/api/internal/domain/notes"
+	auth_domain "github.com/devin/oh-my-workbench/api/internal/domain/auth"
+	note_domain "github.com/devin/oh-my-workbench/api/internal/domain/notes"
 )
 
 func (r *NoteCeremonyRepository) PutCeremony(ctx context.Context, key string, value []byte) error {
@@ -18,7 +18,7 @@ func (r *NoteCeremonyRepository) PutCeremony(ctx context.Context, key string, va
 func (r *NoteCeremonyRepository) TakeCeremony(ctx context.Context, key string) ([]byte, error) {
 	value, err := r.rdb.GetDel(ctx, "notes:webauthn:"+key).Bytes()
 	if errors.Is(err, redis.Nil) {
-		return nil, notedomain.ErrLocked
+		return nil, note_domain.ErrLocked
 	}
 	if err != nil {
 		return nil, err
@@ -33,7 +33,7 @@ func (r *NoteCeremonyRepository) ReserveCeremony(ctx context.Context, key string
 		return err
 	}
 	if n > 20 {
-		return authdomain.ErrRateLimited
+		return auth_domain.ErrRateLimited
 	}
 	return nil
 }

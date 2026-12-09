@@ -7,9 +7,9 @@ import (
 	"time"
 	"unicode/utf8"
 
-	todoreq "github.com/devin/oh-my-workbench/api/internal/domain/req/todos"
-	todoresp "github.com/devin/oh-my-workbench/api/internal/domain/resp/todos"
-	tododomain "github.com/devin/oh-my-workbench/api/internal/domain/todos"
+	todo_req "github.com/devin/oh-my-workbench/api/internal/domain/req/todos"
+	todo_resp "github.com/devin/oh-my-workbench/api/internal/domain/resp/todos"
+	todo_domain "github.com/devin/oh-my-workbench/api/internal/domain/todos"
 	"github.com/devin/oh-my-workbench/api/internal/repository"
 )
 
@@ -18,18 +18,18 @@ func (s *Service) Configuration(ctx context.Context, userID int64) error {
 	return s.repo.Todo.Write(ctx, userID, func(repo *repository.Store) error { return s.ensureConfiguration(repo, userID) })
 }
 
-func (s *Service) Lists(ctx context.Context, userID int64) ([]todoresp.ListResponse, error) {
+func (s *Service) Lists(ctx context.Context, userID int64) ([]todo_resp.ListResponse, error) {
 	return s.repo.TodoList.Lists(ctx, userID)
 }
 
-func (s *Service) Views(ctx context.Context, userID int64) ([]todoresp.ViewResponse, error) {
+func (s *Service) Views(ctx context.Context, userID int64) ([]todo_resp.ViewResponse, error) {
 	if err := s.Configuration(ctx, userID); err != nil {
 		return nil, err
 	}
 	return s.repo.TodoView.Views(ctx, userID)
 }
 
-func (s *Service) Priorities(ctx context.Context, userID int64) ([]todoresp.PriorityResponse, error) {
+func (s *Service) Priorities(ctx context.Context, userID int64) ([]todo_resp.PriorityResponse, error) {
 	if err := s.Configuration(ctx, userID); err != nil {
 		return nil, err
 	}
@@ -41,28 +41,28 @@ func (s *Service) Counts(ctx context.Context, userID int64) (map[string]int64, e
 }
 
 // Query 校验规则、视图和清单归属，再把参数化分页交给Repository。
-func (s *Service) Query(ctx context.Context, userID int64, input todoreq.TaskPageRequest) (todoresp.TaskPageResponse, error) {
+func (s *Service) Query(ctx context.Context, userID int64, input todo_req.TaskPageRequest) (todo_resp.TaskPageResponse, error) {
 	if input.PageNum < 1 || input.PageNum > 1000000 || input.PageSize < 1 || input.PageSize > 200 || utf8.RuneCountInString(input.Search) > 200 {
-		return todoresp.TaskPageResponse{}, tododomain.ErrInvalid
+		return todo_resp.TaskPageResponse{}, todo_domain.ErrInvalid
 	}
 	if input.Sort == "" {
 		input.Sort = "due"
 	}
 	if input.Sort != "due" && input.Sort != "priority" && input.Sort != "newest" {
-		return todoresp.TaskPageResponse{}, tododomain.ErrInvalid
+		return todo_resp.TaskPageResponse{}, todo_domain.ErrInvalid
 	}
 	today := time.Now().In(time.FixedZone("CST", 8*3600))
 	rules := []string{}
 	args := []any{}
 	documents := []json.RawMessage{}
 	if input.ViewID != "" && input.ListID == "" {
-		id, e := tododomain.ParseID(input.ViewID)
+		id, e := todo_domain.ParseID(input.ViewID)
 		if e != nil {
-			return todoresp.TaskPageResponse{}, e
+			return todo_resp.TaskPageResponse{}, e
 		}
 		v, e := s.repo.TodoView.FindView(userID, id)
 		if e != nil {
-			return todoresp.TaskPageResponse{}, e
+			return todo_resp.TaskPageResponse{}, e
 		}
 		documents = append(documents, v.FilterQuery)
 		if v.SearchText != "" {
@@ -71,12 +71,12 @@ func (s *Service) Query(ctx context.Context, userID int64, input todoreq.TaskPag
 		}
 	}
 	if input.ListID != "" && input.ListID != "list-inbox" {
-		id, e := tododomain.ParseID(input.ListID)
+		id, e := todo_domain.ParseID(input.ListID)
 		if e != nil {
-			return todoresp.TaskPageResponse{}, e
+			return todo_resp.TaskPageResponse{}, e
 		}
 		if _, e = s.repo.TodoList.List(userID, id); e != nil {
-			return todoresp.TaskPageResponse{}, e
+			return todo_resp.TaskPageResponse{}, e
 		}
 	}
 	if len(input.FilterQuery) > 0 {
@@ -85,18 +85,18 @@ func (s *Service) Query(ctx context.Context, userID int64, input todoreq.TaskPag
 	for _, doc := range documents {
 		ids, e := validateViewRule(doc)
 		if e != nil {
-			return todoresp.TaskPageResponse{}, e
+			return todo_resp.TaskPageResponse{}, e
 		}
 		owned, e := s.repo.TodoList.OwnedLists(userID, ids)
 		if e != nil {
-			return todoresp.TaskPageResponse{}, e
+			return todo_resp.TaskPageResponse{}, e
 		}
 		if len(owned) != len(ids) {
-			return todoresp.TaskPageResponse{}, tododomain.ErrRule
+			return todo_resp.TaskPageResponse{}, todo_domain.ErrRule
 		}
 		p, a, e := repository.TodosRuleSQL(doc, today)
 		if e != nil {
-			return todoresp.TaskPageResponse{}, e
+			return todo_resp.TaskPageResponse{}, e
 		}
 		rules = append(rules, "("+p+")")
 		args = append(args, a...)
@@ -108,7 +108,7 @@ func (s *Service) Query(ctx context.Context, userID int64, input todoreq.TaskPag
 	return s.repo.Todo.TaskPage(ctx, userID, input, predicate, args)
 }
 
-func (s *Service) Task(ctx context.Context, userID, id int64) (todoresp.TaskResponse, error) {
+func (s *Service) Task(ctx context.Context, userID, id int64) (todo_resp.TaskResponse, error) {
 	t, steps, e := s.repo.Todo.Task(userID, id)
 	return repository.TodoInfo(t, steps), e
 }

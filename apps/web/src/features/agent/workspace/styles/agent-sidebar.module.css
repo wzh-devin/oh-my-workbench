@@ -1,0 +1,179 @@
+/* Agent 左侧会话栏：对齐工作台既有导航激活态（innerNavRowClassName），补充搜索与平滑折叠动画 */
+.sidebar {
+  --sb-border: var(--border);
+  --sb-surface: var(--card);
+  --sb-duration-fast: 160ms;
+  --sb-ease: cubic-bezier(0.2, 0, 0, 1);
+
+  display: flex;
+  min-height: 0;
+  flex: 1;
+  flex-direction: column;
+}
+
+.header {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 10px 10px 6px;
+}
+
+.searchWrap {
+  position: relative;
+  display: flex;
+  height: 32px;
+  align-items: center;
+  gap: 6px;
+  padding: 0 8px;
+  border: 1px solid var(--sb-border);
+  border-radius: 8px;
+  background: var(--sb-surface);
+  color: var(--muted-foreground);
+  transition: border-color var(--sb-duration-fast) var(--sb-ease);
+}
+
+.searchWrap:focus-within {
+  border-color: color-mix(in oklab, var(--foreground) 24%, var(--sb-border));
+}
+
+.searchInput {
+  min-width: 0;
+  flex: 1;
+  border: 0;
+  background: transparent;
+  color: var(--foreground);
+  font-size: 13px;
+  line-height: 1.4;
+}
+
+.searchInput:focus {
+  outline: none;
+}
+
+.searchInput::placeholder {
+  color: var(--muted-foreground);
+}
+
+.kbd {
+  display: inline-flex;
+  height: 18px;
+  align-items: center;
+  padding: 0 5px;
+  border: 1px solid var(--sb-border);
+  border-radius: 5px;
+  background: var(--muted);
+  color: var(--muted-foreground);
+  font-size: 11px;
+  line-height: 1;
+  font-variant-numeric: tabular-nums;
+  user-select: none;
+}
+
+.scroll {
+  display: flex;
+  min-height: 0;
+  flex: 1;
+  flex-direction: column;
+  gap: 4px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: 4px 0 0;
+}
+
+.scroll > * {
+  flex-shrink: 0;
+}
+
+/* 所有分组标题统一左对齐（与 InnerNavGroup 的 px-3 一致），折叠箭头与新建按钮统一放在右侧 */
+.groupHeader {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 4px;
+  padding: 4px 8px 2px 12px;
+}
+
+.groupHeaderBtn {
+  display: flex;
+  min-width: 0;
+  flex: 1;
+  align-items: center;
+  gap: 6px;
+  padding: 2px 0;
+  border: 0;
+  background: transparent;
+  color: var(--muted-foreground);
+  font-size: 12px;
+  font-weight: 500;
+  text-align: left;
+  cursor: pointer;
+  transition: color var(--sb-duration-fast) var(--sb-ease);
+}
+
+.groupHeaderBtn:hover {
+  color: var(--foreground);
+}
+
+.groupBody {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 0 8px;
+  overflow: hidden;
+}
+
+.nestedList {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding-left: 16px;
+  overflow: hidden;
+}
+
+.countMeta {
+  margin-left: auto;
+  color: var(--muted-foreground);
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+}
+
+.sessionRow {
+  position: relative;
+  display: flex;
+  align-items: center;
+}
+
+.liveDot {
+  width: 6px;
+  height: 6px;
+  flex: none;
+  border-radius: 9999px;
+}
+
+.rowMenuBtn {
+  position: absolute;
+  right: 4px;
+  z-index: 2;
+  opacity: 0;
+  transition: opacity var(--sb-duration-fast) var(--sb-ease);
+}
+
+.sessionRow:hover .rowMenuBtn,
+.sessionRow:focus-within .rowMenuBtn,
+.rowMenuBtn[data-popup-open] {
+  opacity: 1;
+}
+
+.footer {
+  flex-shrink: 0;
+  border-top: 1px solid var(--sb-border);
+  padding: 8px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .searchWrap,
+  .groupHeaderBtn,
+  .rowMenuBtn {
+    transition: none;
+  }
+}

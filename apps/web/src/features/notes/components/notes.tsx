@@ -7,7 +7,7 @@ import {
   useState,
   type CSSProperties,
 } from "react"
-import { useAuth } from "@/features/auth/auth-context"
+import { useAuth } from "@/features/auth/hooks/auth-context"
 import { useBlocker, useSearchParams } from "react-router"
 import { format } from "date-fns"
 import { toast } from "sonner"
@@ -38,10 +38,10 @@ import { HeaderActions } from "@/components/app-shell/header-actions"
 import {
   WorkbenchNavigation,
   EmptyState,
-} from "@/features/workbench/components"
-import { DeleteConfirm } from "@/features/workbench/dialogs"
+} from "@/features/workbench/components/components"
+import { DeleteConfirm } from "@/features/workbench/components/dialogs"
 import { Button } from "@/components/ui/button"
-import { RecordsGrid } from "@/features/workbench/records-grid"
+import { RecordsGrid } from "@/features/workbench/components/records-grid"
 import type { PaginationState } from "@tanstack/react-table"
 import { ButtonGroup } from "@/components/ui/button-group"
 import {
@@ -73,8 +73,8 @@ import {
 } from "@/components/ui/alert-dialog"
 import { RuleFilters } from "@/components/shared/rule-filters"
 import { createFilterQuery } from "@/components/reui/filters/filters-query"
-import { noteApi } from "../api"
-import { noteFields, noteRule, noteViewRequiresUnlock } from "../filters"
+import { noteApi } from "../api/api"
+import { noteFields, noteRule, noteViewRequiresUnlock } from "../model/filters"
 import {
   downloadNote,
   type Draft,
@@ -82,10 +82,10 @@ import {
   type Notebook,
   type NoteView,
   type Scope,
-} from "../model"
-import { useNoteEditor } from "../use-note-editor"
-import { useNotesData } from "../use-notes-data"
-import { MarkdownEditor } from "./markdown-editor"
+} from "../model/model"
+import { useNoteEditor } from "../hooks/use-note-editor"
+import { useNotesData } from "../hooks/use-notes-data"
+import { MarkdownEditor } from "./editor/markdown-editor"
 import { NoteViewDialog, NoteViewIcon } from "./note-view-dialog"
 import { NoteMetadata } from "./note-metadata"
 import { useNoteColumns } from "./note-columns"

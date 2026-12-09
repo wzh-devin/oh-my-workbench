@@ -2,7 +2,7 @@ import { useEffect, useState } from "react"
 import { toast } from "sonner"
 import { Button } from "@/components/ui/button"
 import { SettingRow } from "@/features/settings/components/sections/setting-row"
-import { disableMailPush, enableMailPush, pushSupported } from "../push"
+import { disableMailPush, enableMailPush, pushSupported } from "../model/push"
 
 /** Permission is requested only by the explicit enable button, never during page load. */
 export function MailPushSettings() {

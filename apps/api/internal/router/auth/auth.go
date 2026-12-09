@@ -10,9 +10,9 @@ import (
 	"github.com/gin-gonic/gin"
 
 	"github.com/devin/oh-my-workbench/api/internal/config"
-	authdomain "github.com/devin/oh-my-workbench/api/internal/domain/auth"
-	authreq "github.com/devin/oh-my-workbench/api/internal/domain/req/auth"
-	authresp "github.com/devin/oh-my-workbench/api/internal/domain/resp/auth"
+	auth_domain "github.com/devin/oh-my-workbench/api/internal/domain/auth"
+	auth_req "github.com/devin/oh-my-workbench/api/internal/domain/req/auth"
+	auth_resp "github.com/devin/oh-my-workbench/api/internal/domain/resp/auth"
 	"github.com/devin/oh-my-workbench/api/internal/platform/logging"
 	"github.com/devin/oh-my-workbench/api/internal/shared/password"
 	"github.com/devin/oh-my-workbench/api/internal/shared/response"
@@ -24,9 +24,9 @@ func CurrentSessionKey(c *gin.Context) string {
 	return hex.EncodeToString(digest[:])
 }
 
-func readCredentials(c *gin.Context) (authreq.CredentialsRequest, bool) {
+func readCredentials(c *gin.Context) (auth_req.CredentialsRequest, bool) {
 	c.Request.Body = http.MaxBytesReader(c.Writer, c.Request.Body, 4096)
-	var req authreq.CredentialsRequest
+	var req auth_req.CredentialsRequest
 	if err := c.ShouldBindJSON(&req); err != nil {
 		response.Fail(c, http.StatusBadRequest, "用户名或密码格式错误")
 		return req, false
@@ -41,13 +41,13 @@ func readCredentials(c *gin.Context) (authreq.CredentialsRequest, bool) {
 
 func authError(c *gin.Context, err error) {
 	switch {
-	case errors.Is(err, authdomain.ErrCredentials), errors.Is(err, authdomain.ErrUnauthorized):
+	case errors.Is(err, auth_domain.ErrCredentials), errors.Is(err, auth_domain.ErrUnauthorized):
 		response.Fail(c, http.StatusUnauthorized, err.Error())
-	case errors.Is(err, authdomain.ErrCurrentPassword), errors.Is(err, authdomain.ErrPasswordInput), errors.Is(err, authdomain.ErrPasswordUnchanged):
+	case errors.Is(err, auth_domain.ErrCurrentPassword), errors.Is(err, auth_domain.ErrPasswordInput), errors.Is(err, auth_domain.ErrPasswordUnchanged):
 		response.Fail(c, http.StatusBadRequest, err.Error())
-	case errors.Is(err, authdomain.ErrInitialized), errors.Is(err, authdomain.ErrUsername), errors.Is(err, authdomain.ErrPasswordConflict):
+	case errors.Is(err, auth_domain.ErrInitialized), errors.Is(err, auth_domain.ErrUsername), errors.Is(err, auth_domain.ErrPasswordConflict):
 		response.Fail(c, http.StatusConflict, err.Error())
-	case errors.Is(err, authdomain.ErrRateLimited):
+	case errors.Is(err, auth_domain.ErrRateLimited):
 		c.Header("Retry-After", "60")
 		response.Fail(c, http.StatusTooManyRequests, err.Error())
 	case errors.Is(err, password.ErrBusy):
@@ -73,8 +73,8 @@ func (h Router) Login(c *gin.Context) {
 		authError(c, err)
 		return
 	}
-	h.setCookie(c, value, int(authdomain.SessionDuration.Seconds()))
-	response.Success(c, authresp.LoginResponse{Token: value, User: user})
+	h.setCookie(c, value, int(auth_domain.SessionDuration.Seconds()))
+	response.Success(c, auth_resp.LoginResponse{Token: value, User: user})
 }
 
 func (h Router) InitSystemAdmin(c *gin.Context) {
@@ -95,7 +95,7 @@ func (h Router) Status(c *gin.Context) {
 		authError(c, err)
 		return
 	}
-	response.Success(c, authresp.InitializationStatusResponse{Initialized: initialized})
+	response.Success(c, auth_resp.InitializationStatusResponse{Initialized: initialized})
 }
 
 func requestToken(c *gin.Context) string {

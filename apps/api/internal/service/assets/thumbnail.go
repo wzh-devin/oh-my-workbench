@@ -12,27 +12,27 @@ import (
 
 	minio "github.com/minio/minio-go/v7"
 
-	assetdomain "github.com/devin/oh-my-workbench/api/internal/domain/assets"
-	assetdto "github.com/devin/oh-my-workbench/api/internal/domain/dto/assets"
+	asset_domain "github.com/devin/oh-my-workbench/api/internal/domain/assets"
+	asset_dto "github.com/devin/oh-my-workbench/api/internal/domain/dto/assets"
 	"github.com/devin/oh-my-workbench/api/internal/repository"
 )
 
 // 缩略图仅派生不可变内容，沿用预览缓存、租约和最后引用清理。
 // Thumbnail 显式重试沿用文件权限；后台补齐不会反复重置失败记录。
-func (s *Service) Thumbnail(ctx context.Context, userID, id int64) (*assetdto.Thumbnail, error) {
+func (s *Service) Thumbnail(ctx context.Context, userID, id int64) (*asset_dto.Thumbnail, error) {
 	e, b, _, err := s.repo.AssetEntry.Content(ctx, userID, id)
 	if err != nil {
 		return nil, err
 	}
 	if repository.AssetThumbnailSource(e) == "" {
-		return nil, assetdomain.ErrInvalid
+		return nil, asset_domain.ErrInvalid
 	}
 	if repository.AssetThumbnailSource(e) == "office" {
-		if _, err := s.repo.AssetPreview.Rendition(ctx, userID, b.ID, assetdomain.RendererVersion, true, true); err != nil {
+		if _, err := s.repo.AssetPreview.Rendition(ctx, userID, b.ID, asset_domain.RendererVersion, true, true); err != nil {
 			return nil, err
 		}
 	}
-	p, err := s.repo.AssetPreview.Rendition(ctx, userID, b.ID, assetdomain.ThumbnailVersion, true, true)
+	p, err := s.repo.AssetPreview.Rendition(ctx, userID, b.ID, asset_domain.ThumbnailVersion, true, true)
 	return repository.AssetThumbnailView(p), err
 }
 
@@ -99,12 +99,12 @@ func (s *Service) renderThumbnail(ctx context.Context, preview repository.AssetP
 		}
 	}
 	// 响应丢失或进程重启时直接找回完整产物，避免再次转换。
-	if info, err := client.StatObject(ctx, c.Bucket, p.ObjectKey, minio.StatObjectOptions{}); err == nil && info.ContentType == "image/webp" && info.Size > 0 && info.Size <= assetdomain.ThumbnailMaxSize {
+	if info, err := client.StatObject(ctx, c.Bucket, p.ObjectKey, minio.StatObjectOptions{}); err == nil && info.ContentType == "image/webp" && info.Size > 0 && info.Size <= asset_domain.ThumbnailMaxSize {
 		return finish(info.Size, info.VersionID, "", repository.AssetsPreviewRetry)
 	}
 	key, version := b.ObjectKey, b.ObjectVersionID
 	if sourceType == "office" {
-		pdf, err := s.repo.AssetPreview.Rendition(ctx, p.UserID, p.BlobID, assetdomain.RendererVersion, true, false)
+		pdf, err := s.repo.AssetPreview.Rendition(ctx, p.UserID, p.BlobID, asset_domain.RendererVersion, true, false)
 		if err != nil {
 			return finish(0, "", "读取文档预览失败", repository.AssetsPreviewRetry)
 		}
@@ -154,8 +154,8 @@ func (s *Service) renderThumbnail(ctx context.Context, preview repository.AssetP
 		}
 		return finish(0, "", "缩略图生成失败，可重试或下载原文件", failure)
 	}
-	output, err := io.ReadAll(io.LimitReader(response.Body, assetdomain.ThumbnailMaxSize+1))
-	if err != nil || len(output) > assetdomain.ThumbnailMaxSize || len(output) < 12 || string(output[:4]) != "RIFF" || string(output[8:12]) != "WEBP" {
+	output, err := io.ReadAll(io.LimitReader(response.Body, asset_domain.ThumbnailMaxSize+1))
+	if err != nil || len(output) > asset_domain.ThumbnailMaxSize || len(output) < 12 || string(output[:4]) != "RIFF" || string(output[8:12]) != "WEBP" {
 		return finish(0, "", "缩略图内容无效", repository.AssetsPreviewRetry)
 	}
 	dimensions, _, err := image.DecodeConfig(bytes.NewReader(output))
@@ -173,7 +173,7 @@ func (s *Service) renderThumbnail(ctx context.Context, preview repository.AssetP
 }
 
 func (s *Service) thumbnailWork(ctx context.Context) {
-	previews, err := s.repo.AssetPreview.PendingRenditions(ctx, assetdomain.ThumbnailVersion)
+	previews, err := s.repo.AssetPreview.PendingRenditions(ctx, asset_domain.ThumbnailVersion)
 	if err != nil {
 		workerError("读取缩略图", err)
 		return
@@ -189,7 +189,7 @@ func (s *Service) thumbnailWork(ctx context.Context) {
 		if !healthy {
 			continue
 		}
-		if err := s.renderThumbnail(ctx, p); err != nil && !errors.Is(err, assetdomain.ErrNotFound) {
+		if err := s.renderThumbnail(ctx, p); err != nil && !errors.Is(err, asset_domain.ErrNotFound) {
 			workerError("缩略图", err)
 		}
 		if ctx.Err() != nil {

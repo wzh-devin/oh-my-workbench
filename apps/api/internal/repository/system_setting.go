@@ -8,7 +8,7 @@ import (
 	"gorm.io/gorm"
 	"gorm.io/gorm/clause"
 
-	settingsdomain "github.com/devin/oh-my-workbench/api/internal/domain/settings"
+	settings_domain "github.com/devin/oh-my-workbench/api/internal/domain/settings"
 	"github.com/devin/oh-my-workbench/api/internal/platform/outbound"
 	"github.com/devin/oh-my-workbench/api/internal/shared/idgen"
 )
@@ -28,13 +28,13 @@ func (SystemSetting) TableName() string { return "omw_system_setting" }
 func (r *SystemSettingRepository) ProxyList(ctx context.Context, userID int64, services []string) ([]SystemSetting, error) {
 	keys := make([]string, len(services))
 	for i, service := range services {
-		keys[i] = settingsdomain.ProxyKeyPrefix + service
+		keys[i] = settings_domain.ProxyKeyPrefix + service
 	}
 	return New(r.db, nil).SystemSetting.List(ctx, userID, keys)
 }
 
 func (r *SystemSettingRepository) ProxyGet(ctx context.Context, userID int64, service string) (SystemSetting, error) {
-	return New(r.db, nil).SystemSetting.Get(ctx, userID, settingsdomain.ProxyKeyPrefix+service)
+	return New(r.db, nil).SystemSetting.Get(ctx, userID, settings_domain.ProxyKeyPrefix+service)
 }
 
 // Publish the setting and fence the old mailbox listeners in the same transaction.
@@ -42,7 +42,7 @@ func (r *SystemSettingRepository) ProxySave(ctx context.Context, userID int64, s
 	var record SystemSetting
 	err := r.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
 		var err error
-		record, err = New(tx, nil).SystemSetting.Save(ctx, userID, settingsdomain.ProxyKeyPrefix+service, ciphertext, version)
+		record, err = New(tx, nil).SystemSetting.Save(ctx, userID, settings_domain.ProxyKeyPrefix+service, ciphertext, version)
 		if err != nil {
 			return err
 		}
@@ -77,15 +77,15 @@ func (r *SystemSettingRepository) InitializeSystem(ctx context.Context, key stri
 
 func (r *SystemSettingRepository) SaveSystem(ctx context.Context, value []byte, version int) (SystemSetting, error) {
 	result := r.db.WithContext(ctx).Model(&SystemSetting{}).
-		Where("user_id = 0 AND key = ? AND version = ?", settingsdomain.SystemKey, version).
+		Where("user_id = 0 AND key = ? AND version = ?", settings_domain.SystemKey, version).
 		Updates(map[string]any{"value": value, "version": version + 1, "updated_at": time.Now().UTC()})
 	if result.Error != nil {
 		return SystemSetting{}, result.Error
 	}
 	if result.RowsAffected != 1 {
-		return SystemSetting{}, settingsdomain.ErrConflict
+		return SystemSetting{}, settings_domain.ErrConflict
 	}
-	return r.Get(ctx, 0, settingsdomain.SystemKey)
+	return r.Get(ctx, 0, settings_domain.SystemKey)
 }
 
 func (r *SystemSettingRepository) List(ctx context.Context, userID int64, keys []string) ([]SystemSetting, error) {
@@ -113,7 +113,7 @@ func (r *SystemSettingRepository) Save(ctx context.Context, userID int64, key st
 			return err
 		}
 		if record.Version != version {
-			return settingsdomain.ErrConflict
+			return settings_domain.ErrConflict
 		}
 		now := time.Now().UTC()
 		if record.ID == 0 {

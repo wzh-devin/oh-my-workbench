@@ -1,4 +1,4 @@
-import { WorkflowBuilder } from "@/features/workflow-editor/components/workflow-builder"
+import { WorkflowBuilder } from "@/features/workflow/editor/components/workflow-builder"
 
 export default function Page() {
   return (

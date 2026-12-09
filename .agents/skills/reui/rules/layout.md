@@ -52,5 +52,5 @@ Pick an emotional register before you compose - calm, operational, premium, edit
 
 ## States and responsive
 
-- Empty: a short message plus the primary action. Loading: a `Skeleton` in the real layout, never a centered spinner. Error: inline with a retry.
+- Handle the states the region can reach. When empty, show a short message and reuse an existing action if one applies. For asynchronous loads, fit the `Skeleton` to the content layout. Keep failure feedback in the region and offer Retry when the operation can be retried.
 - No horizontal page scroll at 390px: reflow to 1 column instead of shrinking; `min-w-0` on the shrinking parent and `truncate` on single-line labels.

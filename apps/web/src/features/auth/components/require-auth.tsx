@@ -4,7 +4,7 @@ import { Navigate, useLocation } from "react-router"
 import { Alert, AlertDescription } from "@/components/reui/alert"
 import { Button } from "@/components/ui/button"
 import { Skeleton } from "@/components/ui/skeleton"
-import { useAuth } from "../auth-context"
+import { useAuth } from "../hooks/auth-context"
 
 /** 未认证时禁止挂载业务页面；临时验证失败保留已挂载的编辑状态供重试恢复。 */
 export function RequireAuth({ children }: { children: ReactNode }) {

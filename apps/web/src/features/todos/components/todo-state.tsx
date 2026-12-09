@@ -1,7 +1,7 @@
 import type { ReactNode } from "react"
 import { Button } from "@/components/ui/button"
 import { Skeleton } from "@/components/ui/skeleton"
-import { loadTodos, useTodos } from "../store"
+import { loadTodos, useTodos } from "../model/store"
 
 /** 错误由store通知，加载失败仍保留恢复入口，不显示伪造的空数据。 */
 export function TodoState({ children }: { children: ReactNode }) {

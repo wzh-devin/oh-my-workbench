@@ -11,18 +11,18 @@ import (
 
 	"github.com/gin-gonic/gin"
 
-	maildomain "github.com/devin/oh-my-workbench/api/internal/domain/mail"
-	mailreq "github.com/devin/oh-my-workbench/api/internal/domain/req/mail"
+	mail_domain "github.com/devin/oh-my-workbench/api/internal/domain/mail"
+	mail_req "github.com/devin/oh-my-workbench/api/internal/domain/req/mail"
 	"github.com/devin/oh-my-workbench/api/internal/platform/logging"
 	"github.com/devin/oh-my-workbench/api/internal/repository"
-	authrouter "github.com/devin/oh-my-workbench/api/internal/router/auth"
-	mailservice "github.com/devin/oh-my-workbench/api/internal/service/mail"
+	auth_router "github.com/devin/oh-my-workbench/api/internal/router/auth"
+	mail_service "github.com/devin/oh-my-workbench/api/internal/service/mail"
 	"github.com/devin/oh-my-workbench/api/internal/shared/response"
 )
 
-type Router struct{ service *mailservice.Service }
+type Router struct{ service *mail_service.Service }
 
-func NewRouter(service *mailservice.Service) *Router { return &Router{service: service} }
+func NewRouter(service *mail_service.Service) *Router { return &Router{service: service} }
 
 func mailError(c *gin.Context, err error) {
 	if c.Writer.Written() {
@@ -31,17 +31,17 @@ func mailError(c *gin.Context, err error) {
 	}
 	status := http.StatusServiceUnavailable
 	switch {
-	case errors.Is(err, maildomain.ErrInvalid):
+	case errors.Is(err, mail_domain.ErrInvalid):
 		status = http.StatusBadRequest
-	case errors.Is(err, maildomain.ErrNotFound):
+	case errors.Is(err, mail_domain.ErrNotFound):
 		status = http.StatusNotFound
-	case errors.Is(err, maildomain.ErrConflict), errors.Is(err, maildomain.ErrDuplicate):
+	case errors.Is(err, mail_domain.ErrConflict), errors.Is(err, mail_domain.ErrDuplicate):
 		status = http.StatusConflict
-	case errors.Is(err, maildomain.ErrTooLarge):
+	case errors.Is(err, mail_domain.ErrTooLarge):
 		status = http.StatusRequestEntityTooLarge
 	}
 	message := "邮箱服务暂不可用，请重试"
-	for _, known := range []error{maildomain.ErrInvalid, maildomain.ErrNotFound, maildomain.ErrConflict, maildomain.ErrDuplicate, maildomain.ErrUnavailable, maildomain.ErrNetwork, maildomain.ErrDisabled, maildomain.ErrPushDisabled, maildomain.ErrTooLarge} {
+	for _, known := range []error{mail_domain.ErrInvalid, mail_domain.ErrNotFound, mail_domain.ErrConflict, mail_domain.ErrDuplicate, mail_domain.ErrUnavailable, mail_domain.ErrNetwork, mail_domain.ErrDisabled, mail_domain.ErrPushDisabled, mail_domain.ErrTooLarge} {
 		if errors.Is(err, known) {
 			message = err.Error()
 			break
@@ -58,18 +58,18 @@ func bind(c *gin.Context, input any) bool {
 	decoder := json.NewDecoder(c.Request.Body)
 	decoder.DisallowUnknownFields()
 	if err := decoder.Decode(input); err != nil {
-		mailError(c, maildomain.ErrInvalid)
+		mailError(c, mail_domain.ErrInvalid)
 		return false
 	}
 	if err := decoder.Decode(new(any)); err != io.EOF {
-		mailError(c, maildomain.ErrInvalid)
+		mailError(c, mail_domain.ErrInvalid)
 		return false
 	}
 	return true
 }
 
 func pathID(c *gin.Context) (int64, bool) {
-	id, err := maildomain.ParseID(c.Param("id"))
+	id, err := mail_domain.ParseID(c.Param("id"))
 	if err != nil {
 		mailError(c, err)
 		return 0, false
@@ -82,7 +82,7 @@ func (h *Router) Job(c *gin.Context) {
 	if !ok {
 		return
 	}
-	out, err := h.service.Job(c.Request.Context(), authrouter.CurrentUserID(c), id)
+	out, err := h.service.Job(c.Request.Context(), auth_router.CurrentUserID(c), id)
 	if err != nil {
 		mailError(c, err)
 		return
@@ -95,7 +95,7 @@ func (h *Router) Download(c *gin.Context) {
 	if !ok {
 		return
 	}
-	err := h.service.Download(c.Request.Context(), authrouter.CurrentUserID(c), id, func(a repository.MailAttachment, reader io.Reader) error {
+	err := h.service.Download(c.Request.Context(), auth_router.CurrentUserID(c), id, func(a repository.MailAttachment, reader io.Reader) error {
 		name := strings.ReplaceAll(path.Base(strings.ReplaceAll(a.Filename, "\\", "/")), "\x00", "")
 		c.Header("Content-Type", "application/octet-stream")
 		c.Header("X-Content-Type-Options", "nosniff")
@@ -114,11 +114,11 @@ func (h *Router) Download(c *gin.Context) {
 
 // BulkMessages 按已验证的列表范围执行集合更新，返回实际修改数量。
 func (h *Router) BulkMessages(c *gin.Context) {
-	var input mailreq.BulkMessagesRequest
+	var input mail_req.BulkMessagesRequest
 	if !bind(c, &input) {
 		return
 	}
-	result, err := h.service.BulkMessages(c.Request.Context(), authrouter.CurrentUserID(c), input)
+	result, err := h.service.BulkMessages(c.Request.Context(), auth_router.CurrentUserID(c), input)
 	if err != nil {
 		mailError(c, err)
 		return
@@ -129,12 +129,12 @@ func (h *Router) BulkMessages(c *gin.Context) {
 func mutationID(c *gin.Context, value string) (int64, bool) {
 	if strings.HasSuffix(c.FullPath(), "/save") {
 		if value != "" {
-			mailError(c, maildomain.ErrInvalid)
+			mailError(c, mail_domain.ErrInvalid)
 			return 0, false
 		}
 		return 0, true
 	}
-	id, e := maildomain.ParseID(value)
+	id, e := mail_domain.ParseID(value)
 	if e != nil {
 		mailError(c, e)
 		return 0, false

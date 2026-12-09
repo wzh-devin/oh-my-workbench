@@ -3,10 +3,10 @@ package mail
 import (
 	"github.com/gin-gonic/gin"
 
-	maildomain "github.com/devin/oh-my-workbench/api/internal/domain/mail"
-	mailreq "github.com/devin/oh-my-workbench/api/internal/domain/req/mail"
-	mailresp "github.com/devin/oh-my-workbench/api/internal/domain/resp/mail"
-	authrouter "github.com/devin/oh-my-workbench/api/internal/router/auth"
+	mail_domain "github.com/devin/oh-my-workbench/api/internal/domain/mail"
+	mail_req "github.com/devin/oh-my-workbench/api/internal/domain/req/mail"
+	mail_resp "github.com/devin/oh-my-workbench/api/internal/domain/resp/mail"
+	auth_router "github.com/devin/oh-my-workbench/api/internal/router/auth"
 	"github.com/devin/oh-my-workbench/api/internal/shared/response"
 )
 
@@ -16,15 +16,15 @@ func (h *Router) PushConfig(c *gin.Context) {
 		mailError(c, err)
 		return
 	}
-	response.Success(c, mailresp.PushConfigResponse{PublicKey: publicKey, MailConfigured: configured})
+	response.Success(c, mail_resp.PushConfigResponse{PublicKey: publicKey, MailConfigured: configured})
 }
 
 func (h *Router) Subscribe(c *gin.Context) {
-	var input mailreq.SubscribePushRequest
+	var input mail_req.SubscribePushRequest
 	if !bind(c, &input) {
 		return
 	}
-	if err := h.service.SubscribePush(c.Request.Context(), authrouter.CurrentUserID(c), input); err != nil {
+	if err := h.service.SubscribePush(c.Request.Context(), auth_router.CurrentUserID(c), input); err != nil {
 		mailError(c, err)
 		return
 	}
@@ -32,15 +32,15 @@ func (h *Router) Subscribe(c *gin.Context) {
 }
 
 func (h *Router) Unsubscribe(c *gin.Context) {
-	var input mailreq.UnsubscribeRequest
+	var input mail_req.UnsubscribeRequest
 	if !bind(c, &input) {
 		return
 	}
 	if input.Endpoint == "" || len(input.Endpoint) > 4096 {
-		mailError(c, maildomain.ErrInvalid)
+		mailError(c, mail_domain.ErrInvalid)
 		return
 	}
-	if err := h.service.RemoveSubscription(c.Request.Context(), authrouter.CurrentUserID(c), input.Endpoint); err != nil {
+	if err := h.service.RemoveSubscription(c.Request.Context(), auth_router.CurrentUserID(c), input.Endpoint); err != nil {
 		mailError(c, err)
 		return
 	}

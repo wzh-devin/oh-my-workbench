@@ -6,8 +6,8 @@ import (
 
 	"gorm.io/gorm"
 
-	todoresp "github.com/devin/oh-my-workbench/api/internal/domain/resp/todos"
-	tododomain "github.com/devin/oh-my-workbench/api/internal/domain/todos"
+	todo_resp "github.com/devin/oh-my-workbench/api/internal/domain/resp/todos"
+	todo_domain "github.com/devin/oh-my-workbench/api/internal/domain/todos"
 )
 
 type TodoList struct {
@@ -18,15 +18,15 @@ type TodoList struct {
 
 func (TodoList) TableName() string { return "omw_todo_list" }
 
-func TodoListInfo(list TodoList) todoresp.ListResponse {
-	return todoresp.ListResponse{ID: list.ID, Name: list.Name, CreatedAt: list.CreatedAt, UpdatedAt: list.UpdatedAt}
+func TodoListInfo(list TodoList) todo_resp.ListResponse {
+	return todo_resp.ListResponse{ID: list.ID, Name: list.Name, CreatedAt: list.CreatedAt, UpdatedAt: list.UpdatedAt}
 }
 
 func (r *TodoListRepository) List(userID, id int64) (TodoList, error) {
 	var list TodoList
 	err := r.db.Where("user_id = ? AND id = ?", userID, id).First(&list).Error
 	if errors.Is(err, gorm.ErrRecordNotFound) {
-		return list, tododomain.ErrNotFound
+		return list, todo_domain.ErrNotFound
 	}
 	return list, err
 }
@@ -37,7 +37,7 @@ func (r *TodoListRepository) NameAvailable(userID int64, name string, except int
 		return err
 	}
 	if count > 0 {
-		return tododomain.ErrListName
+		return todo_domain.ErrListName
 	}
 	return nil
 }
@@ -69,10 +69,10 @@ func (r *TodoListRepository) OwnedLists(userID int64, ids []int64) ([]int64, err
 	return owned, err
 }
 
-func (r *TodoListRepository) Lists(ctx context.Context, userID int64) ([]todoresp.ListResponse, error) {
+func (r *TodoListRepository) Lists(ctx context.Context, userID int64) ([]todo_resp.ListResponse, error) {
 	lists := []TodoList{}
 	err := r.db.WithContext(ctx).Where("user_id=?", userID).Order("created_at,id").Find(&lists).Error
-	out := []todoresp.ListResponse{}
+	out := []todo_resp.ListResponse{}
 	for _, v := range lists {
 		out = append(out, TodoListInfo(v))
 	}

@@ -27,9 +27,9 @@ import {
 import { ScrollArea } from "@/components/ui/scroll-area"
 import { Skeleton } from "@/components/ui/skeleton"
 import { useSidebar } from "@/components/ui/sidebar"
-import { useNotifications } from "@/features/workbench/use-notifications"
-import { updateWorkbench } from "@/features/workbench/store"
-import { readMailNotifications } from "@/features/mail/store"
+import { useNotifications } from "@/features/workbench/hooks/use-notifications"
+import { updateWorkbench } from "@/features/workbench/model/store"
+import { readMailNotifications } from "@/features/mail/model/store"
 
 const ICONS = {
   todos: ListTodoIcon,
@@ -41,7 +41,7 @@ export function NotificationsPopover() {
   const [open, setOpen] = useState(false)
   const navigate = useNavigate()
   const { isMobile, setOpenMobile } = useSidebar()
-  const feed = useNotifications()
+  const feed = useNotifications(open)
   const { records, unread } = feed
   function close() {
     setOpen(false)

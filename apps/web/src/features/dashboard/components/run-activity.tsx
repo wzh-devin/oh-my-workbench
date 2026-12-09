@@ -40,7 +40,7 @@ import {
   REFERENCE_MS,
   TRIGGER_ORDER,
   TRIGGERS,
-} from "./ops-data"
+} from "../model/ops-data"
 import { SectionHeader } from "./section-header"
 
 type Mode = "runs" | "rows"

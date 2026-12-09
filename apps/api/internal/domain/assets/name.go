@@ -3,9 +3,8 @@ package assets
 import (
 	"strconv"
 	"strings"
-	"unicode"
-	"unicode/utf8"
 
+	"github.com/devin/oh-my-workbench/api/internal/shared/validation"
 	"golang.org/x/text/cases"
 )
 
@@ -59,7 +58,7 @@ func FileNameParts(name string) (stem, extension string) {
 }
 
 func ValidText(value string, max int) bool {
-	return strings.TrimSpace(value) != "" && utf8.RuneCountInString(value) <= max && !strings.ContainsFunc(value, unicode.IsControl)
+	return validation.ValidText(value, max)
 }
 
 func ValidName(value string) bool {

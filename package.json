@@ -12,11 +12,14 @@
     "build": "pnpm --filter @workbench/web build && cd apps/api && go build -o bin/server ./cmd/server",
     "start": "cd apps/api && ./bin/server",
     "lint": "eslint .",
-    "typecheck": "pnpm --filter @workbench/web typecheck && cd apps/api && go vet ./...",
+    "typecheck": "pnpm --filter @workbench/web typecheck && pnpm --filter @workbench/agent-runtime typecheck && cd apps/api && go vet ./...",
     "format": "prettier --write \"apps/**/*.{ts,tsx,css}\"",
     "format:check": "prettier --check \"apps/**/*.{ts,tsx,css}\"",
     "dev:web": "pnpm --filter @workbench/web dev",
-    "dev:api": "pnpm --filter @workbench/api dev"
+    "dev:api": "pnpm --filter @workbench/api dev",
+    "dev:workspace-storage": "pnpm --filter @workbench/workspace-storage dev",
+    "dev:agent-runtime": "pnpm --filter @workbench/agent-runtime dev",
+    "generate:grpc": "pnpm --filter @workbench/agent-runtime generate:grpc"
   },
   "devDependencies": {
     "@eslint/compat": "^2.1.1",

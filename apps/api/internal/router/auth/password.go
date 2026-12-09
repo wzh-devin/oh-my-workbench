@@ -5,9 +5,9 @@ import (
 
 	"github.com/gin-gonic/gin"
 
-	authdomain "github.com/devin/oh-my-workbench/api/internal/domain/auth"
-	authreq "github.com/devin/oh-my-workbench/api/internal/domain/req/auth"
-	authresp "github.com/devin/oh-my-workbench/api/internal/domain/resp/auth"
+	auth_domain "github.com/devin/oh-my-workbench/api/internal/domain/auth"
+	auth_req "github.com/devin/oh-my-workbench/api/internal/domain/req/auth"
+	auth_resp "github.com/devin/oh-my-workbench/api/internal/domain/resp/auth"
 	"github.com/devin/oh-my-workbench/api/internal/shared/response"
 )
 
@@ -27,7 +27,7 @@ func (h Router) Security(c *gin.Context) {
 
 func (h Router) ChangePassword(c *gin.Context) {
 	c.Request.Body = http.MaxBytesReader(c.Writer, c.Request.Body, 4096)
-	var req authreq.PasswordRequest
+	var req auth_req.PasswordRequest
 	if err := c.ShouldBindJSON(&req); err != nil {
 		response.Fail(c, http.StatusBadRequest, "请输入当前密码和 6–24 个字符的新密码")
 		return
@@ -37,6 +37,6 @@ func (h Router) ChangePassword(c *gin.Context) {
 		authError(c, err)
 		return
 	}
-	h.setCookie(c, value, int(authdomain.SessionDuration.Seconds()))
-	response.Success(c, authresp.TokenResponse{Token: value})
+	h.setCookie(c, value, int(auth_domain.SessionDuration.Seconds()))
+	response.Success(c, auth_resp.TokenResponse{Token: value})
 }

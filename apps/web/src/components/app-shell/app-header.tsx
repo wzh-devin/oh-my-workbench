@@ -18,7 +18,8 @@ import { Logo } from "@/components/shared/logo"
 import { NAV_ITEMS, type InnerNavItem, type NavItem } from "./data"
 import { HeaderActionsSlot } from "./header-actions"
 import { readRecordParams, RECORD_LISTS } from "./record-link"
-import { RocketIcon } from "lucide-react"
+import { BotIcon, RocketIcon } from "lucide-react"
+import { useAgentWorkspace } from "@/features/agent/workspace"
 
 // ── Page Breadcrumb ──
 // A Breadcrumb of route links, built from the route: the section's name
@@ -106,6 +107,15 @@ interface AppHeaderProps {
 }
 
 export function AppHeader({ section, page }: AppHeaderProps) {
+  const location = useLocation()
+  const { openPanel } = useAgentWorkspace()
+  const supportsAgent = [
+    "todos",
+    "mail",
+    "assets",
+    "notes",
+    "workflows",
+  ].includes(section?.id ?? "")
   return (
     <header className="sticky top-0 z-50 flex h-(--header-height) w-full items-center gap-2 border-b border-border bg-background ps-3 pe-2">
       <div className="flex min-w-0 flex-1 items-center gap-2 md:flex-none">
@@ -126,6 +136,25 @@ export function AppHeader({ section, page }: AppHeaderProps) {
       {/* Right actions: Publish, or the page's own actions where its section
           owns them (pageActions in NAV_ITEMS). */}
       <div className="ml-auto flex shrink-0 items-center gap-1">
+        {supportsAgent && (
+          <Button
+            type="button"
+            variant="ghost"
+            size="sm"
+            aria-label="在 Agent 中处理当前视图"
+            onClick={() =>
+              openPanel({
+                id: crypto.randomUUID(),
+                kind: "page",
+                name: `${section!.label}视图`,
+                href: location.pathname + location.search,
+              })
+            }
+          >
+            <BotIcon aria-hidden="true" />
+            <span className="sr-only sm:not-sr-only">Agent</span>
+          </Button>
+        )}
         {section?.pageActions ? (
           <HeaderActionsSlot />
         ) : (

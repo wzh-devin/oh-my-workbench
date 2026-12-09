@@ -5,7 +5,7 @@ import (
 	"encoding/json"
 	"strings"
 
-	notedomain "github.com/devin/oh-my-workbench/api/internal/domain/notes"
+	note_domain "github.com/devin/oh-my-workbench/api/internal/domain/notes"
 	"github.com/devin/oh-my-workbench/api/internal/shared/rules"
 )
 
@@ -41,13 +41,13 @@ func NotesRuleSQL(raw json.RawMessage) (string, []any, error) {
 		return "TRUE", nil, nil
 	}
 	if _, err := notesEngine.Compile(raw); err != nil {
-		return "", nil, notedomain.ErrInvalid
+		return "", nil, note_domain.ErrInvalid
 	}
 	var doc struct {
 		Root notesNode `json:"root"`
 	}
 	if json.Unmarshal(raw, &doc) != nil {
-		return "", nil, notedomain.ErrInvalid
+		return "", nil, note_domain.ErrInvalid
 	}
 	args := []any{}
 	var walk func(notesNode) (string, error)
@@ -80,16 +80,16 @@ func NotesRuleSQL(raw json.RawMessage) (string, []any, error) {
 			return strings.Join(parts, join), nil
 		case "not":
 			if n.Child == nil {
-				return "", notedomain.ErrInvalid
+				return "", note_domain.ErrInvalid
 			}
 			p, err := walk(*n.Child)
 			return "NOT (" + p + ")", err
 		case "condition":
 		default:
-			return "", notedomain.ErrInvalid
+			return "", note_domain.ErrInvalid
 		}
 		if len(n.Args) != 2 || n.Args[0].Kind != "fact" || n.Args[1].Kind != "constant" {
-			return "", notedomain.ErrInvalid
+			return "", note_domain.ErrInvalid
 		}
 		field := n.Args[0].Path
 		columns := map[string]string{"title": "n.title", "notebookId": "COALESCE(n.notebook_id::text,'unfiled')", "favorite": "n.favorite", "requiresUnlock": "n.requires_unlock"}
@@ -97,7 +97,7 @@ func NotesRuleSQL(raw json.RawMessage) (string, []any, error) {
 		if field == "tag" {
 			var v string
 			if json.Unmarshal(n.Args[1].Value, &v) != nil || v == "" || (n.Op != "eq" && n.Op != "ne") {
-				return "", notedomain.ErrInvalid
+				return "", note_domain.ErrInvalid
 			}
 			args = append(args, v)
 			p := "n.tags @> jsonb_build_array(?::text)"
@@ -107,19 +107,19 @@ func NotesRuleSQL(raw json.RawMessage) (string, []any, error) {
 			return p, nil
 		}
 		if !ok {
-			return "", notedomain.ErrInvalid
+			return "", note_domain.ErrInvalid
 		}
 		var value any
 		if field == "favorite" || field == "requiresUnlock" {
 			var b bool
 			if string(n.Args[1].Value) == "null" || json.Unmarshal(n.Args[1].Value, &b) != nil {
-				return "", notedomain.ErrInvalid
+				return "", note_domain.ErrInvalid
 			}
 			value = b
 		} else {
 			var text string
 			if json.Unmarshal(n.Args[1].Value, &text) != nil || len(text) > 512 {
-				return "", notedomain.ErrInvalid
+				return "", note_domain.ErrInvalid
 			}
 			value = text
 		}
@@ -129,7 +129,7 @@ func NotesRuleSQL(raw json.RawMessage) (string, []any, error) {
 		}
 		op := map[string]string{"eq": "=", "ne": "<>"}[n.Op]
 		if op == "" {
-			return "", notedomain.ErrInvalid
+			return "", note_domain.ErrInvalid
 		}
 		args = append(args, value)
 		return col + " " + op + " ?", nil

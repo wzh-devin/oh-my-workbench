@@ -9,15 +9,15 @@ import (
 
 	"gorm.io/gorm"
 
-	todoreq "github.com/devin/oh-my-workbench/api/internal/domain/req/todos"
-	workbenchreq "github.com/devin/oh-my-workbench/api/internal/domain/req/workbench"
-	workbenchresp "github.com/devin/oh-my-workbench/api/internal/domain/resp/workbench"
-	workbenchdomain "github.com/devin/oh-my-workbench/api/internal/domain/workbench"
+	todo_req "github.com/devin/oh-my-workbench/api/internal/domain/req/todos"
+	workbench_req "github.com/devin/oh-my-workbench/api/internal/domain/req/workbench"
+	workbench_resp "github.com/devin/oh-my-workbench/api/internal/domain/resp/workbench"
+	workbench_domain "github.com/devin/oh-my-workbench/api/internal/domain/workbench"
 	"github.com/devin/oh-my-workbench/api/internal/shared/idgen"
 )
 
-func (r *WorkbenchQueries) Statistics(ctx context.Context, userID int64) (workbenchresp.StatisticsResponse, error) {
-	out := workbenchresp.StatisticsResponse{Todos: workbenchresp.TodoStatsResponse{Daily: map[string]int64{}}, Mail: workbenchresp.MailStatsResponse{Daily: map[string]int64{}}}
+func (r *WorkbenchQueries) Statistics(ctx context.Context, userID int64) (workbench_resp.StatisticsResponse, error) {
+	out := workbench_resp.StatisticsResponse{Todos: workbench_resp.TodoStatsResponse{Daily: map[string]int64{}}, Mail: workbench_resp.MailStatsResponse{Daily: map[string]int64{}}}
 	err := r.db.WithContext(ctx).Transaction(func(db *gorm.DB) error {
 		type dayCount struct {
 			Day            *string
@@ -71,8 +71,8 @@ func (r *WorkbenchQueries) Statistics(ctx context.Context, userID int64) (workbe
 }
 
 // Records跨模块UNION只投影列表列，由数据库稳定排序分页，文件仍复用回收可见性。
-func (r *WorkbenchQueries) Records(ctx context.Context, userID int64, in workbenchreq.RecordPageRequest) (workbenchresp.RecordPageResponse, error) {
-	out := workbenchresp.RecordPageResponse{Records: []workbenchresp.RecordResponse{}}
+func (r *WorkbenchQueries) Records(ctx context.Context, userID int64, in workbench_req.RecordPageRequest) (workbench_resp.RecordPageResponse, error) {
+	out := workbench_resp.RecordPageResponse{Records: []workbench_resp.RecordResponse{}}
 	err := r.db.WithContext(ctx).Transaction(func(db *gorm.DB) error {
 		query := AssetsHiddenEntriesCTE + "SELECT %s FROM (" + workbenchRecordUnion + ") records WHERE (?='all' OR kind=?) AND strpos(lower(title||' '||source),lower(?))>0"
 		args := []any{userID, userID, userID, userID, userID, in.Kind, in.Kind, in.Search}
@@ -81,7 +81,7 @@ func (r *WorkbenchQueries) Records(ctx context.Context, userID int64, in workben
 		}
 		order := map[string]string{"timestamp:desc": "timestamp DESC,id DESC", "timestamp:asc": "timestamp ASC,id ASC", "title:asc": "title ASC,id DESC", "title:desc": "title DESC,id DESC"}[in.Sort]
 		if order == "" {
-			return workbenchdomain.ErrInvalid
+			return workbench_domain.ErrInvalid
 		}
 		return db.Raw(fmt.Sprintf(query, "*")+" ORDER BY "+order+" LIMIT ? OFFSET ?", append(args, in.PageSize, (in.PageNum-1)*in.PageSize)...).Scan(&out.Records).Error
 	}, &sql.TxOptions{ReadOnly: true, Isolation: sql.LevelRepeatableRead})
@@ -89,13 +89,13 @@ func (r *WorkbenchQueries) Records(ctx context.Context, userID int64, in workben
 }
 
 // Issues只读取异常连接与三个待处理任务，供Dashboard待处理卡片使用。
-func (r *WorkbenchQueries) Issues(ctx context.Context, userID int64) (workbenchresp.IssuesResponse, error) {
-	out := workbenchresp.IssuesResponse{Connections: []workbenchresp.ConnectionIssueResponse{}, Pending: []workbenchresp.PendingTaskResponse{}}
+func (r *WorkbenchQueries) Issues(ctx context.Context, userID int64) (workbench_resp.IssuesResponse, error) {
+	out := workbench_resp.IssuesResponse{Connections: []workbench_resp.ConnectionIssueResponse{}, Pending: []workbench_resp.PendingTaskResponse{}}
 	e := r.db.WithContext(ctx).Raw(`SELECT id::text,name,email AS source,'/mail'||chr(63)||'view=accounts' AS href,'mail' AS kind FROM omw_mail_account WHERE user_id=? AND enabled AND COALESCE(last_error,'')<>'' UNION ALL SELECT id::text,name,bucket,'/assets'||chr(63)||'view=connections','storage' FROM omw_asset_connection WHERE user_id=? AND enabled AND (last_checked_at IS NULL OR last_error<>'') ORDER BY name,id`, userID, userID).Scan(&out.Connections).Error
 	if e != nil {
 		return out, e
 	}
-	page, e := New(r.db, nil).Todo.TaskPage(ctx, userID, todoreq.TaskPageRequest{PageNum: 1, PageSize: 3, Sort: "due"}, "NOT t.done", nil)
+	page, e := New(r.db, nil).Todo.TaskPage(ctx, userID, todo_req.TaskPageRequest{PageNum: 1, PageSize: 3, Sort: "due"}, "NOT t.done", nil)
 	if e != nil {
 		return out, e
 	}
@@ -120,13 +120,13 @@ func (r *WorkbenchQueries) Issues(ctx context.Context, userID int64) (workbenchr
 		if v.ListID != nil {
 			name = names[*v.ListID]
 		}
-		out.Pending = append(out.Pending, workbenchresp.PendingTaskResponse{TaskResponse: v, ListName: name})
+		out.Pending = append(out.Pending, workbench_resp.PendingTaskResponse{TaskResponse: v, ListName: name})
 	}
 	return out, nil
 }
 
-func (r *WorkbenchQueries) Notifications(ctx context.Context, userID int64, in workbenchreq.RecordPageRequest) (workbenchresp.NotificationPageResponse, error) {
-	out := workbenchresp.NotificationPageResponse{Records: []workbenchresp.NotificationResponse{}}
+func (r *WorkbenchQueries) Notifications(ctx context.Context, userID int64, in workbench_req.RecordPageRequest) (workbench_resp.NotificationPageResponse, error) {
+	out := workbench_resp.NotificationPageResponse{Records: []workbench_resp.NotificationResponse{}}
 	readIDs, _ := json.Marshal(in.ReadIDs)
 	err := r.db.WithContext(ctx).Transaction(func(db *gorm.DB) error {
 		query := "SELECT %s FROM (" + workbenchNoticeUnion + ") notices WHERE kind IN ? AND id NOT IN(SELECT jsonb_array_elements_text(?::jsonb)) AND timestamp>COALESCE((SELECT NULLIF(convert_from(value,'UTF8')::jsonb->>notices.kind,'')::timestamptz FROM omw_system_setting WHERE user_id=? AND key='notifications.readAll'),'-infinity'::timestamptz)"
@@ -150,7 +150,7 @@ func (r *WorkbenchQueries) ReadAll(ctx context.Context, userID int64, kinds []st
 			return e
 		}
 		if owner == 0 {
-			return workbenchdomain.ErrInvalid
+			return workbench_domain.ErrInvalid
 		}
 		now := time.Now().UTC()
 		record := SystemSetting{}
@@ -158,7 +158,7 @@ func (r *WorkbenchQueries) ReadAll(ctx context.Context, userID int64, kinds []st
 		values := map[string]string{}
 		if e == nil {
 			if json.Unmarshal(record.Value, &values) != nil {
-				return workbenchdomain.ErrInvalid
+				return workbench_domain.ErrInvalid
 			}
 		} else if e == gorm.ErrRecordNotFound {
 			record = SystemSetting{ID: idgen.Next(), UserID: userID, Key: "notifications.readAll", CreatedAt: now}

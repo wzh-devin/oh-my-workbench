@@ -11,21 +11,21 @@ import (
 
 	minio "github.com/minio/minio-go/v7"
 
-	assetdomain "github.com/devin/oh-my-workbench/api/internal/domain/assets"
-	assetreq "github.com/devin/oh-my-workbench/api/internal/domain/req/assets"
+	asset_domain "github.com/devin/oh-my-workbench/api/internal/domain/assets"
+	asset_req "github.com/devin/oh-my-workbench/api/internal/domain/req/assets"
 	"github.com/devin/oh-my-workbench/api/internal/repository"
-	s3service "github.com/devin/oh-my-workbench/api/internal/service/s3"
+	s3_service "github.com/devin/oh-my-workbench/api/internal/service/s3"
 )
 
-func (s *Service) InitUpload(ctx context.Context, userID int64, input assetreq.InitUploadRequest) (repository.AssetUpload, error) {
-	if _, err := assetdomain.ParseID(input.ConnectionID); err != nil {
+func (s *Service) InitUpload(ctx context.Context, userID int64, input asset_req.InitUploadRequest) (repository.AssetUpload, error) {
+	if _, err := asset_domain.ParseID(input.ConnectionID); err != nil {
 		return repository.AssetUpload{}, err
 	}
-	if _, err := assetdomain.ParentID(input.ParentID); err != nil {
+	if _, err := asset_domain.ParentID(input.ParentID); err != nil {
 		return repository.AssetUpload{}, err
 	}
-	if !assetdomain.ValidName(input.Name) || input.Size < 0 || input.Size > assetdomain.MaxFileSize || !hashPattern.MatchString(input.SHA256) || !assetdomain.ValidText(input.RequestKey, 64) || len(input.ContentType) > 255 || input.LegacyID != nil && !assetdomain.ValidText(*input.LegacyID, 100) {
-		return repository.AssetUpload{}, assetdomain.ErrInvalid
+	if !asset_domain.ValidName(input.Name) || input.Size < 0 || input.Size > asset_domain.MaxFileSize || !hashPattern.MatchString(input.SHA256) || !asset_domain.ValidText(input.RequestKey, 64) || len(input.ContentType) > 255 || input.LegacyID != nil && !asset_domain.ValidText(*input.LegacyID, 100) {
+		return repository.AssetUpload{}, asset_domain.ErrInvalid
 	}
 	u, err := s.repo.AssetUpload.InitUpload(ctx, userID, input)
 	if err != nil || u.Status != "initializing" {
@@ -47,14 +47,14 @@ func (s *Service) InitUpload(ctx context.Context, userID int64, input assetreq.I
 			if err == nil {
 				return saved, nil
 			}
-			if !errors.Is(err, assetdomain.ErrConflict) {
+			if !errors.Is(err, asset_domain.ErrConflict) {
 				return u, err
 			}
 		}
-	} else if !errors.Is(err, assetdomain.ErrNotFound) {
+	} else if !errors.Is(err, asset_domain.ErrNotFound) {
 		return u, err
 	}
-	if err = s.initializeUpload(ctx, u); err != nil && !errors.Is(err, assetdomain.ErrConflict) {
+	if err = s.initializeUpload(ctx, u); err != nil && !errors.Is(err, asset_domain.ErrConflict) {
 		return u, err
 	}
 	return s.repo.AssetUpload.Upload(ctx, userID, u.ID)
@@ -82,7 +82,7 @@ func (s *Service) initializeUpload(ctx context.Context, upload repository.AssetU
 		return err
 	}
 	id := ""
-	if u.SizeBytes >= assetdomain.MultipartThreshold {
+	if u.SizeBytes >= asset_domain.MultipartThreshold {
 		id, err = client.Initialize(ctx, c.Bucket, b.ObjectKey)
 	}
 	if err != nil {
@@ -120,7 +120,7 @@ func (s *Service) Upload(ctx context.Context, userID, id int64) (repository.Asse
 			v, ok := actual[part.PartNumber]
 			valid[part.PartNumber] = ok && v.Size == part.SizeBytes && v.ETag == part.Etag
 		}
-		if err = s.repo.AssetUploadPart.ReconcileParts(ctx, u, valid); err != nil && !errors.Is(err, assetdomain.ErrConflict) {
+		if err = s.repo.AssetUploadPart.ReconcileParts(ctx, u, valid); err != nil && !errors.Is(err, asset_domain.ErrConflict) {
 			return u, err
 		}
 		return s.repo.AssetUpload.Upload(ctx, userID, id)
@@ -130,7 +130,7 @@ func (s *Service) Upload(ctx context.Context, userID, id int64) (repository.Asse
 
 func (s *Service) PutPart(ctx context.Context, userID, id int64, number int, hash string, size int64, body io.Reader) error {
 	if !hashPattern.MatchString(hash) {
-		return assetdomain.ErrInvalid
+		return asset_domain.ErrInvalid
 	}
 	u, p, err := s.repo.AssetUploadPart.ClaimPart(ctx, userID, id, number, hash)
 	if err != nil {
@@ -145,7 +145,7 @@ func (s *Service) PutPart(ctx context.Context, userID, id int64, number int, has
 		}
 	}()
 	if p.SizeBytes != size {
-		return assetdomain.ErrInvalid
+		return asset_domain.ErrInvalid
 	}
 	if p.Status == "ready" {
 		return nil
@@ -179,7 +179,7 @@ func (s *Service) PutPart(ctx context.Context, userID, id int64, number int, has
 		version = info.VersionID
 	}
 	if err == nil && hex.EncodeToString(digest.Sum(nil)) != hash {
-		err = fmt.Errorf("%w：分片指纹不匹配", assetdomain.ErrInvalid)
+		err = fmt.Errorf("%w：分片指纹不匹配", asset_domain.ErrInvalid)
 	}
 	saveCtx, saveCancel := context.WithTimeout(context.WithoutCancel(ctx), 10*time.Second)
 	defer saveCancel()
@@ -231,11 +231,11 @@ func (s *Service) processUpload(ctx context.Context, upload repository.AssetUplo
 		return err
 	}
 	info, statErr := client.StatObject(ctx, c.Bucket, b.ObjectKey, minio.StatObjectOptions{VersionID: b.ObjectVersionID})
-	if statErr != nil && !s3service.ObjectMissing(statErr) {
+	if statErr != nil && !s3_service.ObjectMissing(statErr) {
 		_ = s.repo.AssetUpload.UploadError(ctx, u, "读取上传结果失败，将自动重试")
 		return statErr
 	}
-	if s3service.ObjectMissing(statErr) {
+	if s3_service.ObjectMissing(statErr) {
 		if len(u.Parts) != u.PartCount {
 			return s.repo.AssetUpload.FailUpload(ctx, u, "分片不完整，请恢复上传", false)
 		}
@@ -271,7 +271,7 @@ func (s *Service) processUpload(ctx context.Context, upload repository.AssetUplo
 	b.ObjectVersionID = info.VersionID
 	info, hash, contentType, err := verifyContent(ctx, client, c, b, u)
 	if err != nil {
-		if errors.Is(err, assetdomain.ErrInvalid) {
+		if errors.Is(err, asset_domain.ErrInvalid) {
 			return s.repo.AssetUpload.FailUpload(ctx, u, err.Error(), true)
 		}
 		_ = s.repo.AssetUpload.UploadError(ctx, u, "内容校验中断，将自动重试")
@@ -289,9 +289,9 @@ func (s *Service) processUpload(ctx context.Context, upload repository.AssetUplo
 	}
 	if err = s.repo.AssetUpload.VerifiedUpload(ctx, u, hash, contentType, info.ETag, info.VersionID); err != nil {
 		message := "保存上传结果失败，将自动重试"
-		if errors.Is(err, assetdomain.ErrName) {
+		if errors.Is(err, asset_domain.ErrName) {
 			message = "目标目录已存在同名文件，请处理后刷新状态"
-		} else if errors.Is(err, assetdomain.ErrNotFound) || errors.Is(err, assetdomain.ErrInvalid) {
+		} else if errors.Is(err, asset_domain.ErrNotFound) || errors.Is(err, asset_domain.ErrInvalid) {
 			message = "目标目录不可用，请恢复目录后刷新状态"
 		}
 		_ = s.repo.AssetUpload.UploadError(ctx, u, message)
@@ -302,7 +302,7 @@ func (s *Service) processUpload(ctx context.Context, upload repository.AssetUplo
 		cleanupCtx, stop := context.WithTimeout(context.WithoutCancel(ctx), 10*time.Second)
 		cleanupErr := client.RemoveObject(cleanupCtx, c.Bucket, b.ObjectKey, minio.RemoveObjectOptions{VersionID: previousVersion})
 		stop()
-		if cleanupErr != nil && !s3service.ObjectMissing(cleanupErr) {
+		if cleanupErr != nil && !s3_service.ObjectMissing(cleanupErr) {
 			workerError("清理上传临时版本", cleanupErr)
 		}
 	}
@@ -346,7 +346,7 @@ func (s *Service) cleanupUpload(ctx context.Context, upload repository.AssetUplo
 	}
 	if u.S3UploadID != "" {
 		err = client.Core.AbortMultipartUpload(ctx, c.Bucket, b.ObjectKey, u.S3UploadID)
-		if err != nil && !s3service.ObjectMissing(err) {
+		if err != nil && !s3_service.ObjectMissing(err) {
 			_ = s.repo.AssetUpload.UploadError(ctx, u, "终止分片失败，将自动重试")
 			return err
 		}

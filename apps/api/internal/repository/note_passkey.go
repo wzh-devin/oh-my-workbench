@@ -6,7 +6,7 @@ import (
 
 	"gorm.io/gorm"
 
-	notedomain "github.com/devin/oh-my-workbench/api/internal/domain/notes"
+	note_domain "github.com/devin/oh-my-workbench/api/internal/domain/notes"
 )
 
 type NotePasskey struct {
@@ -37,7 +37,7 @@ func (r *NotePasskeyRepository) SavePasskey(ctx context.Context, record NotePass
 			return err
 		}
 		if old.Version != expected {
-			return notedomain.ErrPasskeyChanged
+			return note_domain.ErrPasskeyChanged
 		}
 		record.Version = expected + 1
 		return tx.Save(&record).Error

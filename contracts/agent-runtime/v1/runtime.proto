@@ -1,0 +1,224 @@
+syntax = "proto3";
+
+package workbench.agent.v1;
+option go_package = "github.com/devin/oh-my-workbench/api/internal/platform/agentruntime/gen;runtimev1";
+
+service ModelRuntime {
+  rpc Health(HealthRequest) returns (HealthResponse);
+  rpc ListModels(ProviderSnapshot) returns (CatalogResponse);
+  rpc TestProvider(ProviderSnapshot) returns (TestResponse);
+  rpc TestModel(ModelSnapshot) returns (TestResponse);
+}
+
+message HealthRequest {}
+message HealthResponse { string status = 1; }
+
+// JSON bytes preserve unknown fields and integer precision across languages.
+// Credentials are internal-only and must never be logged or returned over HTTP.
+message ProviderSnapshot {
+  string provider_id = 1;
+  int32 config_revision = 2;
+  string protocol = 3;
+  bytes config_json = 4;
+  bytes credentials_json = 5;
+}
+
+message ModelSnapshot {
+  ProviderSnapshot provider = 1;
+  string model_config_id = 2;
+  string model_id = 3;
+  int32 config_revision = 4;
+  bytes config_json = 5;
+  repeated string checks = 6;
+}
+
+message CatalogModel {
+  string model_id = 1;
+  string name = 2;
+  bytes config_json = 3;
+}
+message CatalogResponse { repeated CatalogModel models = 1; }
+
+message TestCheck {
+  string name = 1;
+  string status = 2;
+  string tested_at = 3;
+  string error_code = 4;
+  string message = 5;
+}
+message TestResponse {
+  string adapter_revision = 1;
+  repeated TestCheck checks = 2;
+}
+
+service RunRuntime {
+  rpc ExecuteRun(stream RunClientMessage) returns (stream RuntimeEvent);
+  rpc ExecutePlan(stream RunClientMessage) returns (stream RuntimeEvent);
+  rpc CancelRun(CancelRunRequest) returns (CancelRunResponse);
+}
+
+// Go API -> Node Runtime 双向流上行消息（启动 Run / 回传沙箱租约 / 后续审批决议）
+message RunClientMessage {
+  oneof payload {
+    ExecuteRunRequest start = 1;
+    SandboxLeaseResponse sandbox_lease = 2;
+    ToolApprovalDecision tool_approval = 3;
+  }
+}
+
+message SandboxLeaseRequest {
+  string request_id = 1;
+  string workspace_id = 2;
+  string root_key = 3;
+}
+
+message SandboxLeaseResponse {
+  string request_id = 1;
+  string base_url = 2;
+  string token = 3;
+  string error = 4;
+}
+
+message ExecuteRunRequest {
+  string run_id = 1;
+  string session_id = 2;
+  string user_message_id = 3;
+  string assistant_message_id = 4;
+  ModelSnapshot model = 5;
+  repeated ContextMessage context = 6;
+  string prompt_version = 7;
+  int64 deadline_unix_ms = 8;
+  WorkspaceBinding workspace = 9;
+  string approval_mode = 10; // "ask" | "auto" | "full"
+  repeated string plan_steps = 11;
+}
+
+message ContextMessage {
+  string message_id = 1;
+  string role = 2;
+  repeated ContextPart parts = 3;
+  // Terminal status of a historical assistant message: completed, failed, cancelled or interrupted.
+  string status = 4;
+}
+
+message ContextPart {
+  string type = 1;
+  string text = 2;
+  string name = 3;
+  string href = 4;
+  // Set only when type is "tool_call": a past tool invocation replayed as history.
+  // args_json and output are bounded excerpts; the Runtime decides how much reaches the model.
+  string tool_name = 5;
+  string args_json = 6;
+  string output = 7;
+  bool is_error = 8;
+  string tool_status = 9;
+}
+
+message RuntimeEvent {
+  int32 schema_version = 1;
+  string run_id = 2;
+  int64 runtime_seq = 3;
+
+    oneof payload {
+      RunStarted started = 4;
+      RunTextDelta text_delta = 5;
+      RunMessageEnd message_end = 6;
+      RunUsage usage = 7;
+      RunCompleted completed = 8;
+      RunFailed failed = 9;
+      RunCancelled cancelled = 10;
+      RunToolStart tool_start = 11;
+      RunToolUpdate tool_update = 12;
+      RunToolEnd tool_end = 13;
+      SandboxLeaseRequest sandbox_lease_request = 14;
+      ToolApprovalRequest tool_approval_request = 15;
+      RunPlanStepUpdate plan_step_update = 16;
+  }
+}
+
+message RunStarted {}
+
+message RunTextDelta {
+  int32 part_index = 1;
+  string text = 2;
+}
+
+message RunMessageEnd {}
+
+message RunUsage {
+  int64 input_tokens = 1;
+  int64 output_tokens = 2;
+  int64 cache_read_tokens = 3;
+  int64 cache_write_tokens = 4;
+  // Context window the Runtime used for this model call, so clients can show occupancy.
+  int64 context_window = 5;
+}
+
+message RunCompleted {
+  string finish_reason = 1;
+}
+
+message RunFailed {
+  string code = 1;
+  string message = 2;
+}
+
+message RunCancelled {}
+
+message CancelRunRequest {
+  string run_id = 1;
+}
+
+message CancelRunResponse {
+  // true 表示已接受取消请求；实际结束由 cancelled 事件确认。
+  bool accepted = 1;
+}
+
+// 工作区绑定快照：文件工具直连 workspace-storage，命令工具通过双向流按需申请沙箱租约。
+message WorkspaceBinding {
+  string workspace_id = 1;
+  string root_key = 2;
+  string storage_base_url = 3;
+  string storage_token = 4;
+  string sandbox_base_url = 5;
+  string sandbox_token = 6;
+}
+
+message RunToolStart {
+  string tool_call_id = 1;
+  string tool_name = 2;
+  string args_json = 3;
+  bool preparing = 4;
+}
+
+message RunPlanStepUpdate {
+  int32 step = 1; // 1-based position in the confirmed plan
+  string status = 2;
+}
+
+message RunToolUpdate {
+  string tool_call_id = 1;
+  string tool_name = 2;
+  string chunk = 3;
+}
+
+message RunToolEnd {
+  string tool_call_id = 1;
+  string tool_name = 2;
+  string output = 3;
+  bool is_error = 4;
+}
+
+message ToolApprovalRequest {
+  string approval_id = 1;
+  string tool_call_id = 2;
+  string tool_name = 3;
+  string args_json = 4;
+}
+
+message ToolApprovalDecision {
+  string approval_id = 1;
+  bool approved = 2;
+  string reason = 3;
+}

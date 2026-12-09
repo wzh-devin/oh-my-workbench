@@ -11,9 +11,9 @@ import {
 } from "react"
 import type {
   CSSProperties,
-  MouseEvent as ReactMouseEvent,
+  MouseEvent as react_mouse_event,
   ReactNode,
-  TouchEvent as ReactTouchEvent,
+  TouchEvent as react_touch_event,
   Ref,
   RefObject,
 } from "react"
@@ -155,13 +155,13 @@ function isDataGridPortalEvent(event: {
 }
 
 type DataGridResizeStartEvent =
-  ReactMouseEvent<HTMLElement> | ReactTouchEvent<HTMLElement>
+  react_mouse_event<HTMLElement> | react_touch_event<HTMLElement>
 
 type DataGridResizeDocumentEvent = globalThis.MouseEvent | globalThis.TouchEvent
 
 function isDataGridTouchEvent(
   event: DataGridResizeStartEvent | DataGridResizeDocumentEvent
-): event is ReactTouchEvent<HTMLElement> | globalThis.TouchEvent {
+): event is react_touch_event<HTMLElement> | globalThis.TouchEvent {
   return "touches" in event
 }
 
@@ -1285,7 +1285,7 @@ function DataGridTableHeadRowCellResize<TData extends object>({
     }
   }, [])
 
-  const handleMouseDown = (event: ReactMouseEvent<HTMLElement>) => {
+  const handleMouseDown = (event: react_mouse_event<HTMLElement>) => {
     // Only the primary button starts a resize; guard before preventDefault so
     // right-click still opens the context menu.
     if (event.button !== 0) return
@@ -1303,7 +1303,7 @@ function DataGridTableHeadRowCellResize<TData extends object>({
     )
   }
 
-  const handleTouchStart = (event: ReactTouchEvent<HTMLElement>) => {
+  const handleTouchStart = (event: react_touch_event<HTMLElement>) => {
     event.preventDefault()
     event.stopPropagation()
 

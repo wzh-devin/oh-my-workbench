@@ -8,17 +8,19 @@ import (
 
 	"github.com/gin-gonic/gin"
 
-	settingsreq "github.com/devin/oh-my-workbench/api/internal/domain/req/settings"
-	settingsdomain "github.com/devin/oh-my-workbench/api/internal/domain/settings"
+	settings_req "github.com/devin/oh-my-workbench/api/internal/domain/req/settings"
+	settings_domain "github.com/devin/oh-my-workbench/api/internal/domain/settings"
 	"github.com/devin/oh-my-workbench/api/internal/platform/logging"
-	authrouter "github.com/devin/oh-my-workbench/api/internal/router/auth"
-	settingsservice "github.com/devin/oh-my-workbench/api/internal/service/settings"
+	auth_router "github.com/devin/oh-my-workbench/api/internal/router/auth"
+	settings_service "github.com/devin/oh-my-workbench/api/internal/service/settings"
 	"github.com/devin/oh-my-workbench/api/internal/shared/response"
 )
 
-type ProxyRouter struct{ service *settingsservice.ProxyService }
+type ProxyRouter struct {
+	service *settings_service.ProxyService
+}
 
-func NewProxyRouter(service *settingsservice.ProxyService) *ProxyRouter {
+func NewProxyRouter(service *settings_service.ProxyService) *ProxyRouter {
 	return &ProxyRouter{service: service}
 }
 
@@ -33,11 +35,11 @@ func finish(c *gin.Context, out any, err error) {
 		return
 	}
 	status, message := http.StatusServiceUnavailable, "代理设置暂不可用，请重试"
-	if errors.Is(err, settingsdomain.ErrInvalid) {
-		status, message = http.StatusBadRequest, settingsdomain.ErrInvalid.Error()
+	if errors.Is(err, settings_domain.ErrInvalid) {
+		status, message = http.StatusBadRequest, settings_domain.ErrInvalid.Error()
 	}
-	if errors.Is(err, settingsdomain.ErrConflict) {
-		status, message = http.StatusConflict, settingsdomain.ErrConflict.Error()
+	if errors.Is(err, settings_domain.ErrConflict) {
+		status, message = http.StatusConflict, settings_domain.ErrConflict.Error()
 	}
 	if status >= 500 {
 		logging.Error(c.Request.Context(), "settings.failed", err)
@@ -46,7 +48,7 @@ func finish(c *gin.Context, out any, err error) {
 }
 
 func (h *ProxyRouter) list(c *gin.Context) {
-	out, err := h.service.List(c.Request.Context(), authrouter.CurrentUserID(c))
+	out, err := h.service.List(c.Request.Context(), auth_router.CurrentUserID(c))
 	finish(c, out, err)
 }
 
@@ -54,11 +56,11 @@ func (h *ProxyRouter) save(c *gin.Context) {
 	c.Request.Body = http.MaxBytesReader(c.Writer, c.Request.Body, 4096)
 	decoder := json.NewDecoder(c.Request.Body)
 	decoder.DisallowUnknownFields()
-	var input settingsreq.ProxySaveRequest
+	var input settings_req.ProxySaveRequest
 	if decoder.Decode(&input) != nil || input.ProxyURL == nil || input.Version == nil || decoder.Decode(new(any)) != io.EOF {
-		finish(c, nil, settingsdomain.ErrInvalid)
+		finish(c, nil, settings_domain.ErrInvalid)
 		return
 	}
-	out, err := h.service.Save(c.Request.Context(), authrouter.CurrentUserID(c), c.Param("service"), settingsreq.ProxySettingsRequest{ProxyURL: *input.ProxyURL, Version: *input.Version})
+	out, err := h.service.Save(c.Request.Context(), auth_router.CurrentUserID(c), c.Param("service"), settings_req.ProxySettingsRequest{ProxyURL: *input.ProxyURL, Version: *input.Version})
 	finish(c, out, err)
 }

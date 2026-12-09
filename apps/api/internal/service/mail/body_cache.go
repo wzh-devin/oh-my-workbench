@@ -4,7 +4,7 @@ import (
 	"context"
 	"time"
 
-	maildomain "github.com/devin/oh-my-workbench/api/internal/domain/mail"
+	mail_domain "github.com/devin/oh-my-workbench/api/internal/domain/mail"
 	"github.com/devin/oh-my-workbench/api/internal/platform/logging"
 	"github.com/devin/oh-my-workbench/api/internal/repository"
 )
@@ -40,7 +40,7 @@ func (s *Service) refreshCachedBody(parent context.Context, record repository.Ma
 	ctx, cancel := context.WithTimeout(parent, 45*time.Second)
 	defer cancel()
 	view, err := s.repository.MailMessage.Message(ctx, record.UserID, record.ID)
-	if err != nil || view.BodyFetchedAt == nil || view.BodyFormatVersion >= maildomain.BodyFormatVersion {
+	if err != nil || view.BodyFetchedAt == nil || view.BodyFormatVersion >= mail_domain.BodyFormatVersion {
 		return
 	}
 	body, err := s.fetchBody(ctx, record.UserID, view.MailMessage)
