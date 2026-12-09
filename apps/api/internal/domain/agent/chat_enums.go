@@ -66,6 +66,8 @@ const (
 const (
 	RunErrorCodeInterrupted = "RUNTIME_INTERRUPTED"
 	RunErrorCodeTimeout     = "RUN_TIMEOUT"
+	// RunErrorCodeContextTooLarge 由 Runtime 在当前输入本身超出模型上下文窗口时返回。
+	RunErrorCodeContextTooLarge = "CONTEXT_TOO_LARGE"
 )
 
 // IsRunActive 判断 Run 是否仍处于未终结的活动状态。

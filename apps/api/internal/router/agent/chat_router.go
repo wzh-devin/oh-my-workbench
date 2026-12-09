@@ -33,6 +33,7 @@ func (h *ChatRouter) RegisterRoutes(group *gin.RouterGroup) {
 	group.POST("/sessions/save", h.saveSession)
 	group.GET("/sessions", h.listSessions)
 	group.GET("/chat/models", h.listChatModels)
+	group.GET("/chat/usage", h.usageSummary)
 	group.GET("/sessions/:id", h.getSession)
 	group.POST("/sessions/:id/archive", h.archiveSession)
 	group.POST("/sessions/:id/restore", h.restoreSession)
@@ -66,6 +67,11 @@ func (h *ChatRouter) saveSession(c *gin.Context) {
 
 func (h *ChatRouter) listChatModels(c *gin.Context) {
 	value, err := h.service.ListChatModels(c.Request.Context())
+	finishChat(c, value, err)
+}
+
+func (h *ChatRouter) usageSummary(c *gin.Context) {
+	value, err := h.service.UsageSummary(c.Request.Context())
 	finishChat(c, value, err)
 }
 
@@ -279,6 +285,8 @@ func finishChat(c *gin.Context, value any, err error) {
 		response.Success(c, value)
 	case errors.Is(err, cursor.ErrInvalid), errors.Is(err, agent_domain.ErrSessionInvalid):
 		response.Fail(c, http.StatusBadRequest, agent_domain.ErrSessionInvalid.Error())
+	case errors.Is(err, agent_domain.ErrSessionWorkspaceRequired):
+		response.Fail(c, http.StatusConflict, err.Error())
 	case errors.Is(err, agent_domain.ErrSessionNotFound):
 		response.Fail(c, http.StatusNotFound, agent_domain.ErrSessionNotFound.Error())
 	case errors.Is(err, agent_domain.ErrSessionNotArchived):

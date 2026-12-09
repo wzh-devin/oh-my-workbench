@@ -7,6 +7,7 @@ export interface RunUsage {
   'outputTokens'?: (number | string | Long);
   'cacheReadTokens'?: (number | string | Long);
   'cacheWriteTokens'?: (number | string | Long);
+  'contextWindow'?: (number | string | Long);
 }
 
 export interface RunUsage__Output {
@@ -14,4 +15,5 @@ export interface RunUsage__Output {
   'outputTokens': (string);
   'cacheReadTokens': (string);
   'cacheWriteTokens': (string);
+  'contextWindow': (string);
 }

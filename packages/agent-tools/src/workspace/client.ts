@@ -1,3 +1,5 @@
+import type { READ_KIND, SEARCH_OUTPUT } from "../enums.ts"
+
 export type WorkspaceStorageConfig = {
   rootKey: string
   storageBaseUrl: string
@@ -22,33 +24,89 @@ export type WorkspaceDeleteResult = {
   message: string
 }
 
-export type WorkspacePageParams = {
-  path?: string
-  offset?: number
-  limit?: number
-  version?: string
-}
-
-export type WorkspaceDirectoryPage = {
-  items: WorkspaceFileEntry[]
-  nextOffset: number
-  hasMore: boolean
-  version: string
-}
-
-export type WorkspaceFilePage = {
-  content: string
-  offset: number
-  nextOffset: number
-  hasMore: boolean
-  version: string
-}
-
-export type WorkspaceEditParams = {
+export type WorkspaceReadParams = {
   path: string
-  oldText: string
-  newText: string
+  startLine?: number
+  maxLines?: number
+  pageBytes?: number
+  limit?: number
+  cursor?: string
+}
+type Pagination<P> = { hasMore: boolean; next: P | null }
+export type WorkspaceReadResult = { path: string; version: string } & (
+  | {
+      kind: typeof READ_KIND.TEXT
+      content: string
+      startLine: number
+      endLine: number
+      offset: number
+      endOffset: number
+      pagination: Pagination<WorkspaceReadParams>
+    }
+  | {
+      kind: typeof READ_KIND.DIRECTORY
+      items: WorkspaceFileEntry[]
+      pagination: Pagination<WorkspaceReadParams>
+    }
+  | { kind: typeof READ_KIND.DOCUMENT }
+)
+export type WorkspaceImageResult = {
+  path: string
   version: string
+  mimeType: string
+  width: number
+  height: number
+  data: string
+}
+export type WorkspaceSearchParams = {
+  path?: string
+  glob?: string
+  query?: string
+  regex?: boolean
+  output?: (typeof SEARCH_OUTPUT)[keyof typeof SEARCH_OUTPUT]
+  contextLines?: number
+  includeIgnored?: boolean
+  limit?: number
+  pageBytes?: number
+  cursor?: string
+}
+export type WorkspaceSearchResult = {
+  items: {
+    path: string
+    startLine?: number
+    matchLine?: number
+    endLine?: number
+    text?: string
+    omitted?: boolean
+    count?: number
+  }[]
+  incomplete: boolean
+  consistency: "best_effort"
+  pagination: Pagination<WorkspaceSearchParams>
+}
+export type WorkspacePatchResult = {
+  complete: boolean
+  results: {
+    path: string
+    action: string
+    destination?: string
+    destinationCreated?: boolean
+    applied: boolean
+    code: number
+    message: string
+  }[]
+}
+
+/** Preserves the numeric storage error code for callers handling conflicts and expired cursors. */
+export class WorkspaceStorageError extends Error {
+  /** Captures the HTTP status separately from the storage protocol code. */
+  constructor(status: number, code: number, message: string) {
+    super(message)
+    this.status = status
+    this.code = code
+  }
+  readonly status: number
+  readonly code: number
 }
 
 /** 独立文件面客户端：所有目录与文件操作直连 workspace-storage，全程不拉起沙箱容器。 */
@@ -63,48 +121,17 @@ export class WorkspaceStorageClient {
     this.token = cfg.storageToken
   }
 
-  async listFiles(
-    params: WorkspacePageParams = {},
-    signal?: AbortSignal
-  ): Promise<WorkspaceDirectoryPage> {
-    const query = new URLSearchParams()
-    for (const [key, value] of Object.entries(params)) {
-      if (value !== undefined) query.set(key, String(value))
-    }
-    return this.request<WorkspaceDirectoryPage>(
-      "GET",
-      `/workspaces/${encodeURIComponent(this.rootKey)}/tree/page?${query}`,
-      undefined,
-      signal
-    )
-  }
-
-  async readFile(
-    params: WorkspacePageParams & { path: string },
-    signal?: AbortSignal
-  ): Promise<WorkspaceFilePage> {
-    const query = new URLSearchParams()
-    for (const [key, value] of Object.entries(params)) {
-      if (value !== undefined) query.set(key, String(value))
-    }
-    return this.request<WorkspaceFilePage>(
-      "GET",
-      `/workspaces/${encodeURIComponent(this.rootKey)}/file/page?${query}`,
-      undefined,
-      signal
-    )
-  }
-
   /** 读取工作区内的二进制文件（图片、Office、PDF 等），返回原始字节与响应 Content-Type。 */
   async readFileBytes(
     relPath: string,
     signal?: AbortSignal,
-    maxBytes = 20 * 1024 * 1024
+    maxBytes = 20 * 1024 * 1024,
+    version?: string
   ): Promise<{ bytes: Uint8Array; contentType: string }> {
     if (!Number.isSafeInteger(maxBytes) || maxBytes < 1)
       throw new Error("二进制读取上限必须是正整数")
     const res = await this.fetch(
-      `/workspaces/${encodeURIComponent(this.rootKey)}/file/raw?path=${encodeURIComponent(relPath)}`,
+      `/workspaces/${encodeURIComponent(this.rootKey)}/file/raw?${new URLSearchParams({ path: relPath, ...(version ? { version } : {}) })}`,
       {
         method: "GET",
         signal,
@@ -141,6 +168,49 @@ export class WorkspaceStorageClient {
       contentType:
         res.headers.get("content-type") ?? "application/octet-stream",
     }
+  }
+
+  /** Reads rooted metadata and one directory or UTF-8 page from storage. */
+  inspect(params: WorkspaceReadParams, signal?: AbortSignal) {
+    return this.request<WorkspaceReadResult>(
+      "POST",
+      `/workspaces/${encodeURIComponent(this.rootKey)}/read`,
+      params,
+      signal
+    )
+  }
+
+  /** Reads a bounded PNG or JPEG as checked by the workspace storage service. */
+  readImage(path: string, signal?: AbortSignal) {
+    return this.request<WorkspaceImageResult>(
+      "GET",
+      `/workspaces/${encodeURIComponent(this.rootKey)}/image?${new URLSearchParams({ path })}`,
+      undefined,
+      signal
+    )
+  }
+
+  /** Searches the workspace through the storage service without allocating a sandbox. */
+  search(params: WorkspaceSearchParams, signal?: AbortSignal) {
+    return this.request<WorkspaceSearchResult>(
+      "POST",
+      `/workspaces/${encodeURIComponent(this.rootKey)}/search`,
+      params,
+      signal
+    )
+  }
+
+  /** Submits the approved patch and preserves receipts if publication stops partway. */
+  applyPatch(
+    params: { patch: string; versions?: { path: string; version: string }[] },
+    signal?: AbortSignal
+  ) {
+    return this.request<WorkspacePatchResult>(
+      "POST",
+      `/workspaces/${encodeURIComponent(this.rootKey)}/patch`,
+      params,
+      signal
+    )
   }
 
   async writeFile(
@@ -180,7 +250,9 @@ export class WorkspaceStorageClient {
       response.data === null ||
       response.data === undefined
     ) {
-      throw new Error(
+      throw new WorkspaceStorageError(
+        res.status,
+        response.code ?? res.status,
         `workspace storage ${method} failed (${response.code ?? res.status}): ${response.message || res.statusText}`
       )
     }
@@ -239,18 +311,5 @@ export class WorkspaceStorageClient {
         { cause: error }
       )
     }
-  }
-
-  /** 版本来自 read_file；仅上传替换片段，不自动重试写操作。 */
-  async editFile(
-    params: WorkspaceEditParams,
-    signal?: AbortSignal
-  ): Promise<{ path: string; version: string }> {
-    return this.request(
-      "PATCH",
-      `/workspaces/${encodeURIComponent(this.rootKey)}/file`,
-      params,
-      signal
-    )
   }
 }

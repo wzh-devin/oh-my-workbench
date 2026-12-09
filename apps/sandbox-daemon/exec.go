@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
+
 	"net/http"
 	"os"
 	"os/exec"
@@ -23,13 +24,13 @@ const (
 	maxTimeoutSec       = 600
 	defaultMaxOutput    = 256 * 1024 // 默认单命令最多回传 256 KiB
 	hardMaxOutput       = 2 * 1024 * 1024
-	killGracePeriod     = 2 * time.Second
 	maxExecReqBodyBytes = 64 * 1024
 )
 
 type daemonServer struct {
 	workspaceDir string
 	token        string
+	jobs         *jobStore
 }
 
 type execRequest struct {
@@ -74,7 +75,7 @@ func (s *daemonServer) handleHealthz(c *gin.Context) {
 
 // resolveWorkDir 确保命令工作目录严格落在 WORKSPACE_DIR 内，禁止通过 .. 逃逸。
 func (s *daemonServer) resolveWorkDir(relDir string) (string, error) {
-	absRoot, err := filepath.Abs(s.workspaceDir)
+	absRoot, err := filepath.EvalSymlinks(s.workspaceDir)
 	if err != nil {
 		return "", err
 	}
@@ -85,7 +86,10 @@ func (s *daemonServer) resolveWorkDir(relDir string) (string, error) {
 	if filepath.IsAbs(trimmed) {
 		return "", errors.New("workDir must be relative")
 	}
-	target := filepath.Join(absRoot, filepath.Clean(trimmed))
+	target, err := filepath.EvalSymlinks(filepath.Join(absRoot, filepath.Clean(trimmed)))
+	if err != nil {
+		return "", errors.New("workDir does not exist or is not accessible")
+	}
 	rel, err := filepath.Rel(absRoot, target)
 	if err != nil || rel == ".." || strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
 		return "", errors.New("workDir escapes workspace root")
@@ -115,182 +119,116 @@ func (s *daemonServer) handleExec(c *gin.Context) {
 		c.JSON(
 			http.StatusBadRequest,
 			gin.H{
-				"code": "INVALID_WORKDIR",
+				"code":    "INVALID_WORKDIR",
 				"message": err.Error(),
 			},
 		)
 		return
 	}
 
-	timeoutSec := req.TimeoutSeconds
-	if timeoutSec <= 0 {
-		timeoutSec = defaultTimeoutSec
-	} else if timeoutSec > maxTimeoutSec {
-		timeoutSec = maxTimeoutSec
-	}
-
+	c.Header("Content-Type", "application/x-ndjson")
+	c.Header("Cache-Control", "no-store")
+	c.Header("X-Accel-Buffering", "no")
 	maxOutput := req.MaxOutputBytes
 	if maxOutput <= 0 {
 		maxOutput = defaultMaxOutput
-	} else if maxOutput > hardMaxOutput {
-		maxOutput = hardMaxOutput
 	}
-
-	// 创建独立进程组（Setpgid: true），便于超时或取消时一次性清理整个子进程树
-	cmd := exec.Command("/bin/bash", "-lc", req.Command)
-	cmd.Dir = workDir
-	cmd.SysProcAttr = &syscall.SysProcAttr{
-		Setpgid: true,
-	}
-
-	stdoutPipe, err := cmd.StdoutPipe()
-	if err != nil {
-		c.JSON(http.StatusInternalServerError, gin.H{"code": "PIPE_ERROR", "message": err.Error()})
-		return
-	}
-	stderrPipe, err := cmd.StderrPipe()
-	if err != nil {
-		c.JSON(http.StatusInternalServerError, gin.H{"code": "PIPE_ERROR", "message": err.Error()})
-		return
-	}
-
-	if err := cmd.Start(); err != nil {
-		c.JSON(http.StatusInternalServerError, gin.H{"code": "START_FAILED", "message": err.Error()})
-		return
-	}
-
-	// 切换到 NDJSON 流式响应头
-	c.Writer.Header().Set("Content-Type", "application/x-ndjson")
-	c.Writer.Header().Set("Cache-Control", "no-store")
-	c.Writer.Header().Set("X-Accel-Buffering", "no")
-	c.Writer.WriteHeader(http.StatusOK)
-
-	flusher, _ := c.Writer.(http.Flusher)
-	var writeMu sync.Mutex
-	var totalBytes int
-	var truncated bool
-
-	emit := func(ev execEvent) {
-		// 写锁，防止同一时间并发写入
-		writeMu.Lock()
-		defer writeMu.Unlock()
-
-		raw, err := json.Marshal(ev)
-		if err != nil {
-			return
+	maxOutput = min(maxOutput, hardMaxOutput)
+	truncated := false
+	encoder := json.NewEncoder(c.Writer)
+	// runProcess serializes both pipes before calling the consumer.
+	result, err := runProcess(c.Request.Context(), req, workDir, nil, func(kind string, data []byte) {
+		size := min(maxOutput, len(data))
+		if size < len(data) {
+			truncated = true
 		}
-
-		// 写入pipe，以ndJson流的格式来写
-		_, _ = c.Writer.Write(append(raw, '\n'))
-		if flusher != nil {
-			flusher.Flush()
+		if size > 0 {
+			_ = encoder.Encode(execEvent{Type: kind, Data: string(data[:size])})
+			c.Writer.Flush()
+			maxOutput -= size
 		}
-	}
-
-	// 启动超时/取消监听器：向整个进程组 (-pid) 发送 SIGTERM -> 宽限后 SIGKILL
-	execCtx, cancel := context.WithTimeout(
-		c.Request.Context(),
-		time.Duration(timeoutSec) * time.Second,
-	)
-	defer cancel()
-
-	doneCh := make(chan struct{})
-	var timeOut, cancelled bool
-	var stateMu sync.Mutex
-
-	go func() {
-		select {
-		case <-doneCh:
-			return
-		case <-execCtx.Done():
-			stateMu.Lock()
-			if errors.Is(execCtx.Err(), context.DeadlineExceeded) {
-				timeOut = true
-			} else {
-				cancelled = true
-			}
-			stateMu.Unlock()
-
-			pid := cmd.Process.Pid
-			// 负数 pid 表示向整个进程组发信号
-			_ = syscall.Kill(-pid, syscall.SIGTERM)
-			select {
-			case <-doneCh:
-			case <-time.After(killGracePeriod):
-				_ = syscall.Kill(-pid, syscall.SIGKILL)
-			}
-		}
-	}()
-
-	// 并发读取 stdout 与 stderr，超限后丢弃剩余输出但持续排空管道防止阻塞
-	var wg sync.WaitGroup
-	streamPipe := func(streamType string, r io.Reader) {
-		defer wg.Done()
-		buf := make([]byte, 4096)
-		for {
-			n, readErr := r.Read(buf)
-			if n > 0 {
-				writeMu.Lock()
-				remain := maxOutput - totalBytes
-				if remain > 0 {
-					chunk := buf[:n]
-					if n > remain {
-						chunk = buf[:remain]
-						truncated = true
-					}
-					totalBytes += len(chunk)
-					raw, _ := json.Marshal(execEvent{
-						Type: streamType,
-						Data: string(chunk),
-					})
-					_, _ = c.Writer.Write(append(raw, '\n'))
-					if flusher != nil {
-						flusher.Flush()
-					}
-				} else {
-					truncated = true
-				}
-				writeMu.Unlock()
-			}
-			if readErr != nil {
-				return
-			}
-		}
-	}
-
-	wg.Add(2)
-	go streamPipe("stdout", stdoutPipe)
-	go streamPipe("stderr", stderrPipe)
-
-	// 必须先等两个管道读完，再调 cmd.Wait()
-	wg.Wait()
-	waitErr := cmd.Wait()
-	close(doneCh)
-
-	exitCode := 0
-	if waitErr != nil {
-		var exitErr *exec.ExitError
-		if errors.As(waitErr, &exitErr) {
-			exitCode = exitErr.ExitCode()
-		} else {
-			exitCode = -1
-		}
-	}
-
-	stateMu.Lock()
-	wasTimedOut := timeOut
-	wasCancelled := cancelled
-	stateMu.Unlock()
-
-	writeMu.Lock()
-	wasTruncated := truncated
-	writeMu.Unlock()
-
-	emit(execEvent{
-		Type: "exit",
-		ExitCode:  &exitCode,
-		TimedOut:  wasTimedOut,
-		Cancelled: wasCancelled,
-		Truncated: wasTruncated,
 	})
+	if err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"code": 500, "message": err.Error(), "data": nil})
+		return
+	}
+	result.Truncated = truncated
+	_ = encoder.Encode(result)
+	c.Writer.Flush()
+}
+
+// pipeOutput serializes stdout/stderr at the sink while os/exec drains both pipes.
+type pipeOutput struct {
+	kind    string
+	mu      *sync.Mutex
+	consume func(string, []byte)
+}
+
+// Write keeps one emission indivisible and always drains the process stream.
+func (w pipeOutput) Write(b []byte) (int, error) {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	w.consume(w.kind, b)
+	return len(b), nil
+}
+
+// runProcess owns a process group. Only explicitly named services supply a launch callback and run without a deadline.
+func runProcess(parent context.Context, req execRequest, dir string, started func(*os.Process), consume func(string, []byte)) (execEvent, error) {
+	ctx := parent
+	if started == nil {
+		timeout := req.TimeoutSeconds
+		if timeout <= 0 {
+			timeout = defaultTimeoutSec
+		}
+		var cancel context.CancelFunc
+		ctx, cancel = context.WithTimeout(parent, time.Duration(min(timeout, maxTimeoutSec))*time.Second)
+		defer cancel()
+	}
+	cmd := exec.CommandContext(ctx, "/bin/bash", "-lc", req.Command)
+	cmd.Dir = dir
+	// The daemon bearer is only for the trusted client, never a command environment variable.
+	for _, v := range os.Environ() {
+		if !strings.HasPrefix(v, "SANDBOX_TOKEN=") {
+			cmd.Env = append(cmd.Env, v)
+		}
+	}
+
+	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
+	// Cancellation kills the whole group, including descendants retaining stdout pipes.
+	cmd.Cancel = func() error {
+		err := syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL)
+		if errors.Is(err, syscall.ESRCH) {
+			return os.ErrProcessDone
+		}
+		return err
+	}
+	stdout, err := cmd.StdoutPipe()
+	if err != nil {
+		return execEvent{}, err
+	}
+	stderr, err := cmd.StderrPipe()
+	if err != nil {
+		return execEvent{}, err
+	}
+	if err = cmd.Start(); err != nil {
+		return execEvent{}, err
+	}
+	if started != nil {
+		started(cmd.Process)
+	}
+	// Wait for inherited pipes before reaping the leader. A shell that exits first must not detach its children from the command deadline.
+	var mu sync.Mutex
+	// Detached descendants may retain a pipe outside the command group. Cancellation still bounds the drain.
+	stopDrain := context.AfterFunc(ctx, func() { stdout.Close(); stderr.Close() })
+	defer stopDrain()
+	var drains sync.WaitGroup
+	drains.Go(func() { _, _ = io.Copy(pipeOutput{"stdout", &mu, consume}, stdout) })
+	drains.Go(func() { _, _ = io.Copy(pipeOutput{"stderr", &mu, consume}, stderr) })
+	drains.Wait()
+	err = cmd.Wait()
+	code := cmd.ProcessState.ExitCode()
+	if err != nil && code == 0 {
+		code = -1
+	}
+	return execEvent{Type: "exit", ExitCode: &code, TimedOut: errors.Is(ctx.Err(), context.DeadlineExceeded), Cancelled: errors.Is(ctx.Err(), context.Canceled)}, nil
 }

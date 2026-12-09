@@ -1,11 +1,17 @@
 /** 工作区文件与沙箱命令工具名。 */
 export const WORKSPACE_TOOL_NAME = {
-  LIST_FILES: "list_files",
-  READ_FILE: "read_file",
+  READ: "read",
+  READ_IMAGE: "read_image",
+  SEARCH: "search",
+  APPLY_PATCH: "apply_patch",
+  JOB: "job",
   WRITE_FILE: "write_file",
   DELETE_FILE: "delete_file",
-  EDIT_FILE: "edit_file",
   RUN_COMMAND: "run_command",
+  // Persisted chat events use these names to render calls made before the tool migration.
+  LIST_FILES: "list_files",
+  READ_FILE: "read_file",
+  EDIT_FILE: "edit_file",
   OFFICE_PARSE: "office_parse",
 } as const
 
@@ -122,4 +128,39 @@ export const OFFICE_LIMITS = {
   MAX_PAGE_BYTES: 16000,
   MIN_PAGE_BYTES: 1024,
   CURSOR_CHARS: 512,
+} as const
+
+/** Result units and actions in the workspace tool protocols. */
+export const SEARCH_OUTPUT = {
+  FILES: "files",
+  CONTENT: "content",
+  COUNT: "count",
+} as const
+export const READ_KIND = {
+  DIRECTORY: "directory",
+  TEXT: "text",
+  DOCUMENT: "document",
+} as const
+export const JOB_ACTION = {
+  LIST: "list",
+  OUTPUT: "output",
+  STOP: "stop",
+} as const
+export const JOB_STATUS = {
+  STARTING: "starting",
+  RUNNING: "running",
+  PAUSED: "paused",
+  COMPLETED: "completed",
+  FAILED: "failed",
+  CANCELLED: "cancelled",
+  TIMED_OUT: "timed_out",
+  INTERRUPTED: "interrupted",
+} as const
+
+/** Actions the workspace panel can perform on a named sandbox service. */
+export const SERVICE_ACTION = {
+  PAUSE: "pause",
+  RESUME: "resume",
+  RESTART: "restart",
+  KILL: "kill",
 } as const

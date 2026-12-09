@@ -38,12 +38,16 @@ func (h *WorkspaceRouter) RegisterRoutes(group *gin.RouterGroup) {
 	group.PATCH("/workspaces/:id", h.renameWorkspace)
 	group.POST("/workspaces/:id/archive", h.archiveWorkspace)
 	group.POST("/workspaces/:id/restore", h.restoreWorkspace)
+	group.POST("/workspaces/:id/default", h.setDefaultWorkspace)
 	group.DELETE("/workspaces/:id", h.deleteWorkspace)
 	group.GET("/workspaces/:id/tree", h.listTree)
 	group.GET("/workspaces/:id/file", h.readFile)
 	group.GET("/workspaces/:id/file/raw", h.readFileRaw)
 	group.PUT("/workspaces/:id/file", h.writeFile)
 	group.POST("/workspaces/:id/upload", h.uploadFile)
+	group.GET("/workspaces/:id/services", h.workspaceServices)
+	group.GET("/workspaces/:id/services/:serviceId", h.workspaceServices)
+	group.POST("/workspaces/:id/services/:serviceId/:action", h.workspaceServices)
 }
 
 type workspaceItem struct {
@@ -53,6 +57,7 @@ type workspaceItem struct {
 	RootKey    string  `json:"rootKey"`
 	Status     string  `json:"status"`
 	Version    int     `json:"version"`
+	IsDefault  bool    `json:"isDefault"`
 	ArchivedAt *string `json:"archivedAt,omitempty"`
 	CreatedAt  string  `json:"createdAt"`
 	UpdatedAt  string  `json:"updatedAt"`
@@ -76,6 +81,7 @@ type writeWorkspaceFileBody struct {
 	Content string `json:"content"`
 }
 
+// toWorkspaceItem serializes workspace metadata for the sidebar and archive.
 func toWorkspaceItem(r repository.AgentWorkspace) workspaceItem {
 	var archivedAt *string
 	if r.ArchivedAt != nil {
@@ -89,10 +95,25 @@ func toWorkspaceItem(r repository.AgentWorkspace) workspaceItem {
 		RootKey:    r.RootKey,
 		Status:     r.Status,
 		Version:    r.Version,
+		IsDefault:  r.IsDefault,
 		ArchivedAt: archivedAt,
 		CreatedAt:  r.CreatedAt.UTC().Format(time.RFC3339),
 		UpdatedAt:  r.UpdatedAt.UTC().Format(time.RFC3339),
 	}
+}
+
+// setDefaultWorkspace changes the default selected when creating a conversation.
+func (h *WorkspaceRouter) setDefaultWorkspace(c *gin.Context) {
+	id, ok := parseWorkspaceID(c, c.Param("id"))
+	var body workspaceVersionBody
+	if !ok || !readWorkspaceJSON(c, &body, 64<<10) {
+		return
+	}
+	if err := h.service.SetDefault(c.Request.Context(), id, body.Version); err != nil {
+		failWorkspace(c, err)
+		return
+	}
+	response.Success(c, gin.H{"ok": true})
 }
 
 func (h *WorkspaceRouter) listWorkspaces(c *gin.Context) {

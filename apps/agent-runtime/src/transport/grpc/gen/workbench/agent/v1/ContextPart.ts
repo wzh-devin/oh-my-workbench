@@ -6,6 +6,11 @@ export interface ContextPart {
   'text'?: (string);
   'name'?: (string);
   'href'?: (string);
+  'toolName'?: (string);
+  'argsJson'?: (string);
+  'output'?: (string);
+  'isError'?: (boolean);
+  'toolStatus'?: (string);
 }
 
 export interface ContextPart__Output {
@@ -13,4 +18,9 @@ export interface ContextPart__Output {
   'text': (string);
   'name': (string);
   'href': (string);
+  'toolName': (string);
+  'argsJson': (string);
+  'output': (string);
+  'isError': (boolean);
+  'toolStatus': (string);
 }

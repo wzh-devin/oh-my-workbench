@@ -8,6 +8,7 @@ import {
   type ChatModel,
   type ChatProvider,
   type ChatRunOptions,
+  type ChatSessionUsage,
   type ChatStreamEvent,
   type SessionDetail,
 } from "../api/chat-api"
@@ -28,6 +29,8 @@ type LiveState = {
   pendingApproval: PendingApprovalState | null
   pendingPlanRunId: string | null
   activeRun: SessionDetail["activeRun"]
+  /** 会话累计用量：快照提供已结束 Run 的合计，之后的终态事件逐次累加。 */
+  sessionUsage: ChatSessionUsage | null
   snapshotSeq: string
   eventSeq: string
   nextCursor: string
@@ -47,6 +50,7 @@ const empty: LiveState = {
   pendingApproval: null,
   pendingPlanRunId: null,
   activeRun: null,
+  sessionUsage: null,
   snapshotSeq: "0",
   eventSeq: "0",
   nextCursor: "",
@@ -134,7 +138,7 @@ function mergeDetail(previous: LiveState, data: SessionDetail): LiveState {
 
   return {
     ...previous,
-    workspaceId: data.session.workspaceId ?? previous.workspaceId,
+    workspaceId: data.session.workspaceId ?? "",
     title: data.session.title,
     messages: mergedMessages,
     runStartedAtByMessage,
@@ -142,6 +146,7 @@ function mergeDetail(previous: LiveState, data: SessionDetail): LiveState {
     activeRun,
     pendingApproval: approval ? formatApproval(activeRun.id, approval) : null,
     pendingPlanRunId: data.pendingPlanRunId ?? null,
+    sessionUsage: data.usage ?? null,
     snapshotSeq: data.snapshotSeq,
     eventSeq,
     nextCursor: olderLoaded ? previous.nextCursor : data.messages.nextCursor,
@@ -192,6 +197,11 @@ function formatApproval(
         `删除 ${args.paths.length} 项；${args.recursive === true ? "递归删除目录及其内容" : "仅删除文件和空目录"}`,
         ...args.paths.map((path) => String(path)),
       ]
+    } else if (
+      toolName === WORKSPACE_TOOL_NAME.APPLY_PATCH &&
+      typeof args.patch === "string"
+    ) {
+      items = [args.patch]
     } else if (toolName === WORKSPACE_TOOL_NAME.EDIT_FILE) {
       items = [
         `文件：${args.path}`,
@@ -466,6 +476,7 @@ function applyStreamEvent(
       ...item,
       status: finalStatus,
       errorCode: event.data?.errorCode,
+      usage: event.data?.usage,
       isPlan,
       ...(resolvedDurationMs !== undefined
         ? { durationMs: resolvedDurationMs }
@@ -487,6 +498,22 @@ function applyStreamEvent(
     activeRun:
       previous.activeRun?.id === event.runId ? null : previous.activeRun,
     pendingPlanRunId: isPlan ? event.runId : previous.pendingPlanRunId,
+    sessionUsage: addSessionUsage(previous.sessionUsage, event.data?.usage),
+  }
+}
+
+/** 将一次终态事件携带的 Run 用量累加到会话合计；快照之后才结束的 Run 只会经由事件计入一次。 */
+function addSessionUsage(
+  total: ChatSessionUsage | null,
+  usage: ChatSessionUsage | undefined
+): ChatSessionUsage | null {
+  if (!usage) return total
+  return {
+    inputTokens: (total?.inputTokens ?? 0) + usage.inputTokens,
+    outputTokens: (total?.outputTokens ?? 0) + usage.outputTokens,
+    cacheReadTokens: (total?.cacheReadTokens ?? 0) + usage.cacheReadTokens,
+    cacheWriteTokens: (total?.cacheWriteTokens ?? 0) + usage.cacheWriteTokens,
+    modelCalls: (total?.modelCalls ?? 0) + usage.modelCalls,
   }
 }
 

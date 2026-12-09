@@ -37,6 +37,8 @@ export interface FeedbackActionsProps {
   commentPlaceholder?: string
   thanksDuration?: number
   leading?: ReactNode
+  /** 紧跟在点赞/点踩之后、同属操作组的按钮；trailing 则是靠右对齐的元数据。 */
+  afterRating?: ReactNode
   trailing?: ReactNode
   disabled?: boolean
   className?: string
@@ -209,6 +211,7 @@ export function FeedbackActions({
   commentPlaceholder = "补充说明（可选）",
   thanksDuration = 1600,
   leading,
+  afterRating,
   trailing,
   disabled = false,
   className,
@@ -469,6 +472,7 @@ export function FeedbackActions({
             buttonRef={downRef}
             onPress={(event) => press("down", event)}
           />
+          {afterRating}
         </div>
         {trailing ? <div className={styles.trailing}>{trailing}</div> : null}
       </div>

@@ -1,6 +1,7 @@
 package chat
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -76,22 +77,33 @@ type StreamEventData struct {
 	PlanReady    bool   `json:"planReady,omitempty"`
 	PlanStep     int    `json:"step,omitempty"`
 	StepStatus   string `json:"stepStatus,omitempty"`
+	// Usage 只在终态事件中出现，是本次 Run 的用量。
+	Usage *agent_resp.UsageResponse `json:"usage,omitempty"`
 }
 
 // NewService 创建会话服务；模型解析器与 Runtime 通过窄接口显式注入。
 func NewService(repos *repository.Store, models ModelResolver, runtime agent_dto.RunRuntime) *Service {
-	hub := newEventHub()
 	return &Service{
 		repository: repos,
 		models:     models,
-		executor: &runExecutor{
-			repository: repos,
-			runtime:    runtime,
-			hub:        hub,
-			approvals:  newApprovalHub(),
-			activeRuns: make(map[int64]struct{}),
-		},
+		executor:   newRunExecutor(repos, runtime),
 	}
+}
+
+// WithRunConcurrency 设置本进程同时执行的 Run 上限；须在开始接收请求前调用，超出的 Run 保持 pending 排队。
+func (s *Service) WithRunConcurrency(limit int) *Service {
+	s.executor.limit = limit
+	return s
+}
+
+// RecoverRuns 将上一进程遗留的活动 Run 收敛为 interrupted；须在开始接收请求前调用。
+func (s *Service) RecoverRuns(ctx context.Context) error {
+	return s.executor.recoverRuns(ctx)
+}
+
+// Run 阻塞到 ctx 结束，随后停止调度并等待执行中的 Run 写回终态。
+func (s *Service) Run(ctx context.Context) {
+	s.executor.run(ctx)
 }
 
 // WithWorkspaceRuntime 为聊天服务注入工作区文件面与按需沙箱提供方。
@@ -100,28 +112,39 @@ func (s *Service) WithWorkspaceRuntime(cfg WorkspaceRuntimeConfig) *Service {
 	return s
 }
 
-// SaveSession 幂等创建空会话；指定 WorkspaceID 时先校验工作区存在并持久化绑定。
+// SaveSession 幂等创建会话，始终绑定到所选的活跃工作区或当前默认工作区。
 func (s *Service) SaveSession(ctx context.Context, input agent_req.SaveSessionRequest) (agent_resp.SessionResponse, error) {
-	if input.WorkspaceID != nil {
-		ws, err := s.repository.AgentWorkspace.Get(ctx, *input.WorkspaceID)
-		if err != nil || ws.ArchivedAt != nil {
-			return agent_resp.SessionResponse{}, agent_domain.ErrSessionInvalid
+	var record repository.AgentSession
+	err := s.repository.AgentSession.Write(ctx, func(tx *repository.Store) error {
+		var err error
+		record, err = tx.AgentSession.GetByRequestID(ctx, input.ClientRequestID)
+		if !errors.Is(err, agent_domain.ErrNotFound) {
+			return err
 		}
-	}
-	draft := mapping.SessionRecord(input)
-	draft.WorkspaceID = input.WorkspaceID
-	record, err := s.repository.AgentSession.CreateOrGet(ctx, draft)
+		ws, err := tx.AgentWorkspace.LockForSession(ctx, input.WorkspaceID)
+		if errors.Is(err, agent_domain.ErrNotFound) {
+			if input.WorkspaceID != nil {
+				return agent_domain.ErrSessionInvalid
+			}
+			return agent_domain.ErrSessionWorkspaceRequired
+		}
+		if err != nil {
+			return err
+		}
+		draft := mapping.SessionRecord(input)
+		draft.WorkspaceID = &ws.ID
+		record, err = tx.AgentSession.CreateOrGet(ctx, draft)
+		return err
+	})
 	if err != nil {
 		return agent_resp.SessionResponse{}, err
 	}
-	resp := mapping.Session(record)
-	resp.WorkspaceID = record.WorkspaceID
-	return resp, nil
+	return mapping.Session(record), nil
 }
 
-// ListSessions 按归档状态与更新时间倒序游标分页查询当前工作区会话。
+// ListSessions pages active or archived conversations and can search their titles across workspaces.
 func (s *Service) ListSessions(ctx context.Context, input agent_req.ListSessionsRequest) (common_resp.CursorPageResponse[agent_resp.SessionResponse], error) {
-	records, next, err := s.repository.AgentSession.ListByArchived(ctx, input.Limit, input.Cursor, input.Archived)
+	records, next, err := s.repository.AgentSession.Search(ctx, input.Limit, input.Cursor, input.Archived, strings.TrimSpace(input.Search))
 	if err != nil {
 		return common_resp.CursorPageResponse[agent_resp.SessionResponse]{}, err
 	}
@@ -229,6 +252,45 @@ func (s *Service) ListChatModels(ctx context.Context) ([]agent_resp.ModelRespons
 	}), nil
 }
 
+// UsageSummary 汇总全部会话的 token 消耗，并按执行模型拆分；名称取当前模型配置。
+func (s *Service) UsageSummary(ctx context.Context) (agent_resp.UsageSummaryResponse, error) {
+	rows, err := s.repository.AgentRun.UsageByModel(ctx)
+	if err != nil {
+		return agent_resp.UsageSummaryResponse{}, err
+	}
+	models, err := s.models.ListModels(ctx, nil)
+	if err != nil {
+		return agent_resp.UsageSummaryResponse{}, err
+	}
+	names := make(map[string]string, len(models))
+	for _, model := range models {
+		names[strconv.FormatInt(model.ID, 10)] = model.Name
+	}
+	summary := agent_resp.UsageSummaryResponse{Models: make([]agent_resp.ModelUsageResponse, 0, len(rows))}
+	for _, row := range rows {
+		usage := agent_resp.SessionUsageResponse(row.RunUsageTotals)
+		name := names[row.ModelConfigID]
+		if name == "" {
+			name = row.ModelID
+		}
+		summary.Models = append(summary.Models, agent_resp.ModelUsageResponse{
+			ModelConfigID: row.ModelConfigID, ModelID: row.ModelID, Name: name, SessionUsageResponse: usage,
+		})
+		summary.Total.InputTokens += usage.InputTokens
+		summary.Total.OutputTokens += usage.OutputTokens
+		summary.Total.CacheReadTokens += usage.CacheReadTokens
+		summary.Total.CacheWriteTokens += usage.CacheWriteTokens
+		summary.Total.ModelCalls += usage.ModelCalls
+	}
+	total := func(u agent_resp.SessionUsageResponse) int64 {
+		return u.InputTokens + u.OutputTokens + u.CacheReadTokens + u.CacheWriteTokens
+	}
+	slices.SortFunc(summary.Models, func(a, b agent_resp.ModelUsageResponse) int {
+		return cmp.Compare(total(b.SessionUsageResponse), total(a.SessionUsageResponse))
+	})
+	return summary, nil
+}
+
 // GetSession 读取会话快照、最近一页消息与当前活动 Run，并顺带收敛超时遗留 Run。
 func (s *Service) GetSession(ctx context.Context, input agent_req.SessionDetailRequest) (agent_resp.SessionDetailResponse, error) {
 	if err := s.executor.recoverStaleRun(ctx, input.ID); err != nil {
@@ -267,14 +329,13 @@ func (s *Service) SendMessage(ctx context.Context, sessionID int64, input agent_
 		return agent_resp.SessionDetailResponse{}, err
 	}
 	if !duplicated {
-		// 绑定工作区时先幂等确保文件面根目录存在，避免存储目录迁移或重建后 list_files 等工具返回 404。
+		// 绑定工作区时先幂等确保文件面根目录存在，避免存储目录迁移或重建后 工作区工具返回 404。
 		if !runtimeInput.PlanMode && runtimeInput.Workspace != nil && s.workspaceRuntime.Storage != nil {
 			initCtx, cancel := context.WithTimeout(ctx, 5*time.Second)
 			_ = s.workspaceRuntime.Storage.InitWorkspace(initCtx, runtimeInput.Workspace.RootKey)
 			cancel()
 		}
-		s.executor.track(runID)
-		go s.executor.execute(ctx, sessionID, runID, assistantID, runtimeInput)
+		s.executor.submit(runJob{sessionID: sessionID, runID: runID, assistantID: assistantID, input: runtimeInput})
 	}
 	return s.latestSession(ctx, sessionID)
 }
@@ -291,7 +352,15 @@ func (s *Service) CancelRun(ctx context.Context, sessionID, runID int64) (bool, 
 	if !agent_domain.IsRunActive(record.Status) {
 		return false, nil
 	}
-	return s.executor.runtime.CancelRun(ctx, strconv.FormatInt(runID, 10))
+	if handled, err := s.executor.requestCancel(ctx, sessionID, runID); handled || err != nil {
+		return handled, err
+	}
+	accepted, err := s.executor.runtime.CancelRun(ctx, strconv.FormatInt(runID, 10))
+	if err == nil && !accepted && s.executor.cancelRequested(runID) {
+		// Runtime 尚未注册该 Run，停止意图已登记，将在 started 事件时补发。
+		accepted = true
+	}
+	return accepted, err
 }
 
 // ResolveApproval 提交用户对挂起高危工具的审批决议，唤醒正在等待的双向 gRPC 流。
@@ -338,6 +407,7 @@ func (s *Service) ListEventsAfter(ctx context.Context, sessionID, afterSeq int64
 				PlanReady:    payload.PlanReady,
 				PlanStep:     payload.PlanStep,
 				StepStatus:   payload.StepStatus,
+				Usage:        payload.Usage,
 			},
 		})
 	}
@@ -582,7 +652,7 @@ func (s *Service) prepareRun(
 			UserMessageID:      strconv.FormatInt(userID, 10),
 			AssistantMessageID: assistantIDStr,
 			Model:              model,
-			Context:            contextMessages,
+			Context:            trimContextBytes(contextMessages, contextBudgetBytes),
 			PromptVersion:      "chat-v1",
 			ApprovalMode:       input.ApprovalMode,
 			PlanMode:           input.PlanMode,
@@ -596,9 +666,25 @@ func (s *Service) prepareRun(
 	return runID, assistantID, runtimeInput, duplicated, err
 }
 
-// loadContextMessages 按时间正序加载会话历史消息并转换为 Runtime 上下文片段。
+// 历史上下文的读取范围与传输上限。条数只限制单次查询；字节上限给 1 MiB 的 gRPC 消息
+// 留出模型快照与协议开销。按模型窗口的 token 预算由 Runtime 在其后裁剪。
+const (
+	contextHistoryLimit = 200
+	contextBudgetBytes  = 768 << 10
+)
+
+// contextMessageStatuses 是可以进入模型上下文的消息状态；未正常完成的助手消息保留已做的工作。
+var contextMessageStatuses = []string{
+	agent_domain.MessageStatusCompleted,
+	agent_domain.MessageStatusFailed,
+	agent_domain.MessageStatusCancelled,
+	agent_domain.MessageStatusInterrupted,
+}
+
+// loadContextMessages 按时间正序加载会话历史并转换为 Runtime 上下文片段。
+// 未完成助手消息中的界面兜底提示不是模型输出，予以排除；排除后为空的消息整条跳过。
 func loadContextMessages(ctx context.Context, tx *repository.Store, sessionID int64) ([]agent_dto.ContextMessage, error) {
-	recent, err := tx.AgentMessage.ListRecent(ctx, sessionID)
+	recent, err := tx.AgentMessage.ListRecent(ctx, sessionID, contextMessageStatuses, contextHistoryLimit)
 	if err != nil {
 		return nil, err
 	}
@@ -609,13 +695,38 @@ func loadContextMessages(ctx context.Context, tx *repository.Store, sessionID in
 		if err != nil {
 			return nil, err
 		}
+		if record.Status != agent_domain.MessageStatusCompleted {
+			parts = slices.DeleteFunc(parts, func(part agent_dto.ContextPart) bool {
+				return part.Type == agent_domain.PartTypeText && isFallbackText(part.Text)
+			})
+		}
+		if len(parts) == 0 {
+			continue
+		}
 		result = append(result, agent_dto.ContextMessage{
-			ID:    strconv.FormatInt(record.ID, 10),
-			Role:  record.Role,
-			Parts: parts,
+			ID:     strconv.FormatInt(record.ID, 10),
+			Role:   record.Role,
+			Status: record.Status,
+			Parts:  parts,
 		})
 	}
 	return result, nil
+}
+
+// trimContextBytes 从最早的消息开始丢弃，使上下文总字节不超过 limit；最后一条当前输入始终保留。
+func trimContextBytes(messages []agent_dto.ContextMessage, limit int) []agent_dto.ContextMessage {
+	total := 0
+	for i := len(messages) - 1; i >= 0; i-- {
+		size := 0
+		for _, part := range messages[i].Parts {
+			size += len(part.Text) + len(part.ArgsJSON) + len(part.Output)
+		}
+		total += size
+		if total > limit && i < len(messages)-1 {
+			return messages[i+1:]
+		}
+	}
+	return messages
 }
 
 // deriveTitle 从首条用户消息中截取默认会话标题（最多 32 个字符）。

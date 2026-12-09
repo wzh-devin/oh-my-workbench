@@ -6,10 +6,12 @@ export interface ContextMessage {
   'messageId'?: (string);
   'role'?: (string);
   'parts'?: (_workbench_agent_v1_ContextPart)[];
+  'status'?: (string);
 }
 
 export interface ContextMessage__Output {
   'messageId': (string);
   'role': (string);
   'parts': (_workbench_agent_v1_ContextPart__Output)[];
+  'status': (string);
 }

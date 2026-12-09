@@ -9,9 +9,15 @@ export const RUN_CONTEXT_ROLE = {
   ASSISTANT: "assistant",
 } as const
 
-/** 上下文消息片段类型（后续扩展附件、页面引用直接在此新增）。 */
+/** 上下文消息片段类型：文本，以及历史轮次中的工具调用摘录。 */
 export const RUN_CONTEXT_PART_TYPE = {
   TEXT: "text",
+  TOOL_CALL: "tool_call",
+} as const
+
+/** 历史助手消息的终态；非 completed 的轮次在上下文中标注为未完成。 */
+export const RUN_CONTEXT_STATUS = {
+  COMPLETED: "completed",
 } as const
 
 /** Runtime 对外发布的事件类型（包含生命周期事件与流式增量事件）。 */
@@ -41,6 +47,8 @@ export const RUN_FAILURE_CODE = {
   EXECUTION_FAILED: "EXECUTION_FAILED",
   UPSTREAM_ERROR: "UPSTREAM_ERROR",
   TIMEOUT: "RUN_TIMEOUT",
+  /** 当前输入本身已超出模型上下文窗口，裁剪历史也无法容纳。 */
+  CONTEXT_TOO_LARGE: "CONTEXT_TOO_LARGE",
 } as const
 
 /** Run 入口校验与调度层的错误分类。 */
@@ -84,14 +92,22 @@ export class RunTransportError extends Error {
   }
 }
 
+/** 上下文片段；tool* 字段仅在 type 为 tool_call 时有效，参数与输出已由 Go 截为有界摘录。 */
 export type RunContextPart = {
   type: string
   text: string
+  toolName?: string
+  argsJson?: string
+  output?: string
+  isError?: boolean
+  toolStatus?: string
 }
 
+/** 上下文消息；status 为历史助手消息的终态，当前输入与旧版 Go 不提供时为空。 */
 export type RunContextMessage = {
   messageId: string
   role: string
+  status?: string
   parts: RunContextPart[]
 }
 
@@ -114,6 +130,8 @@ export type RunUsage = {
   outputTokens: number
   cacheReadTokens: number
   cacheWriteTokens: number
+  /** 本次模型调用使用的上下文窗口（token），与上下文裁剪预算同源。 */
+  contextWindow: number
 }
 
 /** Agent Loop 运行中产出的增量/阶段事件载荷。 */

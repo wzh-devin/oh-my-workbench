@@ -14,9 +14,14 @@ func (c *Client) ExecuteRun(ctx context.Context, input agent_dto.RunInput, emit 
 	for i, message := range input.Context {
 		parts := make([]*runtime_v1.ContextPart, len(message.Parts))
 		for j, part := range message.Parts {
-			parts[j] = &runtime_v1.ContextPart{Type: part.Type, Text: part.Text}
+			parts[j] = &runtime_v1.ContextPart{
+				Type: part.Type, Text: part.Text, ToolName: part.ToolName, ArgsJson: part.ArgsJSON,
+				Output: part.Output, IsError: part.IsError, ToolStatus: part.ToolStatus,
+			}
 		}
-		contextMessages[i] = &runtime_v1.ContextMessage{MessageId: message.ID, Role: message.Role, Parts: parts}
+		contextMessages[i] = &runtime_v1.ContextMessage{
+			MessageId: message.ID, Role: message.Role, Status: message.Status, Parts: parts,
+		}
 	}
 	var workspace *runtime_v1.WorkspaceBinding
 	if input.Workspace != nil {
@@ -127,6 +132,7 @@ func (c *Client) ExecuteRun(ctx context.Context, input agent_dto.RunInput, emit 
 			event.Type = "usage"
 			event.InputTokens, event.OutputTokens = value.Usage.GetInputTokens(), value.Usage.GetOutputTokens()
 			event.CacheRead, event.CacheWrite = value.Usage.GetCacheReadTokens(), value.Usage.GetCacheWriteTokens()
+			event.ContextWindow = value.Usage.GetContextWindow()
 		case *runtime_v1.RuntimeEvent_Completed:
 			event.Type, event.FinishReason = "completed", value.Completed.GetFinishReason()
 		case *runtime_v1.RuntimeEvent_Failed:

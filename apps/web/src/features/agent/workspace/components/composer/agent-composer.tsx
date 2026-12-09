@@ -46,6 +46,7 @@ import {
   type MentionCandidate,
 } from "./agent-mention-popover"
 import { AgentModelPicker } from "./agent-model-picker"
+import { AgentContextUsage } from "../chat/agent-usage"
 import { snapReasoningEffort } from "../../model/composer-options"
 import { AGENT_PAGE_ICONS } from "../../model/composer-options"
 import { useAgentWorkspace } from "../../hooks/agent-provider"
@@ -334,7 +335,7 @@ export function AgentComposer({
     dispatch,
     live,
     newSession,
-    selectedWorkspaceId,
+    resolvedWorkspaceId,
   } = useAgentWorkspace()
   const location = useLocation()
   const navigate = useNavigate()
@@ -404,31 +405,24 @@ export function AgentComposer({
       return false
     }
 
-    const activeWorkspaceId =
-      (active.saved && live.sessionId === active.id
-        ? live.workspaceId
-        : undefined) ||
-      (selectedWorkspaceId && selectedWorkspaceId !== "default"
-        ? selectedWorkspaceId
-        : undefined) ||
-      (active.workspaceId && active.workspaceId !== "default"
-        ? active.workspaceId
-        : undefined)
+    if (!active.saved && !resolvedWorkspaceId) {
+      toast.info("请先选择或创建工作区")
+      return false
+    }
 
     // 发送前补传尚未上传到工作区的本地暂存文件（如先选文件后切工作区的场景）。
     let resolvedReferences = attachedReferences
-    if (attachedReferences.length > 0 && activeWorkspaceId) {
+    if (attachedReferences.length > 0 && resolvedWorkspaceId) {
       try {
         resolvedReferences = await Promise.all(
           attachedReferences.map(async (ref) => {
-            if (ref.kind !== "file" || ref.workspacePath) return ref
+            if (ref.kind !== "file") return ref
             const pendingFile = pendingUploadFiles.current.get(ref.id)
             if (!pendingFile) return ref
             const uploaded = await workspaceApi.uploadFile(
-              activeWorkspaceId,
+              resolvedWorkspaceId,
               pendingFile
             )
-            pendingUploadFiles.current.delete(ref.id)
             return {
               ...ref,
               name: uploaded.name,
@@ -481,6 +475,8 @@ export function AgentComposer({
     }
     if (active.saved) {
       const accepted = await live.send(modelId, trimmed, undefined, runOptions)
+      if (accepted)
+        for (const reference of resolvedReferences) pendingUploadFiles.current.delete(reference.id)
       if (!accepted && clearDraft) {
         dispatch({ type: "draft", id: active.id, value: trimmed })
         if (resolvedReferences.length > 0) {
@@ -518,6 +514,8 @@ export function AgentComposer({
       navigate(`/agent/chat/${createdId}`, { replace: true })
     }
     const accepted = await live.send(modelId, trimmed, createdId, runOptions)
+    if (accepted)
+      for (const reference of resolvedReferences) pendingUploadFiles.current.delete(reference.id)
     if (!accepted && clearDraft) {
       dispatch({ type: "draft", id: createdId, value: trimmed })
       if (resolvedReferences.length > 0) {
@@ -581,16 +579,8 @@ export function AgentComposer({
   const importFiles = (files: File[]) => {
     if (!files.length) return
     const sessionId = active.id
-    const targetWorkspaceId =
-      (active.saved && live.sessionId === active.id
-        ? live.workspaceId
-        : undefined) ||
-      (selectedWorkspaceId && selectedWorkspaceId !== "default"
-        ? selectedWorkspaceId
-        : undefined) ||
-      (active.workspaceId && active.workspaceId !== "default"
-        ? active.workspaceId
-        : undefined)
+    // Draft uploads are staged until send because the workspace can still change.
+    const targetWorkspaceId = active.saved ? resolvedWorkspaceId : undefined
     const selected = files.slice(
       0,
       Math.max(0, 8 - active.references.length - pendingImports.current)
@@ -1156,6 +1146,7 @@ export function AgentComposer({
             </div>
 
             <div className={styles.toolGroup}>
+              <AgentContextUsage />
               <AgentModelPicker />
               <AnimatePresence initial={false}>
                 {generating && canSend && (

@@ -10,6 +10,7 @@ import (
 	agent_domain "github.com/devin/oh-my-workbench/api/internal/domain/agent"
 	agent_dto "github.com/devin/oh-my-workbench/api/internal/domain/dto/agent"
 	agent_req "github.com/devin/oh-my-workbench/api/internal/domain/req/agent"
+	agent_resp "github.com/devin/oh-my-workbench/api/internal/domain/resp/agent"
 	"github.com/devin/oh-my-workbench/api/internal/repository"
 	"github.com/devin/oh-my-workbench/api/internal/service/agent/mapping"
 )
@@ -39,6 +40,46 @@ type storedRunResult struct {
 	PlanReady      bool     `json:"planReady"`
 	PlanStepStates []string `json:"planStepStates"`
 	ErrorCode      string   `json:"errorCode"`
+	Usage          runUsage `json:"usage"`
+}
+
+// runUsage 持久化在 Run.result.usage 中。四类 token 为本 Run 全部模型调用的累计消耗；
+// ContextTokens 为最后一次调用的提示与输出之和，即该 Run 结束时会话占用的上下文。
+// 提示总量 = InputTokens + CacheReadTokens + CacheWriteTokens（InputTokens 不含缓存部分）。
+type runUsage struct {
+	InputTokens      int64 `json:"inputTokens"`
+	OutputTokens     int64 `json:"outputTokens"`
+	CacheReadTokens  int64 `json:"cacheReadTokens"`
+	CacheWriteTokens int64 `json:"cacheWriteTokens"`
+	ContextTokens    int64 `json:"contextTokens"`
+	ContextWindow    int64 `json:"contextWindow"`
+	ModelCalls       int64 `json:"modelCalls"`
+	// ModelConfigID 是执行该 Run 的模型配置；上下文窗口与 token 计量都依赖具体模型，切换模型后需据此区分。
+	ModelConfigID string `json:"modelConfigId,omitempty"`
+}
+
+// add 累计一次模型调用的用量，并以它更新当前上下文占用。
+func (u *runUsage) add(event agent_dto.RunEvent) {
+	u.InputTokens += event.InputTokens
+	u.OutputTokens += event.OutputTokens
+	u.CacheReadTokens += event.CacheRead
+	u.CacheWriteTokens += event.CacheWrite
+	u.ContextTokens = event.InputTokens + event.CacheRead + event.CacheWrite + event.OutputTokens
+	u.ContextWindow = event.ContextWindow
+	u.ModelCalls++
+}
+
+// response 投影为对外用量；没有任何消耗时返回 nil。早期 Run 只记录了最后一次调用且没有调用计数，
+// 这时四类 token 即最后一次调用，可据此还原上下文占用。
+func (u runUsage) response() *agent_resp.UsageResponse {
+	if u.InputTokens+u.OutputTokens+u.CacheReadTokens+u.CacheWriteTokens == 0 {
+		return nil
+	}
+	if u.ModelCalls == 0 && u.ContextTokens == 0 {
+		u.ContextTokens = u.InputTokens + u.CacheReadTokens + u.CacheWriteTokens + u.OutputTokens
+	}
+	value := agent_resp.UsageResponse(u)
+	return &value
 }
 
 // runAccumulator 纯内存按时间顺序累加单次 Run 的文本片段与工具调用，校验序号连续性并收敛终态结果。
@@ -51,10 +92,7 @@ type runAccumulator struct {
 	errorCode      string
 	lastSeq        int64
 	totalTextBytes int
-	inputTokens    int64
-	outputTokens   int64
-	cacheRead      int64
-	cacheWrite     int64
+	usage          runUsage
 	parts          []mapping.StoredPart
 	toolCallIndex  map[string]int
 }
@@ -92,8 +130,7 @@ func (a *runAccumulator) accept(event agent_dto.RunEvent) error {
 		}
 		a.appendTextDelta(event.Text)
 	case agent_domain.RuntimeEventUsage:
-		a.inputTokens, a.outputTokens = event.InputTokens, event.OutputTokens
-		a.cacheRead, a.cacheWrite = event.CacheRead, event.CacheWrite
+		a.usage.add(event)
 	case agent_domain.RuntimeEventCompleted:
 		a.status, a.finishReason = agent_domain.RunStatusCompleted, event.FinishReason
 	case agent_domain.RuntimeEventFailed:
@@ -256,6 +293,24 @@ func (a *runAccumulator) markInterrupted() {
 	a.errorCode = agent_domain.RunErrorCodeInterrupted
 }
 
+// 未产生正文的终态助手消息使用的界面提示。它们只面向用户，构建模型上下文时按 isFallbackText 排除。
+const (
+	fallbackCancelled       = "已停止生成"
+	fallbackTimeout         = "执行超时"
+	fallbackContextTooLarge = "输入超出模型上下文窗口，请精简内容或新建会话"
+	fallbackFailed          = "模型调用失败，请重试"
+	fallbackInterrupted     = "生成中断，请重试"
+)
+
+// isFallbackText 判断文本是否为终态兜底提示，而非模型实际输出。
+func isFallbackText(text string) bool {
+	switch text {
+	case fallbackCancelled, fallbackTimeout, fallbackContextTooLarge, fallbackFailed, fallbackInterrupted:
+		return true
+	}
+	return false
+}
+
 // fallbackText 返回非完成态且尚无任何文本时的兜底提示文案。
 func (a *runAccumulator) fallbackText() string {
 	if a.status == agent_domain.RunStatusCompleted {
@@ -263,14 +318,17 @@ func (a *runAccumulator) fallbackText() string {
 	}
 	switch a.status {
 	case agent_domain.RunStatusCancelled:
-		return "已停止生成"
+		return fallbackCancelled
 	case agent_domain.RunStatusFailed:
-		if a.errorCode == agent_domain.RunErrorCodeTimeout {
-			return "执行超时"
+		switch a.errorCode {
+		case agent_domain.RunErrorCodeTimeout:
+			return fallbackTimeout
+		case agent_domain.RunErrorCodeContextTooLarge:
+			return fallbackContextTooLarge
 		}
-		return "模型调用失败，请重试"
+		return fallbackFailed
 	default:
-		return "生成中断，请重试"
+		return fallbackInterrupted
 	}
 }
 
@@ -331,12 +389,7 @@ func (a *runAccumulator) marshalResult(durationMs int64, planReady bool) (json.R
 		"finishReason":   a.finishReason,
 		"errorCode":      a.errorCode,
 		"durationMs":     durationMs,
-		"usage": map[string]int64{
-			"inputTokens":      a.inputTokens,
-			"outputTokens":     a.outputTokens,
-			"cacheReadTokens":  a.cacheRead,
-			"cacheWriteTokens": a.cacheWrite,
-		},
+		"usage":          a.usage,
 	}
 	if planReady {
 		result["planReady"] = true

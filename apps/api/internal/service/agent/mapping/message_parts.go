@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"path/filepath"
 	"strings"
+	"unicode/utf8"
 
 	agent_domain "github.com/devin/oh-my-workbench/api/internal/domain/agent"
 	agent_dto "github.com/devin/oh-my-workbench/api/internal/domain/dto/agent"
@@ -184,7 +185,33 @@ func AssistantFinalText(raw json.RawMessage) (string, error) {
 	return "", nil
 }
 
-// ContextParts 将持久化消息内容转换为发送给 Node Runtime 的文本上下文片段。
+// 历史工具调用送入上下文时的摘录上限：输出保留头尾，命令结果的结尾通常包含退出状态与错误。
+const (
+	contextToolArgsBytes       = 2 << 10
+	contextToolOutputHeadBytes = 3 << 10
+	contextToolOutputTailBytes = 1 << 10
+)
+
+// excerpt 在字节上限内保留文本头部与可选尾部，按 UTF-8 字符边界截断并注明省略的字节数。
+func excerpt(value string, head, tail int) string {
+	if len(value) <= head+tail {
+		return value
+	}
+	start := value[:head]
+	for !utf8.ValidString(start) {
+		start = start[:len(start)-1]
+	}
+	end := ""
+	if tail > 0 {
+		end = value[len(value)-tail:]
+		for !utf8.ValidString(end) {
+			end = end[1:]
+		}
+	}
+	return fmt.Sprintf("%s\n…[%d bytes omitted]…\n%s", start, len(value)-len(start)-len(end), end)
+}
+
+// ContextParts 将持久化消息内容转换为发送给 Node Runtime 的上下文片段，工具调用保留为结构化摘录。
 func ContextParts(raw json.RawMessage) ([]agent_dto.ContextPart, error) {
 	content, err := parseContent(raw)
 	if err != nil {
@@ -207,8 +234,16 @@ func ContextParts(raw json.RawMessage) ([]agent_dto.ContextPart, error) {
 		case agent_domain.PartTypePageReference:
 			result = append(result, agent_dto.ContextPart{Type: agent_domain.PartTypeText, Text: "Page reference " + part.Name + ": " + part.Href})
 		case agent_domain.PartTypeToolCall:
-			// 工具调用轨迹仅用于界面回放，不作为历史纯文本上下文重复送入模型。
-			continue
+			// 历史工具轨迹让后续轮次知道读过、改过和运行过什么；参数与输出只取有界摘录，
+			// 完整内容仍只用于界面回放，送入模型多少由 Runtime 按上下文预算决定。
+			result = append(result, agent_dto.ContextPart{
+				Type:       agent_domain.PartTypeToolCall,
+				ToolName:   part.ToolName,
+				ArgsJSON:   excerpt(part.ArgsJSON, contextToolArgsBytes, 0),
+				Output:     excerpt(part.Output, contextToolOutputHeadBytes, contextToolOutputTailBytes),
+				IsError:    part.IsError,
+				ToolStatus: part.Status,
+			})
 		default:
 			return nil, fmt.Errorf("消息片段 %d 的类型 %q 不受支持", i, part.Type)
 		}
@@ -225,9 +260,9 @@ func formatFileContextPrompt(part StoredPart) string {
 			ext == ".png" || ext == ".jpg" || ext == ".jpeg" || ext == ".webp" || ext == ".gif":
 			return fmt.Sprintf("The user uploaded an image: %s\nWorkspace path: %s", part.Name, part.Path)
 		case ext == ".docx" || ext == ".xlsx" || ext == ".pptx" || ext == ".pdf":
-			return fmt.Sprintf("The user uploaded a document: %s\nWorkspace path: %s\nUse office_parse to parse it.", part.Name, part.Path)
+			return fmt.Sprintf("The user uploaded a document: %s\nWorkspace path: %s\nUse read to inspect the document.", part.Name, part.Path)
 		default:
-			return fmt.Sprintf("The user uploaded a file: %s\nWorkspace path: %s\nUse read_file to read it.", part.Name, part.Path)
+			return fmt.Sprintf("The user uploaded a file: %s\nWorkspace path: %s\nUse read to inspect the file.", part.Name, part.Path)
 		}
 	}
 	if part.Text != nil && *part.Text != "" {

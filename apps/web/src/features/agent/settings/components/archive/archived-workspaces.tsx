@@ -239,7 +239,7 @@ export function ArchivedWorkspaces() {
             <AlertDialogTitle>永久删除工作区？</AlertDialogTitle>
             <AlertDialogDescription>
               将永久删除工作区“{deletingWorkspace?.name}
-              ”及其中的所有文件，关联会话将移至默认会话，删除后无法恢复。
+              ”及其中的所有文件。关联会话会保留，可通过会话搜索找到。工作区删除后无法恢复。
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>

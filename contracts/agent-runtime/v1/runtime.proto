@@ -97,6 +97,8 @@ message ContextMessage {
   string message_id = 1;
   string role = 2;
   repeated ContextPart parts = 3;
+  // Terminal status of a historical assistant message: completed, failed, cancelled or interrupted.
+  string status = 4;
 }
 
 message ContextPart {
@@ -104,6 +106,13 @@ message ContextPart {
   string text = 2;
   string name = 3;
   string href = 4;
+  // Set only when type is "tool_call": a past tool invocation replayed as history.
+  // args_json and output are bounded excerpts; the Runtime decides how much reaches the model.
+  string tool_name = 5;
+  string args_json = 6;
+  string output = 7;
+  bool is_error = 8;
+  string tool_status = 9;
 }
 
 message RuntimeEvent {
@@ -142,6 +151,8 @@ message RunUsage {
   int64 output_tokens = 2;
   int64 cache_read_tokens = 3;
   int64 cache_write_tokens = 4;
+  // Context window the Runtime used for this model call, so clients can show occupancy.
+  int64 context_window = 5;
 }
 
 message RunCompleted {

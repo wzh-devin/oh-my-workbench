@@ -11,7 +11,8 @@ type SaveSessionRequest struct {
 
 type ListSessionsRequest struct {
 	common_req.CursorPageRequest
-	Archived bool `form:"archived"`
+	Archived bool   `form:"archived"`
+	Search   string `form:"search" binding:"max=200"`
 }
 
 type SessionDetailRequest struct {

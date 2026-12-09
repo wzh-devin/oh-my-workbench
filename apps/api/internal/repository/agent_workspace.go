@@ -11,11 +11,12 @@ import (
 
 // AgentWorkspace 表示一个持久化工作空间的数据库记录，只保存元数据与目录键。
 type AgentWorkspace struct {
-	ID         int64           `gorm:"primaryKey;autoIncrement:false"`
+	ID         int64 `gorm:"primaryKey;autoIncrement:false"`
 	Name       string
 	Kind       string
 	RootKey    string
 	Status     string
+	IsDefault  bool
 	Version    int
 	Config     json.RawMessage `gorm:"type:jsonb"`
 	ArchivedAt *time.Time
@@ -57,7 +58,7 @@ func (r *AgentWorkspaceRepository) List(ctx context.Context) ([]AgentWorkspace, 
 	return r.ListByArchived(ctx, false)
 }
 
-// ListByArchived 按归档状态过滤并按更新时间倒序、ID 倒序返回工作空间列表。
+// ListByArchived 按归档状态过滤，默认工作区排在最前。
 func (r *AgentWorkspaceRepository) ListByArchived(ctx context.Context, archived bool) ([]AgentWorkspace, error) {
 	records := make([]AgentWorkspace, 0)
 	query := r.db.WithContext(ctx).Model(&AgentWorkspace{})
@@ -67,9 +68,33 @@ func (r *AgentWorkspaceRepository) ListByArchived(ctx context.Context, archived 
 		query = query.Where("archived_at IS NULL")
 	}
 	err := query.
-		Order("updated_at DESC, id DESC").
+		Order("is_default DESC, updated_at DESC, id DESC").
 		Find(&records).Error
 	return records, agentStorageError(err)
+}
+
+// LockForSession 读取并锁定会话目标，避免会话创建时工作区被同时删除。
+func (r *AgentWorkspaceRepository) LockForSession(ctx context.Context, id *int64) (AgentWorkspace, error) {
+	var record AgentWorkspace
+	query := r.db.WithContext(ctx).Clauses(clause.Locking{Strength: "SHARE"}).Where("archived_at IS NULL")
+	if id != nil {
+		query = query.Where("id = ?", *id)
+	}
+	err := query.Order("is_default DESC, updated_at DESC, id DESC").Take(&record).Error
+	return record, agentStorageError(err)
+}
+
+// SetDefault switches the designation within the caller's transaction.
+func (r *AgentWorkspaceRepository) SetDefault(ctx context.Context, id int64, version int) (bool, error) {
+	if err := r.db.WithContext(ctx).Model(&AgentWorkspace{}).Where("is_default AND id <> ?", id).Updates(map[string]any{
+		"is_default": false, "version": gorm.Expr("version + 1"),
+	}).Error; err != nil {
+		return false, agentStorageError(err)
+	}
+	result := r.db.WithContext(ctx).Model(&AgentWorkspace{}).Where("id = ? AND version = ? AND archived_at IS NULL", id, version).Updates(map[string]any{
+		"is_default": true, "version": version + 1,
+	})
+	return result.RowsAffected == 1, agentStorageError(result.Error)
 }
 
 // Create 插入一条新的工作空间记录；root_key 冲突等存储异常通过 agentStorageError 转换。

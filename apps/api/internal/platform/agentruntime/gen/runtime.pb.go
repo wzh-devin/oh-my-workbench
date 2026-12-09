@@ -847,10 +847,12 @@ func (x *ExecuteRunRequest) GetPlanSteps() []string {
 }
 
 type ContextMessage struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	MessageId     string                 `protobuf:"bytes,1,opt,name=message_id,json=messageId,proto3" json:"message_id,omitempty"`
-	Role          string                 `protobuf:"bytes,2,opt,name=role,proto3" json:"role,omitempty"`
-	Parts         []*ContextPart         `protobuf:"bytes,3,rep,name=parts,proto3" json:"parts,omitempty"`
+	state     protoimpl.MessageState `protogen:"open.v1"`
+	MessageId string                 `protobuf:"bytes,1,opt,name=message_id,json=messageId,proto3" json:"message_id,omitempty"`
+	Role      string                 `protobuf:"bytes,2,opt,name=role,proto3" json:"role,omitempty"`
+	Parts     []*ContextPart         `protobuf:"bytes,3,rep,name=parts,proto3" json:"parts,omitempty"`
+	// Terminal status of a historical assistant message: completed, failed, cancelled or interrupted.
+	Status        string `protobuf:"bytes,4,opt,name=status,proto3" json:"status,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -906,12 +908,26 @@ func (x *ContextMessage) GetParts() []*ContextPart {
 	return nil
 }
 
+func (x *ContextMessage) GetStatus() string {
+	if x != nil {
+		return x.Status
+	}
+	return ""
+}
+
 type ContextPart struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	Type          string                 `protobuf:"bytes,1,opt,name=type,proto3" json:"type,omitempty"`
-	Text          string                 `protobuf:"bytes,2,opt,name=text,proto3" json:"text,omitempty"`
-	Name          string                 `protobuf:"bytes,3,opt,name=name,proto3" json:"name,omitempty"`
-	Href          string                 `protobuf:"bytes,4,opt,name=href,proto3" json:"href,omitempty"`
+	state protoimpl.MessageState `protogen:"open.v1"`
+	Type  string                 `protobuf:"bytes,1,opt,name=type,proto3" json:"type,omitempty"`
+	Text  string                 `protobuf:"bytes,2,opt,name=text,proto3" json:"text,omitempty"`
+	Name  string                 `protobuf:"bytes,3,opt,name=name,proto3" json:"name,omitempty"`
+	Href  string                 `protobuf:"bytes,4,opt,name=href,proto3" json:"href,omitempty"`
+	// Set only when type is "tool_call": a past tool invocation replayed as history.
+	// args_json and output are bounded excerpts; the Runtime decides how much reaches the model.
+	ToolName      string `protobuf:"bytes,5,opt,name=tool_name,json=toolName,proto3" json:"tool_name,omitempty"`
+	ArgsJson      string `protobuf:"bytes,6,opt,name=args_json,json=argsJson,proto3" json:"args_json,omitempty"`
+	Output        string `protobuf:"bytes,7,opt,name=output,proto3" json:"output,omitempty"`
+	IsError       bool   `protobuf:"varint,8,opt,name=is_error,json=isError,proto3" json:"is_error,omitempty"`
+	ToolStatus    string `protobuf:"bytes,9,opt,name=tool_status,json=toolStatus,proto3" json:"tool_status,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -970,6 +986,41 @@ func (x *ContextPart) GetName() string {
 func (x *ContextPart) GetHref() string {
 	if x != nil {
 		return x.Href
+	}
+	return ""
+}
+
+func (x *ContextPart) GetToolName() string {
+	if x != nil {
+		return x.ToolName
+	}
+	return ""
+}
+
+func (x *ContextPart) GetArgsJson() string {
+	if x != nil {
+		return x.ArgsJson
+	}
+	return ""
+}
+
+func (x *ContextPart) GetOutput() string {
+	if x != nil {
+		return x.Output
+	}
+	return ""
+}
+
+func (x *ContextPart) GetIsError() bool {
+	if x != nil {
+		return x.IsError
+	}
+	return false
+}
+
+func (x *ContextPart) GetToolStatus() string {
+	if x != nil {
+		return x.ToolStatus
 	}
 	return ""
 }
@@ -1386,8 +1437,10 @@ type RunUsage struct {
 	OutputTokens     int64                  `protobuf:"varint,2,opt,name=output_tokens,json=outputTokens,proto3" json:"output_tokens,omitempty"`
 	CacheReadTokens  int64                  `protobuf:"varint,3,opt,name=cache_read_tokens,json=cacheReadTokens,proto3" json:"cache_read_tokens,omitempty"`
 	CacheWriteTokens int64                  `protobuf:"varint,4,opt,name=cache_write_tokens,json=cacheWriteTokens,proto3" json:"cache_write_tokens,omitempty"`
-	unknownFields    protoimpl.UnknownFields
-	sizeCache        protoimpl.SizeCache
+	// Context window the Runtime used for this model call, so clients can show occupancy.
+	ContextWindow int64 `protobuf:"varint,5,opt,name=context_window,json=contextWindow,proto3" json:"context_window,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
 }
 
 func (x *RunUsage) Reset() {
@@ -1444,6 +1497,13 @@ func (x *RunUsage) GetCacheReadTokens() int64 {
 func (x *RunUsage) GetCacheWriteTokens() int64 {
 	if x != nil {
 		return x.CacheWriteTokens
+	}
+	return 0
+}
+
+func (x *RunUsage) GetContextWindow() int64 {
+	if x != nil {
+		return x.ContextWindow
 	}
 	return 0
 }
@@ -2201,17 +2261,24 @@ const file_runtime_proto_rawDesc = "" +
 	"\rapproval_mode\x18\n" +
 	" \x01(\tR\fapprovalMode\x12\x1d\n" +
 	"\n" +
-	"plan_steps\x18\v \x03(\tR\tplanSteps\"z\n" +
+	"plan_steps\x18\v \x03(\tR\tplanSteps\"\x92\x01\n" +
 	"\x0eContextMessage\x12\x1d\n" +
 	"\n" +
 	"message_id\x18\x01 \x01(\tR\tmessageId\x12\x12\n" +
 	"\x04role\x18\x02 \x01(\tR\x04role\x125\n" +
-	"\x05parts\x18\x03 \x03(\v2\x1f.workbench.agent.v1.ContextPartR\x05parts\"]\n" +
+	"\x05parts\x18\x03 \x03(\v2\x1f.workbench.agent.v1.ContextPartR\x05parts\x12\x16\n" +
+	"\x06status\x18\x04 \x01(\tR\x06status\"\xeb\x01\n" +
 	"\vContextPart\x12\x12\n" +
 	"\x04type\x18\x01 \x01(\tR\x04type\x12\x12\n" +
 	"\x04text\x18\x02 \x01(\tR\x04text\x12\x12\n" +
 	"\x04name\x18\x03 \x01(\tR\x04name\x12\x12\n" +
-	"\x04href\x18\x04 \x01(\tR\x04href\"\x87\b\n" +
+	"\x04href\x18\x04 \x01(\tR\x04href\x12\x1b\n" +
+	"\ttool_name\x18\x05 \x01(\tR\btoolName\x12\x1b\n" +
+	"\targs_json\x18\x06 \x01(\tR\bargsJson\x12\x16\n" +
+	"\x06output\x18\a \x01(\tR\x06output\x12\x19\n" +
+	"\bis_error\x18\b \x01(\bR\aisError\x12\x1f\n" +
+	"\vtool_status\x18\t \x01(\tR\n" +
+	"toolStatus\"\x87\b\n" +
 	"\fRuntimeEvent\x12%\n" +
 	"\x0eschema_version\x18\x01 \x01(\x05R\rschemaVersion\x12\x15\n" +
 	"\x06run_id\x18\x02 \x01(\tR\x05runId\x12\x1f\n" +
@@ -2242,12 +2309,13 @@ const file_runtime_proto_rawDesc = "" +
 	"\n" +
 	"part_index\x18\x01 \x01(\x05R\tpartIndex\x12\x12\n" +
 	"\x04text\x18\x02 \x01(\tR\x04text\"\x0f\n" +
-	"\rRunMessageEnd\"\xac\x01\n" +
+	"\rRunMessageEnd\"\xd3\x01\n" +
 	"\bRunUsage\x12!\n" +
 	"\finput_tokens\x18\x01 \x01(\x03R\vinputTokens\x12#\n" +
 	"\routput_tokens\x18\x02 \x01(\x03R\foutputTokens\x12*\n" +
 	"\x11cache_read_tokens\x18\x03 \x01(\x03R\x0fcacheReadTokens\x12,\n" +
-	"\x12cache_write_tokens\x18\x04 \x01(\x03R\x10cacheWriteTokens\"3\n" +
+	"\x12cache_write_tokens\x18\x04 \x01(\x03R\x10cacheWriteTokens\x12%\n" +
+	"\x0econtext_window\x18\x05 \x01(\x03R\rcontextWindow\"3\n" +
 	"\fRunCompleted\x12#\n" +
 	"\rfinish_reason\x18\x01 \x01(\tR\ffinishReason\"9\n" +
 	"\tRunFailed\x12\x12\n" +

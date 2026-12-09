@@ -129,10 +129,19 @@ func Run() error {
 		Storage:        storageClient,
 		Sandbox:        sandboxProvider,
 	}
-	router, err := newRouter(repos, mailbox, proxySettings, systemSettings, runtime.JWTSecret, agentService, runtimeClient, workspaceService, workspaceRuntime, assetService)
+	chatService := agent_chat.NewService(repos, agentService, runtimeClient).
+		WithWorkspaceRuntime(workspaceRuntime).
+		WithRunConcurrency(conf.AgentRunConcurrency)
+	// 先收敛上一进程遗留的活动 Run，再开放 HTTP，避免新请求看到无人执行的 running 状态。
+	if err := chatService.RecoverRuns(ctx); err != nil {
+		return err
+	}
+	router, err := newRouter(repos, mailbox, proxySettings, systemSettings, runtime.JWTSecret, agentService, chatService, workspaceService, assetService)
 	if err != nil {
 		return err
 	}
+	chatDone := make(chan struct{})
+	go func() { defer close(chatDone); chatService.Run(ctx) }()
 	workersDone := make(chan struct{})
 	go func() { defer close(workersDone); mailbox.Run(ctx) }()
 	assetsDone := make(chan struct{})
@@ -161,6 +170,8 @@ func Run() error {
 	stop()
 	<-workersDone
 	<-assetsDone
+	// 等待执行中的 Run 写回 interrupted 终态后再关闭数据库连接池。
+	<-chatDone
 	<-sandboxGCDone
 	<-shutdownDone
 	if errors.Is(err, http.ErrServerClosed) {

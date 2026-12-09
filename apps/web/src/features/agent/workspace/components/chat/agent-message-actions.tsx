@@ -20,6 +20,8 @@ import {
 import { motionTokens } from "@/components/arc/lib/motion-tokens"
 import { useAgentWorkspace } from "../../hooks/agent-provider"
 import type { AgentMessage } from "../../model/agent-state"
+import type { ChatUsage } from "../../api/chat-api"
+import { AgentMessageUsage } from "./agent-usage"
 
 /** 用户消息与助手消息共用的轻量复制按钮。 */
 export function AgentCopyButton({
@@ -105,11 +107,14 @@ export function AgentMessageActions({
   message,
   text,
   onRetry,
+  usage,
   allowBranch = false,
 }: {
   message: AgentMessage
   text: string
   onRetry?: () => void
+  /** 本次回复的用量；存在时在评价按钮之后提供用量入口。 */
+  usage?: ChatUsage
   allowBranch?: boolean
 }) {
   const { active, activeRun, dispatch, branchFromMessage } = useAgentWorkspace()
@@ -194,6 +199,7 @@ export function AgentMessageActions({
       rating={rating}
       onRatingChange={handleRatingChange}
       leading={leading}
+      afterRating={usage ? <AgentMessageUsage usage={usage} /> : undefined}
     />
   )
 }

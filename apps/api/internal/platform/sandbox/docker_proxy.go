@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"crypto/rand"
+	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
@@ -122,7 +123,7 @@ func NewDockerProxyProvider(cfg DockerProxyConfig) (*DockerProxyProvider, error)
 	}
 
 	return &DockerProxyProvider{
-		cfg: cfg,
+		cfg:    cfg,
 		client: httpClient,
 		leases: make(map[string]*leaseEntry),
 	}, nil
@@ -151,6 +152,16 @@ func (p *DockerProxyProvider) Acquire(ctx context.Context, opts AcquireOptions) 
 	ep := val.(*Endpoint)
 	copied := *ep
 	return &copied, nil
+}
+
+// Active snapshots an existing lease without keeping idle workspaces alive during panel polling.
+func (p *DockerProxyProvider) Active(workspaceID string) (Endpoint, bool) {
+	p.mu.RLock()
+	defer p.mu.RUnlock()
+	if entry := p.leases[workspaceID]; entry != nil {
+		return entry.endpoint, true
+	}
+	return Endpoint{}, false
 }
 
 // Touch 刷新工作区沙箱的最后活跃时间。
@@ -279,14 +290,14 @@ func (p *DockerProxyProvider) tryReuseLease(ctx context.Context, workspaceID str
 	defer cancel()
 	// 检查容器是否健康
 	if err := p.checkHealth(probeCtx, ep.BaseURL, ep.Token); err == nil {
-		// 容器可达，进行续期操作即可
 		p.mu.Lock()
-		if cur, exists := p.leases[workspaceID]; exists && cur.endpoint.ContainerID == ep.ContainerID {
-			// 进行续期操作
-			cur.endpoint.LastActiveAt = time.Now()
-			ep = cur.endpoint
+		defer p.mu.Unlock()
+		cur := p.leases[workspaceID]
+		if cur == nil || cur.endpoint.ContainerID != ep.ContainerID {
+			return nil, false
 		}
-		p.mu.Unlock()
+		cur.endpoint.LastActiveAt = time.Now()
+		ep = cur.endpoint
 		return &ep, true
 	}
 
@@ -326,8 +337,10 @@ func (p *DockerProxyProvider) provision(ctx context.Context, opts AcquireOptions
 	pidsLimit := p.cfg.PidsLimit
 
 	hostConfig := map[string]any{
-		"Init":        &initTrue,
-		"Binds":       []string{bindSource + ":/workspace:rw"},
+		"Init":  &initTrue,
+		"Binds": []string{bindSource + ":/workspace:rw"},
+		// A replacement daemon recovers the ledger independently of the user-visible workspace.
+		"Mounts":      []map[string]string{{"Type": "volume", "Source": fmt.Sprintf("omw-jobs-%x", sha256.Sum256([]byte(bindSource))), "Target": "/var/lib/omw/jobs"}},
 		"NetworkMode": p.cfg.NetworkName,
 		"Memory":      p.cfg.MemoryBytes,
 		"NanoCpus":    p.cfg.NanoCPUs,
@@ -341,6 +354,7 @@ func (p *DockerProxyProvider) provision(ctx context.Context, opts AcquireOptions
 		"Env": []string{
 			"SANDBOX_TOKEN=" + token,
 			"WORKSPACE_DIR=/workspace",
+			"SANDBOX_JOB_DIR=/var/lib/omw/jobs",
 			fmt.Sprintf("LISTEN_ADDR=:%d", p.cfg.DaemonPort),
 		},
 		"Labels": map[string]string{
@@ -420,7 +434,7 @@ func (p *DockerProxyProvider) waitUntilReady(ctx context.Context, baseURL, token
 
 	var lastErr error
 	for {
-		probeCtx, probeCancel := context.WithTimeout(readCtx, 2 * time.Second)
+		probeCtx, probeCancel := context.WithTimeout(readCtx, 2*time.Second)
 		lastErr = p.checkHealth(probeCtx, baseURL, token)
 		probeCancel()
 		if lastErr == nil {
@@ -437,7 +451,7 @@ func (p *DockerProxyProvider) waitUntilReady(ctx context.Context, baseURL, token
 }
 
 // startContainer 启动容器
-func (p *DockerProxyProvider)  startContainer(ctx context.Context, containerID string) (error) {
+func (p *DockerProxyProvider) startContainer(ctx context.Context, containerID string) error {
 	reqURL := fmt.Sprintf("%s/containers/%s/start", p.cfg.ProxyBaseURL, url.PathEscape(containerID))
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, reqURL, nil)
 	if err != nil {
@@ -458,17 +472,17 @@ func (p *DockerProxyProvider)  startContainer(ctx context.Context, containerID s
 }
 
 // checkHealth 检查容器健康性
-func (p *DockerProxyProvider) checkHealth(ctx context.Context, baseURL, token string) (error) {
+func (p *DockerProxyProvider) checkHealth(ctx context.Context, baseURL, token string) error {
 	req, err := http.NewRequestWithContext(
 		ctx,
 		http.MethodGet,
-		strings.TrimRight(baseURL, "/") + "/healthz",
+		strings.TrimRight(baseURL, "/")+"/healthz",
 		nil,
 	)
 	if err != nil {
 		return err
 	}
-	req.Header.Set("Authorization", "Bearer " + token)
+	req.Header.Set("Authorization", "Bearer "+token)
 
 	resp, err := p.client.Do(req)
 	if err != nil {
@@ -555,7 +569,7 @@ func (p *DockerProxyProvider) inspectLoopbackPort(ctx context.Context, container
 }
 
 // removeContainer 清理回收容器
-func (p *DockerProxyProvider) removeContainer(ctx context.Context, containerID string) (error) {
+func (p *DockerProxyProvider) removeContainer(ctx context.Context, containerID string) error {
 	reqURL := fmt.Sprintf("%s/containers/%s?force=true&v=true", p.cfg.ProxyBaseURL, url.PathEscape(containerID))
 	req, err := http.NewRequestWithContext(ctx, http.MethodDelete, reqURL, nil)
 
@@ -576,29 +590,85 @@ func (p *DockerProxyProvider) removeContainer(ctx context.Context, containerID s
 	return nil
 }
 
+// collectIdle rechecks the lease after probing the daemon because an acquisition may race with GC.
 func (p *DockerProxyProvider) collectIdle(ctx context.Context) {
-	now := time.Now()
-	var expired []Endpoint
-
-	p.mu.Lock()
-	for wsID, entry := range p.leases {
-		if now.Sub(entry.endpoint.LastActiveAt) >= p.cfg.IdleTTL {
-			expired = append(expired, entry.endpoint)
-			delete(p.leases, wsID)
+	var candidates []Endpoint
+	p.mu.RLock()
+	for _, entry := range p.leases {
+		if time.Since(entry.endpoint.LastActiveAt) >= p.cfg.IdleTTL {
+			candidates = append(candidates, entry.endpoint)
 		}
 	}
-	p.mu.Unlock()
-
-	for _, ep := range expired {
-		rmCtx, cancel := context.WithTimeout(ctx, 10*time.Second)
-		err := p.removeContainer(rmCtx, ep.ContainerID)
+	p.mu.RUnlock()
+	for _, ep := range candidates {
+		probe, cancel := context.WithTimeout(ctx, 2*time.Second)
+		retained, probeErr := p.hasRetainedJobs(probe, ep)
 		cancel()
-		if err != nil {
-			slog.Warn("failed to remove idle sandbox container", "workspace_id", ep.WorkspaceID, "container_id", ep.ContainerID, "error", err)
+		p.mu.Lock()
+		cur := p.leases[ep.WorkspaceID]
+		if cur == nil || cur.endpoint.ContainerID != ep.ContainerID || cur.endpoint.LastActiveAt != ep.LastActiveAt {
+			p.mu.Unlock()
 			continue
 		}
-		slog.Info("removed idle sandbox container", "workspace_id", ep.WorkspaceID, "container_id", ep.ContainerID)
+		// Keep the lease while a live daemon cannot report whether it owns a service.
+		if probeErr != nil && time.Since(ep.LastActiveAt) < 10*time.Minute {
+			p.mu.Unlock()
+			continue
+		}
+		if probeErr != nil {
+			healthCtx, cancel := context.WithTimeout(ctx, 2*time.Second)
+			p.mu.Unlock()
+			alive := p.checkHealth(healthCtx, ep.BaseURL, ep.Token) == nil
+			cancel()
+			p.mu.Lock()
+			cur = p.leases[ep.WorkspaceID]
+			if alive || cur == nil || cur.endpoint != ep {
+				p.mu.Unlock()
+				continue
+			}
+		}
+		if retained {
+			cur.endpoint.LastActiveAt = time.Now()
+			p.mu.Unlock()
+			continue
+		}
+		delete(p.leases, ep.WorkspaceID)
+		p.mu.Unlock()
+		rmCtx, stop := context.WithTimeout(ctx, 10*time.Second)
+		err := p.removeContainer(rmCtx, ep.ContainerID)
+		stop()
+		if err != nil {
+			slog.Warn("failed to remove idle sandbox container", "container_id", ep.ContainerID, "error", err)
+		}
 	}
+}
+
+// hasRetainedJobs reads the daemon's bounded retention state before reclaiming an idle container.
+func (p *DockerProxyProvider) hasRetainedJobs(ctx context.Context, ep Endpoint) (bool, error) {
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, strings.TrimRight(ep.BaseURL, "/")+"/job-retention", nil)
+	if err != nil {
+		return false, err
+	}
+	req.Header.Set("Authorization", "Bearer "+ep.Token)
+	resp, err := p.client.Do(req)
+	if err != nil {
+		return false, err
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode == http.StatusNotFound {
+		// Older daemons only support foreground commands.
+		return false, nil
+	}
+	var result struct {
+		Data struct {
+			Retained bool `json:"retained"`
+		} `json:"data"`
+	}
+	if resp.StatusCode != http.StatusOK {
+		return false, fmt.Errorf("retention status %d", resp.StatusCode)
+	}
+	err = json.NewDecoder(io.LimitReader(resp.Body, 1024)).Decode(&result)
+	return result.Data.Retained, err
 }
 
 // snapshotActiveContainerIDs 存活容器ID集合

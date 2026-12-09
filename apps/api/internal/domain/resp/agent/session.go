@@ -26,6 +26,44 @@ type SessionDetailResponse struct {
 	// EventSeq 是最新页快照已包含的事件水位，用于接续 SSE。
 	EventSeq         int64  `json:"eventSeq,string"`
 	PendingPlanRunID *int64 `json:"pendingPlanRunId,string,omitempty"`
+	// Usage 是会话全部 Run 的累计用量；尚无消耗时为 nil。只在首页快照中提供。
+	Usage *SessionUsageResponse `json:"usage,omitempty"`
+}
+
+// UsageResponse 是单次回复（Run）的用量。四类 token 为全部模型调用累计，InputTokens 不含缓存部分；
+// ContextTokens 为最后一次调用的提示与输出，ContextWindow 为 0 表示窗口未知。
+type UsageResponse struct {
+	InputTokens      int64  `json:"inputTokens"`
+	OutputTokens     int64  `json:"outputTokens"`
+	CacheReadTokens  int64  `json:"cacheReadTokens"`
+	CacheWriteTokens int64  `json:"cacheWriteTokens"`
+	ContextTokens    int64  `json:"contextTokens"`
+	ContextWindow    int64  `json:"contextWindow"`
+	ModelCalls       int64  `json:"modelCalls"`
+	ModelConfigID    string `json:"modelConfigId,omitempty"`
+}
+
+// SessionUsageResponse 是会话内全部 Run 的累计 token 消耗。
+type SessionUsageResponse struct {
+	InputTokens      int64 `json:"inputTokens"`
+	OutputTokens     int64 `json:"outputTokens"`
+	CacheReadTokens  int64 `json:"cacheReadTokens"`
+	CacheWriteTokens int64 `json:"cacheWriteTokens"`
+	ModelCalls       int64 `json:"modelCalls"`
+}
+
+// ModelUsageResponse 是单个模型在全部会话中的累计用量；模型配置已删除时 Name 回退为 ModelID。
+type ModelUsageResponse struct {
+	ModelConfigID string `json:"modelConfigId"`
+	ModelID       string `json:"modelId"`
+	Name          string `json:"name"`
+	SessionUsageResponse
+}
+
+// UsageSummaryResponse 是全部会话的累计用量与按模型拆分的构成，Models 按总消耗降序。
+type UsageSummaryResponse struct {
+	Total  SessionUsageResponse `json:"total"`
+	Models []ModelUsageResponse `json:"models"`
 }
 
 type MessageResponse struct {
@@ -39,6 +77,7 @@ type MessageResponse struct {
 	IsPlan     bool                  `json:"isPlan,omitempty"`
 	PlanSteps  []PlanStepResponse    `json:"planSteps,omitempty"`
 	ErrorCode  string                `json:"errorCode,omitempty"`
+	Usage      *UsageResponse        `json:"usage,omitempty"`
 	CreatedAt  time.Time             `json:"createdAt"`
 	UpdatedAt  time.Time             `json:"updatedAt"`
 }

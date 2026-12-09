@@ -21,6 +21,8 @@ import {
 } from "@/components/reui/code-block/code-block"
 import { ScrollArea } from "@/components/ui/scroll-area"
 import type { ToolPart } from "@/components/ai-elements/tool"
+import { JOB_STATUS } from "@workbench/agent-tools/enums"
+import { JOB_STATUS_LABEL, type JobStatus } from "../../model/agent-state"
 import { toast } from "sonner"
 import styles from "../../styles/agent-chat.module.css"
 
@@ -93,7 +95,17 @@ function ShellCopyButton({
   )
 }
 
-function ShellStatusFooter({ state }: { state: ToolPart["state"] }) {
+/** Shows the job receipt when the launch tool returned before command completion. */
+function ShellStatusFooter({
+  state,
+  jobStatus,
+}: {
+  state: ToolPart["state"]
+  jobStatus?: JobStatus
+}) {
+  if (jobStatus && jobStatus !== JOB_STATUS.COMPLETED) {
+    return <span className={styles.shellStatus}>{JOB_STATUS_LABEL[jobStatus]}</span>
+  }
   if (state === "output-available") {
     return (
       <span className={styles.shellStatus}>
@@ -143,10 +155,12 @@ function ShellStatusFooter({ state }: { state: ToolPart["state"] }) {
 export function AgentShellOutput({
   command,
   output,
+  jobStatus,
   state,
 }: {
   command?: string
   output?: string
+  jobStatus?: JobStatus
   state: ToolPart["state"]
 }) {
   const reduced = Boolean(useReducedMotion())
@@ -318,7 +332,7 @@ export function AgentShellOutput({
       )}
 
       <div className={styles.shellFooter}>
-        <ShellStatusFooter state={state} />
+        <ShellStatusFooter state={state} jobStatus={jobStatus} />
       </div>
     </div>
   )

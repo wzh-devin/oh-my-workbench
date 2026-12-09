@@ -1,5 +1,9 @@
 import { useEffect, useRef, useState } from "react"
-import { WORKSPACE_TOOL_NAME } from "@workbench/agent-tools/enums"
+import {
+  JOB_STATUS,
+  READ_KIND,
+  WORKSPACE_TOOL_NAME,
+} from "@workbench/agent-tools/enums"
 import {
   AlertCircleIcon,
   BanIcon,
@@ -19,6 +23,8 @@ import type { ToolPart } from "@/components/ai-elements/tool"
 import type { ChatMessagePart, ChatPlanStep } from "../../api/chat-api"
 import {
   TOOL_TITLES,
+  JOB_STATUS_LABEL,
+  type JobStatus,
   type AgentReference,
   type AgentToolCall,
 } from "../../model/agent-state"
@@ -71,7 +77,8 @@ export function projectToolCall(
   if (
     isSuccess &&
     filePath &&
-    (name === WORKSPACE_TOOL_NAME.READ_FILE ||
+    (name === WORKSPACE_TOOL_NAME.READ_IMAGE ||
+      name === WORKSPACE_TOOL_NAME.READ_FILE ||
       name === WORKSPACE_TOOL_NAME.WRITE_FILE ||
       name === WORKSPACE_TOOL_NAME.EDIT_FILE)
   ) {
@@ -79,6 +86,25 @@ export function projectToolCall(
   }
 
   if (
+    name === WORKSPACE_TOOL_NAME.READ &&
+    isSuccess &&
+    filePath &&
+    part.output
+  ) {
+    // Only a complete text page can seed the baseline for a later write diff.
+    try {
+      const page = JSON.parse(part.output)
+      if (page.kind !== READ_KIND.DIRECTORY) filePaths?.add(filePath)
+      if (page.kind === READ_KIND.TEXT && typeof page.content === "string") {
+        const partial = page.offset !== 0 || page.pagination?.hasMore !== false
+        if (partial) knownFiles?.delete(filePath)
+        else knownFiles?.set(filePath, page.content)
+        readFile = { name: filePath, content: page.content, partial }
+      }
+    } catch {
+      knownFiles?.delete(filePath)
+    }
+  } else if (
     name === WORKSPACE_TOOL_NAME.READ_FILE &&
     isSuccess &&
     filePath &&
@@ -134,15 +160,31 @@ export function projectToolCall(
           knownFiles?.delete(knownPath)
       }
     }
-    if (name === WORKSPACE_TOOL_NAME.RUN_COMMAND) knownFiles?.clear()
+    if (
+      name === WORKSPACE_TOOL_NAME.RUN_COMMAND ||
+      name === WORKSPACE_TOOL_NAME.APPLY_PATCH ||
+      name === WORKSPACE_TOOL_NAME.JOB
+    )
+      knownFiles?.clear()
   }
 
+  // The trusted terminal receipt precedes command output and survives history truncation.
+  const recordedStatus =
+    name === WORKSPACE_TOOL_NAME.RUN_COMMAND && isSuccess
+      ? /^\[jobId=[0-9a-f-]{36} status=(\w+)(?: exitCode=-?\d+)?\]\n/.exec(
+          part.output ?? ""
+        )?.[1]
+      : undefined
+  const jobStatus = Object.values(JOB_STATUS).find(
+    (value) => value === recordedStatus
+  )
   return {
     id: part.toolCallId,
     name,
     title: TOOL_TITLES[name] ?? name,
     detail: detail && detail.length > 80 ? `${detail.slice(0, 80)}…` : detail,
     argsJson: part.argsJson,
+    jobStatus,
     command: name === WORKSPACE_TOOL_NAME.RUN_COMMAND ? command : undefined,
     state: states[status === "completed" && part.isError ? "error" : status],
     output: part.output !== undefined ? { summary: part.output } : undefined,
@@ -347,7 +389,19 @@ export const getToolGroupActivity = (tools: AgentToolCall[]) => {
   return "正在执行"
 }
 
-function ToolStatusMark({ state }: { state: ToolPart["state"] }) {
+function ToolStatusMark({
+  state,
+  jobStatus,
+}: {
+  state: ToolPart["state"]
+  jobStatus?: JobStatus
+}) {
+  if (jobStatus && jobStatus !== JOB_STATUS.COMPLETED)
+    return (
+      <span className={styles.toolStatusText}>
+        {JOB_STATUS_LABEL[jobStatus]}
+      </span>
+    )
   if (state === "input-streaming" || state === "input-available") {
     return <span className={styles.liveRing} aria-label="运行中" />
   }
@@ -398,12 +452,16 @@ function formatBatchSummary(tools: AgentToolCall[]): string {
   const finished = tools.filter((tool) => tool.state === "output-available")
   const hasFiles = finished.some(
     (t) =>
+      t.name === WORKSPACE_TOOL_NAME.READ ||
+      t.name === WORKSPACE_TOOL_NAME.READ_IMAGE ||
+      t.name === WORKSPACE_TOOL_NAME.SEARCH ||
       t.name === WORKSPACE_TOOL_NAME.LIST_FILES ||
       t.name === WORKSPACE_TOOL_NAME.READ_FILE ||
       t.name === WORKSPACE_TOOL_NAME.OFFICE_PARSE
   )
   const hasWrites = finished.some(
     (t) =>
+      t.name === WORKSPACE_TOOL_NAME.APPLY_PATCH ||
       t.name === WORKSPACE_TOOL_NAME.WRITE_FILE ||
       t.name === WORKSPACE_TOOL_NAME.EDIT_FILE ||
       t.name === WORKSPACE_TOOL_NAME.DELETE_FILE
@@ -506,7 +564,7 @@ export function AgentToolCallRow({
           </>
         )}
         <span className={styles.toolRowMeta}>
-          <ToolStatusMark state={tool.state} />
+          <ToolStatusMark state={tool.state} jobStatus={tool.jobStatus} />
           <ChevronDownIcon
             aria-hidden="true"
             className={styles.chevron}
@@ -537,6 +595,7 @@ export function AgentToolCallRow({
               <AgentShellOutput
                 command={tool.command ?? tool.detail}
                 output={tool.output?.summary}
+                jobStatus={tool.jobStatus}
                 state={tool.state}
               />
             ) : (

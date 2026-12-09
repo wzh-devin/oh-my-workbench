@@ -11,6 +11,7 @@ import (
 
 	agent_domain "github.com/devin/oh-my-workbench/api/internal/domain/agent"
 	agent_dto "github.com/devin/oh-my-workbench/api/internal/domain/dto/agent"
+	agent_resp "github.com/devin/oh-my-workbench/api/internal/domain/resp/agent"
 	"github.com/devin/oh-my-workbench/api/internal/repository"
 	"github.com/devin/oh-my-workbench/api/internal/service/agent/mapping"
 )
@@ -38,56 +39,46 @@ type storedEventPayload struct {
 	PlanReady    bool   `json:"planReady,omitempty"`
 	PlanStep     int    `json:"step,omitempty"`
 	StepStatus   string `json:"stepStatus,omitempty"`
+	// Usage 只出现在终态事件中，让页面无需重新拉取快照即可更新用量。
+	Usage *agent_resp.UsageResponse `json:"usage,omitempty"`
 }
 
-// runExecutor 负责单次 Run 的后台执行、流式事件落盘、唤醒 SSE 订阅者与终态收敛。
+// runExecutor 是进程内唯一的 Run 调度与执行者：按并发上限排队启动 Run，
+// 负责流式事件落盘、唤醒 SSE 订阅者、终态收敛及启动时的遗留恢复。调度方法见 scheduler.go。
 type runExecutor struct {
 	repository *repository.Store
 	runtime    agent_dto.RunRuntime
 	hub        *eventHub
 	approvals  *approvalHub
-	mu         sync.Mutex
-	activeRuns map[int64]struct{}
+
+	// ctx 覆盖全部执行中的 Run，进程关闭时取消，使 Run 以 interrupted 收敛而不是被直接杀掉。
+	ctx  context.Context
+	stop context.CancelFunc
+	wg   sync.WaitGroup
+
+	mu      sync.Mutex
+	limit   int
+	running int
+	closed  bool
+	queue   []int64
+	slots   map[int64]*runSlot
 }
 
-// track 登记当前进程正在执行的 Run，避免长任务被僵尸回收逻辑误杀。
-func (e *runExecutor) track(runID int64) {
-	e.mu.Lock()
-	if e.activeRuns == nil {
-		e.activeRuns = make(map[int64]struct{})
-	}
-	e.activeRuns[runID] = struct{}{}
-	e.mu.Unlock()
-}
-
-// untrack 在 Run 执行结束时移除内存活跃登记。
-func (e *runExecutor) untrack(runID int64) {
-	e.mu.Lock()
-	delete(e.activeRuns, runID)
-	e.mu.Unlock()
-}
-
-// isRunning 判断指定 Run 是否仍在当前进程中活跃执行。
-func (e *runExecutor) isRunning(runID int64) bool {
-	e.mu.Lock()
-	_, ok := e.activeRuns[runID]
-	e.mu.Unlock()
-	return ok
-}
-
-// execute 后台驱动一次已持久化的 Run 走完完整生命周期，脱离客户端 HTTP 取消影响。
-func (e *runExecutor) execute(ctx context.Context, sessionID, runID, assistantID int64, input agent_dto.RunInput) {
-	e.track(runID)
-	defer e.untrack(runID)
-
-	runCtx := context.WithoutCancel(ctx)
+// execute 驱动一次已持久化的 Run 走完完整生命周期；ctx 来自调度器而非 HTTP 请求。
+func (e *runExecutor) execute(ctx context.Context, job runJob) {
+	sessionID, runID, assistantID, input := job.sessionID, job.runID, job.assistantID, job.input
+	runCtx := ctx
 	var cancel context.CancelFunc
 	if !input.Deadline.IsZero() {
 		runCtx, cancel = context.WithDeadline(runCtx, input.Deadline.Add(runFinishGrace))
 		defer cancel()
 	}
 
-	acc := runAccumulator{planMode: input.PlanMode, planStepStates: make([]string, len(input.PlanSteps))}
+	acc := runAccumulator{
+		planMode:       input.PlanMode,
+		planStepStates: make([]string, len(input.PlanSteps)),
+		usage:          runUsage{ModelConfigID: input.Model.ModelConfigID},
+	}
 	var pending strings.Builder
 	lastFlush := time.Now()
 	assistantIDStr := strconv.FormatInt(assistantID, 10)
@@ -121,6 +112,9 @@ func (e *runExecutor) execute(ctx context.Context, sessionID, runID, assistantID
 				return err
 			}
 			switch event.Type {
+			case agent_domain.RuntimeEventStarted:
+				// Runtime 在注册取消句柄后才发 started；此前到达的停止请求在这里补发。
+				e.forwardCancel(runID)
 			case agent_domain.RuntimeEventPlanStep:
 				return e.appendEvent(runCtx, sessionID, runID, agent_domain.SSEEventPlanStep, storedEventPayload{
 					MessageID: assistantIDStr, PlanStep: event.PlanStep, StepStatus: event.StepStatus,
@@ -221,6 +215,12 @@ func (e *runExecutor) recoverStaleRun(ctx context.Context, sessionID int64) erro
 	if time.Since(active.CreatedAt) < orphanedRunGrace {
 		return nil
 	}
+	return e.interruptOrphan(ctx, *active)
+}
+
+// interruptOrphan 回放已提交事件重建遗留 Run 的部分输出，并以 interrupted 原子写回终态。
+func (e *runExecutor) interruptOrphan(ctx context.Context, active repository.AgentRun) error {
+	sessionID := active.SessionID
 	var request storedRunRequest
 	if err := json.Unmarshal(active.Request, &request); err != nil {
 		return err
@@ -277,6 +277,7 @@ func (e *runExecutor) finishRun(ctx context.Context, sessionID, runID, assistant
 		ErrorCode:    acc.errorCode,
 		DurationMs:   durationMs,
 		PlanReady:    planReady,
+		Usage:        acc.usage.response(),
 	})
 	if err != nil {
 		return err

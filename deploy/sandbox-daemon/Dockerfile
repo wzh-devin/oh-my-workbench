@@ -13,11 +13,12 @@ RUN --mount=type=cache,target=/go/pkg/mod \
     go build -trimpath -ldflags="-s -w" -o /out/sandbox-daemon .
 
 FROM debian:bookworm-slim
+COPY --from=node:22-bookworm-slim /usr/local/bin/node /usr/local/bin/node
 RUN apt-get update && apt-get install -y --no-install-recommends \
       bash ca-certificates curl git ripgrep python3 python3-pip \
     && rm -rf /var/lib/apt/lists/* \
     && groupadd -g 1000 sandbox && useradd -m -u 1000 -g 1000 -s /bin/bash sandbox \
-    && install -d -o 1000 -g 1000 -m 0750 /workspace
+    && install -d -o 1000 -g 1000 -m 0750 /workspace /var/lib/omw/jobs
 
 COPY --from=build /out/sandbox-daemon /usr/local/bin/sandbox-daemon
 

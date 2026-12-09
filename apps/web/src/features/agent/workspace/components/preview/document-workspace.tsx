@@ -54,7 +54,7 @@ export function DocumentWorkspace({
 }) {
   const {
     active,
-    live,
+    resolvedWorkspaceId,
     dispatch,
     previewReference,
     setDocumentOpen,
@@ -68,14 +68,6 @@ export function DocumentWorkspace({
   const filesToggle = useRef<HTMLButtonElement>(null)
   const readController = useRef<AbortController | null>(null)
   const mobile = useIsMobile()
-  const resolvedWorkspaceId =
-    (active?.saved && live.sessionId === active.id
-      ? live.workspaceId
-      : undefined) ||
-    (active?.workspaceId && active.workspaceId !== "default"
-      ? active.workspaceId
-      : undefined)
-
   useEffect(() => () => readController.current?.abort(), [])
 
   const localFiles = useMemo(

@@ -13,7 +13,7 @@ const paramsSchema = Type.Object({
   }),
 })
 
-/** 新建或明确要求的全文替换；局部修改使用 edit_file 节省上下文。 */
+/** 创建文本文件，或按请求原子替换全文。 */
 export function writeFile(
   storage: WorkspaceStorageClient
 ): AgentTool<typeof paramsSchema> {
@@ -21,7 +21,7 @@ export function writeFile(
     name: WORKSPACE_TOOL_NAME.WRITE_FILE,
     label: "写入文件",
     description:
-      "Create or fully replace a text file of up to 2 MiB without starting a sandbox. Creates parent directories and replaces the file atomically. Prefer edit_file for changes to part of an existing file.",
+      "Create or fully replace a text file of up to 2 MiB without starting a sandbox. Creates parent directories and replaces the file atomically. Use apply_patch for focused edits.",
     parameters: paramsSchema,
     executionMode: "sequential",
     async execute(_toolCallId, params, signal) {

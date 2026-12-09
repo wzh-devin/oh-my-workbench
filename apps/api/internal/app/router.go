@@ -9,7 +9,6 @@ import (
 
 	"github.com/gin-gonic/gin"
 
-	agent_dto "github.com/devin/oh-my-workbench/api/internal/domain/dto/agent"
 	"github.com/devin/oh-my-workbench/api/internal/platform/logging"
 	"github.com/devin/oh-my-workbench/api/internal/repository"
 	agent_router "github.com/devin/oh-my-workbench/api/internal/router/agent"
@@ -33,7 +32,7 @@ import (
 	"github.com/devin/oh-my-workbench/api/internal/shared/response"
 )
 
-func newRouter(repos *repository.Store, mailService *mail_service.Service, proxySettings *settings_service.ProxyService, systemSettings *settings_service.SystemService, signingKey string, agentService *agent_service.Service, runRuntime agent_dto.RunRuntime, workspaceService *workspace_service.Service, workspaceRuntime agent_chat.WorkspaceRuntimeConfig, assetServices ...*asset_service.Service) (*gin.Engine, error) {
+func newRouter(repos *repository.Store, mailService *mail_service.Service, proxySettings *settings_service.ProxyService, systemSettings *settings_service.SystemService, signingKey string, agentService *agent_service.Service, chatService *agent_chat.Service, workspaceService *workspace_service.Service, assetServices ...*asset_service.Service) (*gin.Engine, error) {
 	accountService := auth_service.NewService(repos, signingKey)
 	accountRouter := auth_router.NewRouter(accountService)
 	r := gin.New()
@@ -60,7 +59,6 @@ func newRouter(repos *repository.Store, mailService *mail_service.Service, proxy
 	})
 	accountRouter.RegisterRoutes(api.Group("/auth"))
 	agent_router.NewRouter(agentService).RegisterRoutes(api.Group("/agent", accountRouter.RequireSession))
-	chatService := agent_chat.NewService(repos, agentService, runRuntime).WithWorkspaceRuntime(workspaceRuntime)
 	agent_router.NewChatRouter(chatService).RegisterRoutes(api.Group("/agent", accountRouter.RequireSession))
 	if workspaceService != nil {
 		agent_router.NewWorkspaceRouter(workspaceService).RegisterRoutes(api.Group("/agent", accountRouter.RequireSession))

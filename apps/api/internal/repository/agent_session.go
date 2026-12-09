@@ -104,16 +104,14 @@ func (r *AgentSessionRepository) CreateOrGet(
 	}
 
 	// 请求已经存在，读取之前的会话
-	var existing AgentSession
-	err := r.db.WithContext(ctx).Where(
-		"create_request_id = ?",
-		record.CreateRequestID,
-	).Take(&existing).Error
-	if err != nil {
-		return AgentSession{}, err
-	}
+	return r.GetByRequestID(ctx, record.CreateRequestID)
+}
 
-	return existing, nil
+// GetByRequestID recovers a successful session creation even if the workspace selection has changed.
+func (r *AgentSessionRepository) GetByRequestID(ctx context.Context, id string) (AgentSession, error) {
+	var record AgentSession
+	err := r.db.WithContext(ctx).Where("create_request_id = ?", id).Take(&record).Error
+	return record, agentStorageError(err)
 }
 
 func (p sessionCursorPosition) Valid() bool {
@@ -126,15 +124,16 @@ func (r *AgentSessionRepository) List(
 	limit int,
 	token string,
 ) ([]AgentSession, string, error) {
-	return r.ListByArchived(ctx, limit, token, false)
+	return r.Search(ctx, limit, token, false, "")
 }
 
-// ListByArchived 按归档状态过滤并按更新时间倒序游标分页查询会话。
-func (r *AgentSessionRepository) ListByArchived(
+// Search pages sessions by archive status and optionally matches literal text in titles.
+func (r *AgentSessionRepository) Search(
 	ctx context.Context,
 	limit int,
 	token string,
 	archived bool,
+	keyword string,
 ) ([]AgentSession, string, error) {
 	query := r.db.Model(&AgentSession{})
 	scope := "pg:agent.sessions:active:updated_at-desc:id-desc"
@@ -143,6 +142,16 @@ func (r *AgentSessionRepository) ListByArchived(
 		scope = "pg:agent.sessions:archived:updated_at-desc:id-desc"
 	} else {
 		query = query.Where("archived_at IS NULL")
+		if keyword == "" {
+			// 未搜索时侧栏只展示活跃工作区下的会话，避免已归档或解除关联工作区的会话占满分页并触发无效的“加载更多”。
+			query = query.Where(
+				"workspace_id IS NOT NULL AND EXISTS (SELECT 1 FROM omw_agent_workspace w WHERE w.id = omw_agent_session.workspace_id AND w.archived_at IS NULL)",
+			)
+		}
+	}
+	if keyword != "" {
+		query = query.Where("strpos(lower(title), lower(?)) > 0", keyword)
+		scope += ":" + keyword
 	}
 	query = query.Order("updated_at DESC").Order("id DESC")
 

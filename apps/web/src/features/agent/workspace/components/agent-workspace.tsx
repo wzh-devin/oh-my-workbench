@@ -29,16 +29,16 @@ import { AgentSidebar, type SidebarSessionItem } from "./agent-sidebar"
 import { DocumentWorkspace } from "./preview/document-workspace"
 import { AgentResources } from "./preview/agent-resources"
 import { AgentChangesPreview } from "./preview/agent-changes-preview"
+import { AgentServiceDetails } from "./preview/agent-service-details"
 import { DetailPanel } from "@/components/app-shell/detail-panel"
 import { AgentPreviewDrawer } from "./preview/agent-preview-drawer"
 import type { AgentRepositoryChanges } from "../model/resources"
 import { useAgentWorkspace } from "../hooks/agent-provider"
 import { useWorkspaceFiles } from "../hooks/use-workspace-files"
-import {
-  DRAFT_SESSION_ID,
-  type AgentReference,
-} from "../model/agent-state"
+import { useWorkspaceServices } from "../hooks/use-workspace-services"
+import { DRAFT_SESSION_ID, type AgentReference } from "../model/agent-state"
 import { chatApi } from "../api/chat-api"
+import { workspaceApi, type WorkspaceService } from "../api/workspace-api"
 import { useSessionHistory } from "../hooks/use-session-history"
 
 const resourcesWidth = () => 320
@@ -49,15 +49,17 @@ export function AgentWorkspace() {
     state,
     active,
     live,
+    resolvedWorkspaceId,
+    workspaces,
     dispatch,
     newSession,
     openSession,
     creating,
     documentOpen,
     setDocumentOpen,
-    previewReference,
     openPreview,
     openChanges: openRepository,
+    openService: openServiceTab,
     previewTabs,
     activePreview,
     selectPreview,
@@ -70,6 +72,7 @@ export function AgentWorkspace() {
   const { sessionId: routeSessionId } = useParams<{ sessionId?: string }>()
   const navigate = useNavigate()
   const history = useSessionHistory()
+  const { search, setSearch } = history
   const prevRouteSessionId = useRef<string | undefined>(routeSessionId)
   const routeSyncRef = useRef({
     active,
@@ -106,8 +109,7 @@ export function AgentWorkspace() {
             title: known?.title ?? "加载中…",
             ...(known?.workspaceId ? { workspaceId: known.workspaceId } : {}),
           },
-          "opened",
-          known?.workspaceId
+          "opened"
         )
       }
       return
@@ -117,39 +119,36 @@ export function AgentWorkspace() {
       sync.clearPreview()
     }
   }, [routeSessionId])
-  const [search, setSearch] = useState("")
   const [filesOpenSession, setFilesOpenSession] = useState<string | null>(null)
   const filesOpen = Boolean(active && filesOpenSession === active.id)
   const setFilesOpen = (open: boolean) =>
     setFilesOpenSession(open ? (active?.id ?? null) : null)
-  const resolvedWorkspaceId =
-    (active?.saved && live.sessionId === active.id
-      ? live.workspaceId
-      : undefined) ||
-    (active?.workspaceId && active.workspaceId !== "default"
-      ? active.workspaceId
-      : undefined)
   const workspaceTree = useWorkspaceFiles(
     resolvedWorkspaceId,
     filesOpen && documentOpen
   )
+  const retryWorkspaceFiles = workspaceTree.retry
   const prevActiveRunId = useRef<string | undefined>(live.activeRun?.id)
   useEffect(() => {
     const currentRunId = live.activeRun?.id
     if (prevActiveRunId.current && !currentRunId && filesOpen && documentOpen) {
-      workspaceTree.retry()
+      retryWorkspaceFiles()
     }
     prevActiveRunId.current = currentRunId
-  }, [live.activeRun?.id, filesOpen, documentOpen, workspaceTree.retry])
+  }, [live.activeRun?.id, filesOpen, documentOpen, retryWorkspaceFiles])
   const [resourcesSession, setResourcesSession] = useState<string | null>(null)
   const resourcesOpen = Boolean(active && resourcesSession === active.id)
   const setResourcesOpen = (open: boolean) =>
     setResourcesSession(open ? (active?.id ?? null) : null)
   const changes =
     activePreview?.kind === "changes" ? activePreview.repository : null
+  const activeServiceTab =
+    activePreview?.kind === "service" ? activePreview : null
   const drawerTrigger = useRef<HTMLButtonElement>(null)
   const workspaceTrigger = useRef<HTMLButtonElement>(null)
   const previewTrigger = useRef<HTMLElement | null>(null)
+  const resourceRead = useRef<AbortController | null>(null)
+  useEffect(() => () => resourceRead.current?.abort(), [active?.id])
   const { setOpenMobile } = useSidebar()
   const isMobile = useIsMobile()
   const listed = new Set(history.sessions.map((session) => session.id))
@@ -159,10 +158,10 @@ export function AgentWorkspace() {
     ...state.sessions.filter(
       (session) => session.saved === "created" && !listed.has(session.id)
     ),
-    ...history.sessions.map(
-      (record) =>
-        state.sessions.find((session) => session.id === record.id) ?? record
-    ),
+    ...history.sessions.map((record) => ({
+      ...state.sessions.find((session) => session.id === record.id),
+      ...record,
+    })),
     ...state.sessions.filter(
       (session) => !session.saved && session.id !== DRAFT_SESSION_ID
     ),
@@ -219,6 +218,32 @@ export function AgentWorkspace() {
         : null
     openPreview(reference)
   }
+  /** Loads a stored text source before opening the same preview used by conversation attachments. */
+  const previewResource = (reference: AgentReference) => {
+    resourceRead.current?.abort()
+    if (
+      reference.kind !== "file" ||
+      reference.content ||
+      reference.previewUrl ||
+      !reference.workspacePath ||
+      !resolvedWorkspaceId
+    ) {
+      preview(reference)
+      return
+    }
+    const controller = new AbortController()
+    resourceRead.current = controller
+    void workspaceApi
+      .readFile(resolvedWorkspaceId, reference.workspacePath, controller.signal)
+      .then(
+        (content) => {
+          if (!controller.signal.aborted) preview({ ...reference, content })
+        },
+        (cause: Error) => {
+          if (!controller.signal.aborted) toast.error(cause.message)
+        }
+      )
+  }
   const openDocument = () => {
     previewTrigger.current = null
     openPreview(null)
@@ -239,6 +264,7 @@ export function AgentWorkspace() {
   }
 
   const closeResources = () => {
+    resourceRead.current?.abort()
     setResourcesOpen(false)
     workspaceTrigger.current?.focus()
   }
@@ -249,12 +275,50 @@ export function AgentWorkspace() {
         : null
     openRepository(repository)
   }
-  const resources = active && (
+  const serviceWorkspace = workspaces.find(
+    (item) => item.id === resolvedWorkspaceId
+  )
+  const shouldWatchServices = Boolean(
+    active?.saved &&
+      serviceWorkspace?.id &&
+      (resourcesOpen || (showDocument && Boolean(activeServiceTab)))
+  )
+  const workspaceServices = useWorkspaceServices(
+    serviceWorkspace?.id,
+    active?.saved ? active.id : undefined,
+    shouldWatchServices
+  )
+  const activeService = activeServiceTab
+    ? (workspaceServices.services.find(
+        (item) => item.jobId === activeServiceTab.service.jobId
+      ) ?? activeServiceTab.service)
+    : null
+  const openService = (service: WorkspaceService) => {
+    if (!serviceWorkspace?.id) return
+    previewTrigger.current =
+      document.activeElement instanceof HTMLElement
+        ? document.activeElement
+        : null
+    openServiceTab(serviceWorkspace.id, service)
+  }
+  const handleKillService = (jobId: string) => {
+    workspaceServices.removeService(jobId)
+    closePreview(`service:${jobId}`)
+  }
+  const resources = active?.saved && resourcesOpen && !showDocument && (
     <AgentResources
+      key={`${active.id}:${serviceWorkspace?.id ?? ""}`}
       session={active}
-      onPreview={preview}
+      workspaceId={serviceWorkspace?.id}
+      liveMessages={live.sessionId === active.id ? live.messages : undefined}
+      services={workspaceServices.services}
+      servicesError={workspaceServices.error}
+      onRefreshServices={workspaceServices.refresh}
+      onKillService={handleKillService}
+      onPreview={previewResource}
       onOpenDocument={openDocument}
       onOpenChanges={openChanges}
+      onOpenService={openService}
       onClose={closeResources}
     />
   )
@@ -290,6 +354,16 @@ export function AgentWorkspace() {
               content: file.contents,
             })
           }
+        />
+      ) : activeServiceTab && activeService ? (
+        <AgentServiceDetails
+          key={`${activeServiceTab.workspaceId}:${activeService.jobId}`}
+          workspaceId={activeServiceTab.workspaceId}
+          service={activeService}
+          statusError={workspaceServices.error}
+          onChange={workspaceServices.refresh}
+          onKilled={handleKillService}
+          onClose={closeDocument}
         />
       ) : (
         <DocumentWorkspace
@@ -342,7 +416,7 @@ export function AgentWorkspace() {
         />
       </InnerPanel>
       <HeaderActions>
-        {active && active.saved && (
+        {active?.saved && (
           <Button
             ref={workspaceTrigger}
             type="button"
@@ -438,16 +512,21 @@ export function AgentWorkspace() {
         {!isMobile && (
           <SidePanel
             id="agent-resources"
-            label="资料区域"
+            label="会话资料"
             open={resourcesOpen && !showDocument}
             initialWidth={resourcesWidth}
             minWidth={320}
             minMainWidth={0}
           >
             <div
-              className="flex min-h-0 flex-1 flex-col overflow-y-auto p-3"
+              className="flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto p-3"
               onKeyDown={(event) => {
-                if (event.key === "Escape") {
+                if (
+                  event.key === "Escape" &&
+                  !event.defaultPrevented &&
+                  event.target instanceof Node &&
+                  event.currentTarget.contains(event.target)
+                ) {
                   event.preventDefault()
                   closeResources()
                 }
@@ -474,7 +553,13 @@ export function AgentWorkspace() {
             className="gap-0 data-[side=right]:w-full"
           >
             <SheetTitle className="sr-only">
-              {showDocument ? (changes ? "代码变更" : "文件预览") : "会话资料"}
+              {showDocument
+                ? changes
+                  ? "代码变更"
+                  : activeServiceTab
+                    ? "服务详情"
+                    : "文件预览"
+                : "会话资料"}
             </SheetTitle>
             {showDocument ? (
               previewContent

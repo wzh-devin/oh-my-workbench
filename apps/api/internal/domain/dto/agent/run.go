@@ -5,15 +5,23 @@ import (
 	"time"
 )
 
+// ContextPart 是发送给 Runtime 的一个历史片段；Tool* 字段仅在 Type 为 tool_call 时有效，且为有界摘录。
 type ContextPart struct {
-	Type string
-	Text string
+	Type       string
+	Text       string
+	ToolName   string
+	ArgsJSON   string
+	Output     string
+	IsError    bool
+	ToolStatus string
 }
 
+// ContextMessage 是一条历史或当前消息；Status 记录历史助手消息的终态，供 Runtime 标注未正常完成的轮次。
 type ContextMessage struct {
-	ID    string
-	Role  string
-	Parts []ContextPart
+	ID     string
+	Role   string
+	Status string
+	Parts  []ContextPart
 }
 
 // WorkspaceBinding 携带单次 Run 绑定的工作区文件面与可选直连沙箱信息。
@@ -55,17 +63,19 @@ type RunEvent struct {
 	OutputTokens int64
 	CacheRead    int64
 	CacheWrite   int64
-	FinishReason string
-	Code         string
-	Message      string
-	ToolCallID   string
-	ToolName     string
-	ToolArgs     string
-	ToolChunk    string
-	ToolOutput   string
-	ToolIsError  bool
-	PlanStep     int
-	StepStatus   string
+	// ContextWindow 是 Runtime 本次模型调用使用的上下文窗口，0 表示旧版 Runtime 未提供。
+	ContextWindow int64
+	FinishReason  string
+	Code          string
+	Message       string
+	ToolCallID    string
+	ToolName      string
+	ToolArgs      string
+	ToolChunk     string
+	ToolOutput    string
+	ToolIsError   bool
+	PlanStep      int
+	StepStatus    string
 }
 
 type RunRuntime interface {

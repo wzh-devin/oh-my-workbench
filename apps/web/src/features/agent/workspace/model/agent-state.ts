@@ -1,9 +1,14 @@
 import { z } from "zod"
-import { WORKSPACE_TOOL_NAME } from "@workbench/agent-tools/enums"
+import { JOB_STATUS, WORKSPACE_TOOL_NAME } from "@workbench/agent-tools/enums"
 import type { ToolPart } from "@/components/ai-elements/tool"
 
 /** 工具过程与审批卡共用显示名称。 */
 export const TOOL_TITLES: Record<string, string> = {
+  [WORKSPACE_TOOL_NAME.READ]: "读取",
+  [WORKSPACE_TOOL_NAME.READ_IMAGE]: "读取图片",
+  [WORKSPACE_TOOL_NAME.SEARCH]: "搜索工作区",
+  [WORKSPACE_TOOL_NAME.APPLY_PATCH]: "应用补丁",
+  [WORKSPACE_TOOL_NAME.JOB]: "后台任务",
   [WORKSPACE_TOOL_NAME.LIST_FILES]: "列出目录",
   [WORKSPACE_TOOL_NAME.READ_FILE]: "读取文件",
   [WORKSPACE_TOOL_NAME.WRITE_FILE]: "写入文件",
@@ -124,6 +129,19 @@ export type AgentToolOutput = {
 }
 
 /** 面向后端接口的标准工具调用结构，供通用工具调用行组件消费。 */
+export type JobStatus = (typeof JOB_STATUS)[keyof typeof JOB_STATUS]
+/** Labels describe the command at the time its tool call returned. */
+export const JOB_STATUS_LABEL: Record<JobStatus, string> = {
+  [JOB_STATUS.STARTING]: "启动中",
+  [JOB_STATUS.RUNNING]: "已转入后台",
+  [JOB_STATUS.PAUSED]: "已暂停",
+  [JOB_STATUS.COMPLETED]: "成功",
+  [JOB_STATUS.FAILED]: "失败",
+  [JOB_STATUS.TIMED_OUT]: "已超时",
+  [JOB_STATUS.INTERRUPTED]: "已中断",
+  [JOB_STATUS.CANCELLED]: "已取消",
+}
+
 export type AgentToolCall = {
   id: string
   name: string
@@ -133,6 +151,7 @@ export type AgentToolCall = {
   argsJson?: string
   /** 执行命令类工具的完整原始命令，供终端卡片展示与复制。 */
   command?: string
+  jobStatus?: JobStatus
   state: ToolPart["state"]
   output?: AgentToolOutput
   readFile?: { name: string; content: string; partial?: boolean }
@@ -163,7 +182,6 @@ export const createSession = (id: string): AgentSession => ({
   model: "",
   reasoningEffort: "medium",
   approvalMode: "ask",
-  workspaceId: "default",
   references: [],
   messages: [],
   document: null,
@@ -193,7 +211,7 @@ type AgentAction =
     }
   | { type: "select" | "delete" | "pin"; id: string }
   | {
-      type: "draft" | "model" | "document" | "workspace"
+      type: "draft" | "model" | "document"
       id: string
       value: string
     }
@@ -306,8 +324,6 @@ export const agentReducer = (
           return { ...session, reasoningEffort: action.value }
         case "approvalMode":
           return { ...session, approvalMode: action.value }
-        case "workspace":
-          return { ...session, workspaceId: action.value }
         case "pin":
           return { ...session, pinned: !session.pinned }
         case "planMode":

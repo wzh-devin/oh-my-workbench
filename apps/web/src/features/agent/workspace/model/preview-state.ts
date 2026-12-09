@@ -1,5 +1,6 @@
 import type { AgentReference } from "./agent-state"
 import type { AgentRepositoryChanges } from "./resources"
+import type { WorkspaceService } from "../api/workspace-api"
 
 export type AgentPreviewTab =
   | {
@@ -13,6 +14,12 @@ export type AgentPreviewTab =
       kind: "changes"
       repository: AgentRepositoryChanges
       path?: string
+    }
+  | {
+      id: string
+      kind: "service"
+      workspaceId: string
+      service: WorkspaceService
     }
 
 type PreviewState = { tabs: AgentPreviewTab[]; activeId: string; open: boolean }

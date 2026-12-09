@@ -80,6 +80,20 @@ func (s *Service) Get(ctx context.Context, id int64) (repository.AgentWorkspace,
 	return s.store.AgentWorkspace.Get(ctx, id)
 }
 
+// SetDefault designates one active workspace without creating or moving any sessions.
+func (s *Service) SetDefault(ctx context.Context, id int64, version int) error {
+	return s.store.AgentWorkspace.Write(ctx, func(tx *repository.Store) error {
+		ok, err := tx.AgentWorkspace.SetDefault(ctx, id, version)
+		if err != nil {
+			return err
+		}
+		if !ok {
+			return ErrVersionConflict
+		}
+		return nil
+	})
+}
+
 // Create 先通知 workspace-storage 初始化目录，再落库；落库失败时自动回滚清理远端目录。
 func (s *Service) Create(ctx context.Context, name string) (repository.AgentWorkspace, error) {
 	trimmedName := strings.TrimSpace(name)
@@ -159,14 +173,6 @@ func (s *Service) Archive(ctx context.Context, id int64, expectedVersion int) (r
 		return record, nil
 	}
 
-	// 归档后暂停占用计算资源，但绝不清理 workspace-storage 中的用户文件
-	if s.sandbox != nil {
-		wsKey := strconv.FormatInt(id, 10)
-		if relErr := s.sandbox.Release(ctx, wsKey); relErr != nil {
-			slog.Warn("failed to release sandbox when archiving workspace", "workspace_id", id, "error", relErr)
-		}
-	}
-
 	now := time.Now().UTC()
 	ok, err := s.store.AgentWorkspace.SetArchived(ctx, id, expectedVersion, &now, now)
 	if err != nil {
@@ -174,6 +180,14 @@ func (s *Service) Archive(ctx context.Context, id int64, expectedVersion int) (r
 	}
 	if !ok {
 		return repository.AgentWorkspace{}, ErrVersionConflict
+	}
+	// A stale archive must never stop the live services of a workspace that stayed active.
+	if s.sandbox != nil {
+		releaseCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 10*time.Second)
+		defer cancel()
+		if relErr := s.sandbox.Release(releaseCtx, strconv.FormatInt(id, 10)); relErr != nil {
+			slog.Warn("failed to release sandbox when archiving workspace", "workspace_id", id, "error", relErr)
+		}
 	}
 	record.ArchivedAt = &now
 	record.UpdatedAt = now
@@ -220,6 +234,9 @@ func (s *Service) Delete(ctx context.Context, id int64, expectedVersion int) err
 	}
 	if record.ArchivedAt == nil {
 		return ErrWorkspaceNotArchived
+	}
+	if record.Version != expectedVersion {
+		return ErrVersionConflict
 	}
 
 	// 先销毁可能运行中的临时沙箱，避免容器持有目录句柄期间删除文件

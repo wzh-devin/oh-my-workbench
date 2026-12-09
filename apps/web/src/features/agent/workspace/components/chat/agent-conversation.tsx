@@ -43,8 +43,9 @@ import {
   getToolGroupActivity,
   partitionMessageTimeline,
 } from "./agent-tool-call"
-import type { ChatMessagePart } from "../../api/chat-api"
+import type { ChatMessagePart, ChatUsage } from "../../api/chat-api"
 import { workspaceApi } from "../../api/workspace-api"
+import { projectMessageReferences } from "../../model/resources"
 import { AgentTurnMinimap } from "./agent-turn-minimap"
 import { useAgentWorkspace } from "../../hooks/agent-provider"
 import {
@@ -95,17 +96,23 @@ const STARTERS = [
   },
 ]
 
+/** Maps current and historical tool names to the existing conversation icons. */
 function resolveToolIcon(name: string) {
   switch (name) {
     case WORKSPACE_TOOL_NAME.LIST_FILES:
       return FolderIcon
+    case WORKSPACE_TOOL_NAME.READ:
+    case WORKSPACE_TOOL_NAME.READ_IMAGE:
+    case WORKSPACE_TOOL_NAME.SEARCH:
     case WORKSPACE_TOOL_NAME.READ_FILE:
       return FileTextIcon
     case WORKSPACE_TOOL_NAME.WRITE_FILE:
+    case WORKSPACE_TOOL_NAME.APPLY_PATCH:
     case WORKSPACE_TOOL_NAME.EDIT_FILE:
       return FilePenLineIcon
     case WORKSPACE_TOOL_NAME.DELETE_FILE:
       return Trash2Icon
+    case WORKSPACE_TOOL_NAME.JOB:
     case WORKSPACE_TOOL_NAME.RUN_COMMAND:
       return TerminalIcon
     case WORKSPACE_TOOL_NAME.OFFICE_PARSE:
@@ -113,51 +120,6 @@ function resolveToolIcon(name: string) {
     default:
       return WrenchIcon
   }
-}
-
-const IMAGE_EXT_RE = /\.(png|jpe?g|webp|gif)$/i
-
-/** 将服务端消息的结构化 file / page_reference 片段投影为气泡展示用的附件引用列表。 */
-function projectMessageReferences(
-  messageId: string,
-  parts: readonly ChatMessagePart[],
-  workspaceId?: string
-): AgentReference[] {
-  const refs: AgentReference[] = []
-  parts.forEach((part, index) => {
-    if (part.type === "file" && part.name) {
-      const isImage =
-        Boolean(part.mediaType?.startsWith("image/")) ||
-        IMAGE_EXT_RE.test(part.name)
-      const previewUrl =
-        isImage && part.path && workspaceId
-          ? workspaceApi.rawFileUrl(workspaceId, part.path)
-          : undefined
-      refs.push({
-        id: `${messageId}:file:${index}`,
-        kind: "file",
-        name: part.name,
-        content: part.text ?? "",
-        mediaType: part.mediaType ?? (isImage ? "image/png" : undefined),
-        previewUrl,
-        workspacePath: part.path,
-        size: part.size,
-      })
-    } else if (
-      part.type === "page_reference" &&
-      part.name &&
-      part.href &&
-      /^\/(todos|mail|notes|assets|workflows)(?:[/?]|$)/.test(part.href)
-    ) {
-      refs.push({
-        id: `${messageId}:page:${index}`,
-        kind: "page",
-        name: part.name,
-        href: part.href,
-      })
-    }
-  })
-  return refs
 }
 
 /** 页面与侧栏共用会话；侧栏只收紧展示，不复制任务和附件状态。 */
@@ -170,23 +132,19 @@ export function AgentConversation({
   onOpenDocument: () => void
   compact?: boolean
 }) {
-  const { active, dispatch, live } = useAgentWorkspace()
+  const { active, dispatch, live, resolvedWorkspaceId } = useAgentWorkspace()
   const reduced = Boolean(useReducedMotion())
   const input = useRef<HTMLTextAreaElement>(null)
   const surface = useRef<HTMLDivElement>(null)
   const conversationRef = useRef<StickToBottomContext>(null)
   const isLiveSession = active?.saved && live.sessionId === active.id
-  const resolvedWorkspaceId =
-    (isLiveSession ? live.workspaceId : undefined) ||
-    (active?.workspaceId && active.workspaceId !== "default"
-      ? active.workspaceId
-      : undefined)
   const messages: (AgentMessage & {
     status?: string
     durationMs?: number
     rawParts?: ChatMessagePart[]
     isPlan?: boolean
     errorCode?: string
+    usage?: ChatUsage
   })[] =
     isLiveSession
       ? live.messages.map((message) => ({
@@ -206,6 +164,7 @@ export function AgentConversation({
           rawParts: message.parts,
           isPlan: message.isPlan ?? (message.runId === live.pendingPlanRunId),
           errorCode: message.errorCode,
+          usage: message.usage,
         }))
       : (active?.messages ?? [])
   const count = messages.length
@@ -593,6 +552,7 @@ export function AgentConversation({
                             <AgentMessageActions
                               message={message}
                               text={copyText}
+                              usage={message.usage}
                               allowBranch={!active.saved}
                             />
                           )}

@@ -130,6 +130,21 @@ func positiveInt(value Config, key string) (int64, error) {
 	return number, nil
 }
 
+// ContextLimit 返回模型配置声明的 limits.context；未声明或配置无法解析时返回 0（窗口未知）。
+// 已保存的配置都经过 ValidateModel，因此不会出现非正数。
+func ContextLimit(raw json.RawMessage) int64 {
+	value, err := jsonconfig.Parse(raw)
+	if err != nil {
+		return 0
+	}
+	limits, err := optionalObject(value, "limits")
+	if err != nil {
+		return 0
+	}
+	limit, _ := positiveInt(limits, "context")
+	return limit
+}
+
 func ValidateModel(modelID, name string, raw json.RawMessage) error {
 	if !validation.ValidText(modelID, 255) || strings.IndexFunc(modelID, unicode.IsSpace) >= 0 || !validation.ValidText(name, 100) {
 		return ErrInvalid

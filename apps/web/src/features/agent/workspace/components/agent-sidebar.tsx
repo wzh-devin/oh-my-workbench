@@ -40,6 +40,7 @@ import { Label } from "@/components/ui/label"
 import { Separator } from "@/components/ui/separator"
 import { Skeleton } from "@/components/ui/skeleton"
 import { Spinner } from "@/components/ui/spinner"
+import { Badge } from "@/components/reui/badge"
 import { motionTokens } from "@/components/arc/lib/motion-tokens"
 import { useAgentWorkspace } from "../hooks/agent-provider"
 import { isAgentMessageRunning, type AgentSession } from "../model/agent-state"
@@ -82,10 +83,7 @@ function SessionRow({
         size="sm"
         aria-current={isActive ? "location" : undefined}
         title={session.title}
-        className={cn(
-          innerNavRowClassName(isActive),
-          hasMenu && "pr-7"
-        )}
+        className={cn(innerNavRowClassName(isActive), hasMenu && "pr-7")}
         onClick={onSelect}
       >
         <span className="min-w-0 flex-1 truncate text-left">
@@ -163,7 +161,7 @@ export type AgentSidebarProps = {
   onLoadMoreHistory: () => void
 }
 
-/** 左侧会话栏：统一工作台菜单激活态、标题严格左对齐、支持新建与折叠工作区以及默认折叠的默认会话。 */
+/** Groups conversations by persisted workspace and keeps detached conversations searchable. */
 export function AgentSidebar({
   sessions,
   activeId,
@@ -184,11 +182,15 @@ export function AgentSidebar({
 }: AgentSidebarProps) {
   const {
     workspaces,
+    workspacesLoading,
+    workspacesError,
+    retryWorkspaces,
     selectedWorkspaceId,
     selectWorkspace,
     createWorkspace,
     archiveWorkspace,
     restoreWorkspace,
+    setDefaultWorkspace,
     creatingWorkspace,
   } = useAgentWorkspace()
   const reduced = Boolean(useReducedMotion())
@@ -196,7 +198,6 @@ export function AgentSidebar({
   const nameInputId = useId()
   const [workspacesGroupOpen, setWorkspacesGroupOpen] = useState(true)
   const [openFolders, setOpenFolders] = useState<Record<string, boolean>>({})
-  const [defaultOpen, setDefaultOpen] = useState(true)
   const [createDialogOpen, setCreateDialogOpen] = useState(false)
   const [workspaceName, setWorkspaceName] = useState("")
 
@@ -223,20 +224,24 @@ export function AgentSidebar({
   const pinnedSessions = sessions.filter((session) => session.pinned)
   const unpinnedSessions = sessions.filter((session) => !session.pinned)
 
-  const namedWorkspaces = workspaces.filter(
-    (workspace) => workspace.id !== "default"
-  )
-  const workspaceGroups = namedWorkspaces.map((workspace) => ({
+  const workspaceGroups = workspaces.map((workspace) => ({
     workspace,
     items: unpinnedSessions.filter(
       (session) => session.workspaceId === workspace.id
     ),
   }))
-  const defaultSessions = unpinnedSessions.filter(
-    (session) => !session.workspaceId || session.workspaceId === "default"
-  )
+  const workspaceIds = new Set(workspaces.map((workspace) => workspace.id))
+  const detachedResults = hasSearch
+    ? unpinnedSessions.filter(
+        (session) => !workspaceIds.has(session.workspaceId ?? "")
+      )
+    : []
 
-  const toggleFolder = (id: string, hasItems: boolean, currentlyOpen: boolean) => {
+  const toggleFolder = (
+    id: string,
+    hasItems: boolean,
+    currentlyOpen: boolean
+  ) => {
     selectWorkspace(id)
     if (!hasItems) {
       setOpenFolders((prev) => {
@@ -251,7 +256,6 @@ export function AgentSidebar({
   }
 
   const isWorkspacesExpanded = hasSearch || workspacesGroupOpen
-  const isDefaultExpanded = hasSearch || defaultOpen
 
   const handleCreateWorkspace = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault()
@@ -296,7 +300,8 @@ export function AgentSidebar({
       isActive={session.id === activeId}
       isRunning={isRunning(session)}
       onSelect={() => {
-        selectWorkspace(session.workspaceId ?? "default")
+        if (session.workspaceId && workspaceIds.has(session.workspaceId))
+          selectWorkspace(session.workspaceId)
         onSelectSession(session)
       }}
       onPin={() => onPinSession(session.id)}
@@ -311,6 +316,7 @@ export function AgentSidebar({
           <SearchIcon aria-hidden="true" className="size-3.5 shrink-0" />
           <input
             ref={searchInputRef}
+            maxLength={200}
             type="text"
             aria-label="搜索会话"
             placeholder="搜索会话…"
@@ -345,7 +351,7 @@ export function AgentSidebar({
           aria-busy={creating}
           className={innerNavRowClassName(false)}
           onClick={() => {
-            if (selectedWorkspaceId && selectedWorkspaceId !== "default") {
+            if (selectedWorkspaceId) {
               setWorkspacesGroupOpen(true)
               setOpenFolders((prev) => ({
                 ...prev,
@@ -392,12 +398,6 @@ export function AgentSidebar({
       <Separator className="my-1" />
 
       <nav aria-label="会话列表" className={styles.scroll}>
-        <div
-          className={cn(
-            styles.topSections,
-            !isDefaultExpanded && styles.topSectionsExpanded
-          )}
-        >
         <AnimatePresence initial={false}>
           {pinnedSessions.length > 0 && (
             <motion.section
@@ -414,7 +414,9 @@ export function AgentSidebar({
                       transition: { duration: motionTokens.duration.exit },
                     }
               }
-              transition={reduced ? { duration: 0 } : motionTokens.spring.smooth}
+              transition={
+                reduced ? { duration: 0 } : motionTokens.spring.smooth
+              }
             >
               <div className={styles.groupHeader}>
                 <span className="text-xs font-medium text-muted-foreground">
@@ -470,13 +472,43 @@ export function AgentSidebar({
                   reduced ? { duration: 0 } : motionTokens.spring.smooth
                 }
               >
+                {workspacesLoading && !workspaces.length && (
+                  <Skeleton
+                    role="status"
+                    aria-label="正在加载工作区"
+                    className="h-7 w-full"
+                  />
+                )}
+                {workspacesError && (
+                  <div role="alert" className="flex flex-col items-start gap-1">
+                    <p className="text-xs text-destructive">
+                      {workspacesError}
+                    </p>
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      size="sm"
+                      onClick={retryWorkspaces}
+                    >
+                      重试工作区
+                    </Button>
+                  </div>
+                )}
+                {!workspacesLoading &&
+                  !workspacesError &&
+                  !workspaces.length && (
+                    <p className="px-2 py-1 text-xs text-muted-foreground">
+                      暂无工作区
+                    </p>
+                  )}
                 {workspaceGroups.map(({ workspace, items }) => {
                   const containsActive = items.some(
                     (session) => session.id === activeId
                   )
                   const isOpen = hasSearch
                     ? items.length > 0
-                    : (openFolders[workspace.id] ?? containsActive)
+                    : (openFolders[workspace.id] ??
+                      (containsActive || workspace.isDefault))
                   const FolderGlyph = isOpen ? FolderOpenIcon : FolderIcon
                   const isSelected = selectedWorkspaceId === workspace.id
                   return (
@@ -504,6 +536,9 @@ export function AgentSidebar({
                           <span className="min-w-0 flex-1 truncate text-left">
                             {workspace.name}
                           </span>
+                          {workspace.isDefault && (
+                            <Badge variant="secondary">默认</Badge>
+                          )}
                           {items.length > 0 && (
                             <span className={styles.countMeta}>
                               {items.length}
@@ -533,6 +568,16 @@ export function AgentSidebar({
                             sideOffset={4}
                           >
                             <DropdownMenuGroup>
+                              {!workspace.isDefault && (
+                                <DropdownMenuItem
+                                  onClick={() =>
+                                    void setDefaultWorkspace(workspace)
+                                  }
+                                >
+                                  <FolderIcon aria-hidden="true" />
+                                  设为默认工作区
+                                </DropdownMenuItem>
+                              )}
                               <DropdownMenuItem
                                 onClick={() =>
                                   void handleArchiveWorkspace(workspace.id)
@@ -586,131 +631,64 @@ export function AgentSidebar({
             )}
           </AnimatePresence>
         </section>
-        </div>
-
-        <motion.section
-          layout={reduced ? false : "position"}
-          transition={reduced ? { duration: 0 } : motionTokens.spring.smooth}
-          aria-label="默认会话"
-          className={cn(
-            styles.defaultSection,
-            !isDefaultExpanded && styles.defaultSectionDocked
-          )}
-        >
-          <div className={styles.groupHeader}>
-            <button
-              type="button"
-              className={styles.groupHeaderBtn}
-              aria-expanded={isDefaultExpanded}
-              onClick={() => {
-                selectWorkspace("default")
-                setDefaultOpen((value) => !value)
-              }}
+        <div className={styles.groupBody}>
+          {detachedResults.map((session) => renderRow(session, "search"))}
+          {historyLoading && (
+            <div
+              role="status"
+              aria-label="正在加载会话"
+              className="flex flex-col gap-1.5 px-2 py-1"
             >
-              <span className="truncate">默认会话</span>
-              {defaultSessions.length > 0 && (
-                <span className={`${styles.countMeta} pr-1`}>
-                  {defaultSessions.length}
-                </span>
-              )}
-            </button>
-          </div>
-
-          <AnimatePresence initial={false}>
-            {isDefaultExpanded && (
-              <motion.div
-                key="default-sessions"
-                className={styles.defaultListScroll}
-                initial={reduced ? { opacity: 0 } : { opacity: 0, height: 0 }}
-                animate={{ opacity: 1, height: "auto" }}
-                exit={
-                  reduced
-                    ? { opacity: 0, transition: { duration: 0 } }
-                    : {
-                        opacity: 0,
-                        height: 0,
-                        transition: { duration: motionTokens.duration.exit },
-                      }
-                }
-                transition={
-                  reduced ? { duration: 0 } : motionTokens.spring.smooth
-                }
+              <Skeleton className="h-7 w-full motion-reduce:animate-none" />
+              <Skeleton className="h-7 w-4/5 motion-reduce:animate-none" />
+            </div>
+          )}
+          {historyError && (
+            <div
+              role="alert"
+              className="flex flex-col items-start gap-1 px-2 py-1"
+            >
+              <p className="text-xs text-destructive">{historyError}</p>
+              <Button
+                type="button"
+                variant="ghost"
+                size="sm"
+                onClick={onRetryHistory}
               >
-                {defaultSessions.map((session) =>
-                  renderRow(session, "default")
-                )}
-
-                {historyLoading && (
-                  <div
-                    role="status"
-                    aria-label="正在加载会话"
-                    className="flex flex-col gap-1.5 px-2 py-1"
-                  >
-                    <Skeleton className="h-7 w-full rounded-md motion-reduce:animate-none" />
-                    <Skeleton className="h-7 w-4/5 rounded-md motion-reduce:animate-none" />
-                  </div>
-                )}
-
-                {historyError && (
-                  <div
-                    role="alert"
-                    className="flex flex-col items-start gap-1 px-2 py-1"
-                  >
-                    <p className="text-xs text-destructive">{historyError}</p>
-                    <Button
-                      type="button"
-                      variant="ghost"
-                      size="sm"
-                      onClick={onRetryHistory}
-                    >
-                      重试
-                    </Button>
-                  </div>
-                )}
-
-                {hasMoreHistory && !historyLoading && !historyError && (
-                  <Button
-                    type="button"
-                    variant="ghost"
-                    size="sm"
-                    className="mt-1 justify-start text-xs text-muted-foreground"
-                    onClick={onLoadMoreHistory}
-                  >
-                    加载更多会话
-                  </Button>
-                )}
-
-                {!defaultSessions.length && !historyLoading && !historyError && (
-                  <div className="flex flex-col items-center gap-2 px-3 py-4 text-center">
-                    <p className="text-xs text-muted-foreground">
-                      {hasSearch ? "未找到匹配的会话" : "暂无默认会话"}
-                    </p>
-                    {hasSearch ? (
-                      <Button
-                        type="button"
-                        variant="ghost"
-                        size="sm"
-                        onClick={() => onSearchChange("")}
-                      >
-                        清除搜索
-                      </Button>
-                    ) : (
-                      <Button
-                        type="button"
-                        variant="ghost"
-                        size="sm"
-                        onClick={onCreate}
-                        disabled={creating}
-                      >
-                        新建会话
-                      </Button>
-                    )}
-                  </div>
-                )}
-              </motion.div>
+                重试会话
+              </Button>
+            </div>
+          )}
+          {!historyLoading && !historyError && hasMoreHistory && (
+            <Button
+              type="button"
+              variant="ghost"
+              size="sm"
+              className="justify-start text-muted-foreground"
+              onClick={onLoadMoreHistory}
+            >
+              加载更多会话
+            </Button>
+          )}
+          {hasSearch &&
+            !sessions.length &&
+            !historyLoading &&
+            !historyError && (
+              <div className="flex flex-col items-center gap-2 px-3 py-4 text-center">
+                <p className="text-xs text-muted-foreground">
+                  未找到匹配的会话
+                </p>
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="sm"
+                  onClick={() => onSearchChange("")}
+                >
+                  清除搜索
+                </Button>
+              </div>
             )}
-          </AnimatePresence>
-        </motion.section>
+        </div>
       </nav>
 
       <div className={styles.footer}>
@@ -732,7 +710,10 @@ export function AgentSidebar({
           <DialogHeader>
             <DialogTitle>新建工作区</DialogTitle>
           </DialogHeader>
-          <form onSubmit={handleCreateWorkspace} className="flex flex-col gap-4">
+          <form
+            onSubmit={handleCreateWorkspace}
+            className="flex flex-col gap-4"
+          >
             <div className="flex flex-col gap-1.5">
               <Label htmlFor={nameInputId}>工作区名称</Label>
               <Input

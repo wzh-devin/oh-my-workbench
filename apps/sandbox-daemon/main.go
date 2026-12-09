@@ -2,11 +2,14 @@ package main
 
 import (
 	"context"
+	"crypto/sha256"
 	"errors"
+	"fmt"
 	"log/slog"
 	"net/http"
 	"os"
 	"os/signal"
+	"path/filepath"
 	"syscall"
 	"time"
 
@@ -14,6 +17,7 @@ import (
 	"github.com/joho/godotenv"
 )
 
+// main restores the daemon job ledger before accepting commands.
 func main() {
 	// 与主应用 apps/api 保持一致：本地开发从仓库根目录 .env.local 加载配置，已有进程环境变量优先。
 	if err := godotenv.Load("../../.env.local"); err != nil && !errors.Is(err, os.ErrNotExist) {
@@ -29,7 +33,16 @@ func main() {
 		os.Exit(1)
 	}
 
+	// Keep the daemon ledger outside the model-visible workspace.
+	jobDir := envOrDefault("SANDBOX_JOB_DIR", filepath.Join(os.TempDir(), fmt.Sprintf("omw-jobs-%x", sha256.Sum256([]byte(workspaceDir)))))
+	jobs, err := openJobs(jobDir)
+	if err != nil {
+		slog.Error("cannot open sandbox job store", "error", err)
+		os.Exit(1)
+	}
+	defer jobs.close()
 	srv := &daemonServer{
+		jobs:         jobs,
 		workspaceDir: workspaceDir,
 		token:        token,
 	}
@@ -40,6 +53,16 @@ func main() {
 
 	r.GET("/healthz", srv.handleHealthz)
 	r.POST("/exec", srv.handleExec)
+	r.POST("/jobs", srv.handleStartJob)
+	r.GET("/jobs", srv.handleJobs)
+	r.GET("/jobs/:id", srv.handleJobs)
+	r.DELETE("/jobs/:id", srv.handleJobs)
+	r.POST("/services", srv.handleStartJob)
+	r.GET("/services", srv.handleServices)
+	r.GET("/services/:id", srv.handleServices)
+	r.DELETE("/services/:id", srv.handleServices)
+	r.POST("/services/:id/:action", srv.handleServiceControl)
+	r.GET("/job-retention", srv.handleRetention)
 
 	httpServer := &http.Server{
 		Addr:              listenAddr,

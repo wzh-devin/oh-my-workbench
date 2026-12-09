@@ -3,6 +3,7 @@ import { Menu } from "@base-ui/react/menu"
 import {
   CheckIcon,
   ChevronDownIcon,
+  FolderIcon,
   LinkIcon,
   ListChecksIcon,
   PlusIcon,
@@ -28,7 +29,6 @@ import { AGENT_PAGES, type ApprovalMode } from "../../model/agent-state"
 import {
   AGENT_PAGE_ICONS,
   APPROVAL_OPTIONS,
-  WORKSPACE_OPTIONS,
 } from "../../model/composer-options"
 import styles from "../../styles/agent-composer.module.css"
 
@@ -234,9 +234,7 @@ export function AgentApprovalPicker() {
                         aria-hidden="true"
                         className="pointer-events-none absolute inset-0 rounded-lg bg-foreground/[0.06]"
                         transition={
-                          reduced
-                            ? { duration: 0 }
-                            : motionTokens.spring.snappy
+                          reduced ? { duration: 0 } : motionTokens.spring.snappy
                         }
                       />
                     )}
@@ -277,23 +275,29 @@ const QUICK_VIEWS = Object.entries(AGENT_PAGES).map(([key, page]) => ({
   href: page.href,
 }))
 
-/** 双层输入卡片下方的融合托盘：左侧工作区选择（发消息后锁定），右侧快捷视图引用。 */
+/** 草稿可选工作区，已保存会话显示服务器绑定，右侧提供快捷引用。 */
 export function AgentComposerTray() {
-  const { active, dispatch, live, workspaces, selectWorkspace } =
-    useAgentWorkspace()
+  const {
+    active,
+    dispatch,
+    resolvedWorkspaceId,
+    workspaces,
+    selectWorkspace,
+    workspacesLoading,
+  } = useAgentWorkspace()
   if (!active) return null
 
-  const workspaceId = active.workspaceId ?? workspaces[0]?.id ?? "default"
-  const currentWorkspace =
-    workspaces.find((item) => item.id === workspaceId) ??
-    workspaces[0] ??
-    WORKSPACE_OPTIONS[0]
-  const WorkspaceIcon = currentWorkspace.icon
-
-  // 会话一旦发送消息，工作区即固定，不可再切换。
-  const isWorkspaceLocked = active.saved
-    ? live.messages.length > 0 || live.sending
-    : active.messages.length > 0
+  const currentWorkspace = workspaces.find(
+    (item) => item.id === resolvedWorkspaceId
+  )
+  const WorkspaceIcon = currentWorkspace?.icon ?? FolderIcon
+  const workspaceName =
+    currentWorkspace?.name ??
+    (workspacesLoading
+      ? "正在加载工作区"
+      : resolvedWorkspaceId
+        ? "工作区不可用"
+        : "无工作区")
 
   const attachedPages = new Map(
     active.references
@@ -322,25 +326,16 @@ export function AgentComposerTray() {
 
   return (
     <div className={styles.tray} aria-label="工作区与快捷视图">
-      {isWorkspaceLocked ? (
+      {active.saved || workspaces.length === 0 ? (
         <Tooltip>
-          <TooltipTrigger
-            render={
-              <span
-                className={styles.trayStatic}
-                aria-label={`工作区已固定：${currentWorkspace.name}`}
-              />
-            }
-          >
+          <TooltipTrigger render={<span className={styles.trayStatic} />}>
             <WorkspaceIcon
               aria-hidden="true"
               className="size-3.5 shrink-0 text-muted-foreground"
             />
-            <span className="max-w-44 truncate">{currentWorkspace.name}</span>
+            <span className="max-w-44 truncate">{workspaceName}</span>
           </TooltipTrigger>
-          <TooltipContent side="top">
-            当前会话已固定在此工作区
-          </TooltipContent>
+          <TooltipContent side="top">{workspaceName}</TooltipContent>
         </Tooltip>
       ) : (
         <DropdownMenu>
@@ -349,7 +344,7 @@ export function AgentComposerTray() {
               <button
                 type="button"
                 className={styles.trayBtn}
-                aria-label={`选择工作区：${currentWorkspace.name}`}
+                aria-label={`选择工作区：${workspaceName}`}
               />
             }
           >
@@ -357,7 +352,7 @@ export function AgentComposerTray() {
               aria-hidden="true"
               className="size-3.5 shrink-0 text-muted-foreground"
             />
-            <span className="max-w-44 truncate">{currentWorkspace.name}</span>
+            <span className="max-w-44 truncate">{workspaceName}</span>
             <ChevronDownIcon
               aria-hidden="true"
               className="size-3 shrink-0 text-muted-foreground"
@@ -370,10 +365,9 @@ export function AgentComposerTray() {
             className="w-48 rounded-xl p-1"
           >
             <DropdownMenuRadioGroup
-              value={currentWorkspace.id}
+              value={resolvedWorkspaceId}
               onValueChange={(value) => {
                 if (typeof value === "string" && value) {
-                  dispatch({ type: "workspace", id: active.id, value })
                   selectWorkspace(value)
                 }
               }}

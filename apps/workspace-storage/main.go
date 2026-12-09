@@ -58,6 +58,10 @@ func main() {
 	{
 		ws.POST("/init", srv.handleInitWorkspace)
 		ws.DELETE("", srv.handleDeleteWorkspace)
+		ws.POST("/read", srv.handleRead)
+		ws.GET("/image", srv.handleReadImage)
+		ws.POST("/search", srv.handleSearch)
+		ws.POST("/patch", srv.handlePatch)
 		ws.GET("/tree", srv.handleListTree)
 		ws.GET("/tree/page", srv.handleListFilesPage)
 		ws.GET("/file/page", srv.handleReadFilePage)

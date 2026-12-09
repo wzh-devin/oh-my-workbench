@@ -19,7 +19,11 @@ import {
   type RunInput,
   type RunLoopExecutor,
 } from "../types.ts"
-import { buildPiContext } from "../context.ts"
+import {
+  buildPiContext,
+  ContextTooLargeError,
+  estimateTokens,
+} from "../context.ts"
 import {
   appendApprovedPlanSteps,
   buildSystemPrompt,
@@ -258,7 +262,15 @@ function resolvePiModel(input: RunInput) {
       ? adapter.applyPayloadOptions(body, options)
       : { ...body, ...options }
   }
-  return { model, connection, headers, onPayload, thinkingLevel, supportsImage }
+  return {
+    model,
+    connection,
+    headers,
+    onPayload,
+    thinkingLevel,
+    supportsImage,
+    visionVerified,
+  }
 }
 
 /** 使用 Pi Agent 执行单次对话循环，将流式增量与用量映射为标准 RunPayload。 */
@@ -270,24 +282,20 @@ export const executePiLoop: RunLoopExecutor = async (input, signal, emit) => {
     onPayload,
     thinkingLevel,
     supportsImage,
+    visionVerified,
   } = resolvePiModel(input)
-  const { messages, prompt } = buildPiContext(input, model)
-  if (supportsImage && input.workspace) {
-    for (const msg of messages) {
-      if (msg.role === "user" && typeof msg.content === "string") {
-        const histImages = await loadPromptImages(
-          msg.content,
-          input.workspace,
-          signal
-        )
-        if (histImages.length > 0) {
-          msg.content = [{ type: "text", text: msg.content }, ...histImages]
-        }
-      }
-    }
-  }
   const tools = input.workspace
-    ? createWorkspaceTools(input.workspace, input.planMode)
+    ? createWorkspaceTools(
+        {
+          ...input.workspace,
+          sessionId: input.sessionId,
+          runId: input.runId,
+          runSignal: signal,
+          // Workspace image tools are advertised only after this model passed its vision probe.
+          supportsImages: visionVerified,
+        },
+        input.planMode
+      )
     : []
   const approvedSteps = input.planMode ? [] : (input.planSteps ?? [])
   if (approvedSteps.length > 0) {
@@ -305,6 +313,52 @@ export const executePiLoop: RunLoopExecutor = async (input, signal, emit) => {
     planMode: input.planMode,
     hasPlanProgressTool: approvedSteps.length > 0,
   })
+  // 系统提示与工具定义每次请求都会发送，先从窗口中扣除，剩余预算再分给历史轮次。
+  const reservedTokens =
+    estimateTokens(systemPrompt) +
+    tools.reduce(
+      (sum, tool) =>
+        sum +
+        estimateTokens(
+          tool.name + tool.description + JSON.stringify(tool.parameters)
+        ),
+      0
+    )
+  let context: ReturnType<typeof buildPiContext>
+  try {
+    context = buildPiContext(input, model, reservedTokens)
+  } catch (error) {
+    if (error instanceof ContextTooLargeError) {
+      return {
+        status: RUN_RESULT_STATUS.FAILED,
+        code: RUN_FAILURE_CODE.CONTEXT_TOO_LARGE,
+        message: "输入超出模型上下文窗口",
+      }
+    }
+    throw error
+  }
+  const { messages, prompt, stats } = context
+  if (stats.briefTurns > 0 || stats.omittedTurns > 0) {
+    console.info("[agent-runtime] context trimmed to fit model window", {
+      modelId: model.id,
+      contextWindow: model.contextWindow,
+      ...stats,
+    })
+  }
+  if (supportsImage && input.workspace) {
+    for (const msg of messages) {
+      if (msg.role === "user" && typeof msg.content === "string") {
+        const histImages = await loadPromptImages(
+          msg.content,
+          input.workspace,
+          signal
+        )
+        if (histImages.length > 0) {
+          msg.content = [{ type: "text", text: msg.content }, ...histImages]
+        }
+      }
+    }
+  }
   let final: AssistantMessage | undefined
   let streamTimedOut = false
   const canWriteFile = tools.some(
@@ -396,6 +450,7 @@ export const executePiLoop: RunLoopExecutor = async (input, signal, emit) => {
           outputTokens: final.usage.output,
           cacheReadTokens: final.usage.cacheRead,
           cacheWriteTokens: final.usage.cacheWrite,
+          contextWindow: model.contextWindow,
         },
       })
     }
@@ -437,7 +492,12 @@ export const executePiLoop: RunLoopExecutor = async (input, signal, emit) => {
         type: RUN_EVENT_TYPE.TOOL_END,
         toolCallId: event.toolCallId,
         toolName: event.toolName,
-        output: textParts,
+        // Persist terminal text for the UI; Pi receives the bounded job receipt and replay cursor.
+        output:
+          event.toolName === WORKSPACE_TOOL_NAME.RUN_COMMAND &&
+          typeof event.result?.details?.displayOutput === "string"
+            ? event.result.details.displayOutput
+            : textParts,
         isError: Boolean(event.isError),
       })
     }

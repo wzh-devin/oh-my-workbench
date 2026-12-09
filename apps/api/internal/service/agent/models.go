@@ -26,6 +26,7 @@ func modelSummary(provider repository.AgentModelProvider, record repository.Agen
 	result := mapping.Model(record)
 	result.Status = modelStatus(provider, record)
 	result.Reasoning = extractReasoningCapability(provider, record)
+	result.ContextWindow = agent_domain.ContextLimit(record.Config)
 	return result
 }
 

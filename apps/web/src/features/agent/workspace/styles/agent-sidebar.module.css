@@ -75,63 +75,13 @@
   flex: 1;
   flex-direction: column;
   gap: 4px;
-  overflow: hidden;
+  overflow-y: auto;
+  overscroll-behavior: contain;
   padding: 4px 0 0;
 }
 
-.topSections {
-  display: flex;
-  flex: none;
-  max-height: 48%;
-  flex-direction: column;
-  gap: 4px;
-  overflow-y: auto;
-  overscroll-behavior: contain;
-  scrollbar-width: none;
-}
-
-/* 默认会话折叠贴底时，上方置顶与工作区解除 48% 上限并占满剩余空间 */
-.topSectionsExpanded {
-  min-height: 0;
-  flex: 1;
-  max-height: none;
-}
-
-.topSections::-webkit-scrollbar {
-  display: none;
-}
-
-.defaultSection {
-  display: flex;
-  min-height: 0;
-  flex: 1;
-  flex-direction: column;
-  margin-top: 6px;
-  border-top: 1px solid var(--sb-border);
-  padding: 4px 0 0;
-  background: var(--background);
-}
-
-.defaultSectionDocked {
-  flex: none;
-  margin-top: auto;
-  padding: 4px 0 6px;
-}
-
-.defaultListScroll {
-  display: flex;
-  min-height: 0;
-  flex: 1;
-  flex-direction: column;
-  gap: 2px;
-  overflow-y: auto;
-  overscroll-behavior: contain;
-  padding: 0 8px 8px;
-  scrollbar-width: none;
-}
-
-.defaultListScroll::-webkit-scrollbar {
-  display: none;
+.scroll > * {
+  flex-shrink: 0;
 }
 
 /* 所有分组标题统一左对齐（与 InnerNavGroup 的 px-3 一致），折叠箭头与新建按钮统一放在右侧 */

@@ -24,9 +24,6 @@ import {
   type ToolApprovalDecision,
   type ToolApprovalInput,
 } from "./policy/approval.ts"
-import { listFiles } from "./tools/list-files.ts"
-import { officeParse } from "./tools/office-parse.ts"
-import { readFile } from "./tools/read-file.ts"
 import {
   updatePlan,
   type PlanStepReporter,
@@ -39,8 +36,12 @@ import {
   type WorkspaceFileEntry,
   type WorkspaceStorageConfig,
 } from "./workspace/client.ts"
+import { read } from "./tools/read.ts"
+import { readImage } from "./tools/read-image.ts"
+import { search } from "./tools/search.ts"
+import { applyPatch } from "./tools/apply-patch.ts"
+import { job } from "./tools/job.ts"
 import { deleteFile } from "./tools/delete-file.ts"
-import { editFile } from "./tools/edit-file.ts"
 
 export {
   APPROVAL_MODE,
@@ -60,14 +61,15 @@ export {
   type WorkspaceToolName,
 } from "./enums.ts"
 export {
-  listFiles,
-  officeParse,
-  readFile,
+  read,
+  readImage,
+  search,
+  applyPatch,
+  job,
   runCommand,
   updatePlan,
   writeFile,
   deleteFile,
-  editFile,
   type PlanStepReporter,
   type PlanStepUpdate,
 }
@@ -94,13 +96,15 @@ export {
   type WorkspaceFileEntry,
   type WorkspaceStorageConfig,
 }
+export { WorkspaceStorageError } from "./workspace/client.ts"
 export type {
+  WorkspaceReadParams,
+  WorkspaceReadResult,
+  WorkspaceSearchParams,
+  WorkspaceSearchResult,
+  WorkspacePatchResult,
   WorkspaceDeleteParams,
   WorkspaceDeleteResult,
-  WorkspaceEditParams,
-  WorkspacePageParams,
-  WorkspaceFilePage,
-  WorkspaceDirectoryPage,
 } from "./workspace/client.ts"
 export {
   SandboxExecutor,
@@ -112,6 +116,7 @@ export {
 
 export type WorkspaceToolsConfig = WorkspaceStorageConfig &
   SandboxExecConfig & {
+    supportsImages?: boolean
     approvalMode?: ApprovalMode
     requestApproval?: ApprovalRequester
     /** 可选自定义 Office/PDF 解析器覆盖表。 */
@@ -125,9 +130,9 @@ export function createWorkspaceTools(
 ): AnyAgentTool[] {
   const storage = new WorkspaceStorageClient(cfg)
   const readTools: AnyAgentTool[] = [
-    listFiles(storage),
-    readFile(storage),
-    officeParse(storage, cfg.officeParsers),
+    read(storage, cfg.officeParsers),
+    search(storage),
+    ...(cfg.supportsImages ? [readImage(storage)] : []),
   ]
   if (readOnly) return readTools
 
@@ -138,7 +143,8 @@ export function createWorkspaceTools(
       writeFile(storage),
       runCommand(executor),
       deleteFile(storage),
-      editFile(storage),
+      applyPatch(storage),
+      ...(executor.supportsJobs ? [job(executor)] : []),
     ],
     cfg.approvalMode ?? APPROVAL_MODE.ASK,
     cfg.requestApproval

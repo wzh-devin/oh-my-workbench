@@ -1,7 +1,6 @@
 import {
   BrainIcon,
   CircleOffIcon,
-  FolderOpenIcon,
   GaugeIcon,
   ListTodoIcon,
   MailIcon,
@@ -133,19 +132,10 @@ export type WorkspaceOption = {
   id: string
   name: string
   path: string
-  version?: number
+  version: number
+  isDefault: boolean
   icon: LucideIcon
 }
-
-/** 默认工作区列表，后续接入后端工作区管理接口后由接口返回替换。 */
-export const WORKSPACE_OPTIONS: WorkspaceOption[] = [
-  {
-    id: "default",
-    name: "当前工作区",
-    path: "默认个人工作台",
-    icon: FolderOpenIcon,
-  },
-]
 
 /** 工作台可被 @ 引用的页面图标映射。 */
 export const AGENT_PAGE_ICONS: Record<string, LucideIcon> = {

@@ -89,6 +89,57 @@ func (r *AgentRunRepository) GetActiveBySession(ctx context.Context, sessionID i
 	return &record, nil
 }
 
+// RunUsageTotals 是会话内全部 Run 的累计用量。
+type RunUsageTotals struct {
+	InputTokens      int64
+	OutputTokens     int64
+	CacheReadTokens  int64
+	CacheWriteTokens int64
+	ModelCalls       int64
+}
+
+// usageTotalsSelect 是对 result.usage 各计数求和的投影；缺失字段按 0 计。
+const usageTotalsSelect = "COALESCE(SUM((result->'usage'->>'inputTokens')::bigint), 0) AS input_tokens, " +
+	"COALESCE(SUM((result->'usage'->>'outputTokens')::bigint), 0) AS output_tokens, " +
+	"COALESCE(SUM((result->'usage'->>'cacheReadTokens')::bigint), 0) AS cache_read_tokens, " +
+	"COALESCE(SUM((result->'usage'->>'cacheWriteTokens')::bigint), 0) AS cache_write_tokens, " +
+	"COALESCE(SUM((result->'usage'->>'modelCalls')::bigint), 0) AS model_calls"
+
+// UsageTotals 汇总会话全部 Run 在 result.usage 中记录的 token 消耗。
+func (r *AgentRunRepository) UsageTotals(ctx context.Context, sessionID int64) (RunUsageTotals, error) {
+	var totals RunUsageTotals
+	err := r.db.WithContext(ctx).Model(&AgentRun{}).Where("session_id = ?", sessionID).
+		Select(usageTotalsSelect).Scan(&totals).Error
+	return totals, agentStorageError(err)
+}
+
+// RunModelUsage 是按执行模型分组的累计用量；模型按 Run 请求快照中的配置 ID 与 modelId 识别。
+type RunModelUsage struct {
+	ModelConfigID string
+	ModelID       string
+	RunUsageTotals
+}
+
+// UsageByModel 汇总全部会话（含已归档）的 Run 用量并按执行模型分组，只返回有 token 消耗的模型。
+// 不同模型的分词器与计价不同，分组后调用方才能如实展示混用模型时的消耗构成。
+func (r *AgentRunRepository) UsageByModel(ctx context.Context) ([]RunModelUsage, error) {
+	var rows []RunModelUsage
+	err := r.db.WithContext(ctx).Model(&AgentRun{}).
+		Select("request->>'modelConfigId' AS model_config_id, request->>'modelId' AS model_id, " + usageTotalsSelect).
+		Group("request->>'modelConfigId', request->>'modelId'").
+		Having("COALESCE(SUM((result->'usage'->>'inputTokens')::bigint + (result->'usage'->>'outputTokens')::bigint), 0) > 0").
+		Scan(&rows).Error
+	return rows, agentStorageError(err)
+}
+
+// ListActive 按创建顺序读取全部未终结的 Run，用于启动时收敛上一进程的遗留执行。
+func (r *AgentRunRepository) ListActive(ctx context.Context) ([]AgentRun, error) {
+	var records []AgentRun
+	err := r.db.WithContext(ctx).Where("status IN ?", []string{"pending", "running", "cancelling"}).
+		Order("created_at, id").Find(&records).Error
+	return records, agentStorageError(err)
+}
+
 func (r *AgentRunRepository) Finish(ctx context.Context, id int64, status string, result json.RawMessage, now time.Time) error {
 	value := r.db.WithContext(ctx).Model(&AgentRun{}).Where("id = ? AND status IN ?", id, []string{"pending", "running", "cancelling"}).
 		Updates(map[string]any{"status": status, "result": result, "updated_at": now})

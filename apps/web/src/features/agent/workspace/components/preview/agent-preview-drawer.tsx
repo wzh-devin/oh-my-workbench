@@ -1,5 +1,10 @@
 import { useLayoutEffect, useRef, type ReactNode } from "react"
-import { FileDiffIcon, PanelRightCloseIcon, XIcon } from "lucide-react"
+import {
+  FileDiffIcon,
+  PanelRightCloseIcon,
+  TerminalIcon,
+  XIcon,
+} from "lucide-react"
 import { Button } from "@/components/ui/button"
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs"
 import { FileTypeIcon } from "@/components/shared/file-type-icon"
@@ -56,9 +61,11 @@ export function AgentPreviewDrawer({
                 const name =
                   tab.kind === "changes"
                     ? "变更"
-                    : tab.kind === "file"
-                      ? tab.reference.name
-                      : (documentName ?? "文档")
+                    : tab.kind === "service"
+                      ? tab.service.serviceName
+                      : tab.kind === "file"
+                        ? tab.reference.name
+                        : (documentName ?? "文档")
                 return (
                   <div
                     key={tab.id}
@@ -81,11 +88,15 @@ export function AgentPreviewDrawer({
                     >
                       {tab.kind === "changes" ? (
                         <FileDiffIcon aria-hidden="true" />
+                      ) : tab.kind === "service" ? (
+                        <TerminalIcon aria-hidden="true" />
                       ) : (
                         <FileTypeIcon file={{ name, type: "" }} />
                       )}
                       <span className="truncate">
-                        {name.split(/[/\\]/).pop()}
+                        {tab.kind === "service"
+                          ? name
+                          : name.split(/[/\\]/).pop()}
                       </span>
                     </TabsTrigger>
                     <Button

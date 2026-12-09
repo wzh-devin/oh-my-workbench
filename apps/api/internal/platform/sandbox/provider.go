@@ -36,6 +36,8 @@ type AcquireOptions struct {
 type Provider interface {
 	// Acquire 获取工作区对应的活跃沙箱；不存在时按需拉起并等待就绪，存在时自动续期。
 	Acquire(ctx context.Context, opts AcquireOptions) (*Endpoint, error)
+	// Active returns an existing endpoint without provisioning a sandbox or extending its idle lease.
+	Active(workspaceID string) (Endpoint, bool)
 	// Touch 刷新指定工作区沙箱的最后活跃时间，防止长命令执行期间被空闲回收。
 	Touch(workspaceID string)
 	// Release 显式停止并销毁指定工作区对应的沙箱容器。

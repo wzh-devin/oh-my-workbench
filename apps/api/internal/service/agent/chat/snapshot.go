@@ -49,6 +49,14 @@ func readSessionSnapshot(ctx context.Context, tx *repository.Store, input agent_
 	if input.Cursor != "" {
 		return detail, nil
 	}
+	totals, err := tx.AgentRun.UsageTotals(ctx, input.ID)
+	if err != nil {
+		return detail, err
+	}
+	if totals.InputTokens+totals.OutputTokens+totals.CacheReadTokens+totals.CacheWriteTokens > 0 {
+		value := agent_resp.SessionUsageResponse(totals)
+		detail.Usage = &value
+	}
 	if active == nil {
 		if n := len(messages); n > 0 && messages[n-1].IsPlan {
 			latest := messages[n-1]
@@ -103,6 +111,11 @@ func hydrateRunMetadata(ctx context.Context, tx *repository.Store, sessionID int
 		message := assistants[run.ID]
 		message.IsPlan = run.Status == agent_domain.RunStatusCompleted && result.PlanReady
 		message.ErrorCode = result.ErrorCode
+		// 早期 Run 的 result.usage 未记录模型，按请求快照补齐。
+		if result.Usage.ModelConfigID == "" {
+			result.Usage.ModelConfigID = request.ModelConfigID
+		}
+		message.Usage = result.Usage.response()
 		for i, title := range request.PlanSteps {
 			status := "pending"
 			if i < len(result.PlanStepStates) && validPlanStepStatus(result.PlanStepStates[i]) {

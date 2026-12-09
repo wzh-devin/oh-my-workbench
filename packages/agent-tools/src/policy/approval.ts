@@ -25,15 +25,34 @@ export type ApprovalRequester = (
 
 const HIGH_RISK_TOOLS = new Set<string>([
   WORKSPACE_TOOL_NAME.WRITE_FILE,
-  WORKSPACE_TOOL_NAME.EDIT_FILE,
+  WORKSPACE_TOOL_NAME.APPLY_PATCH,
   WORKSPACE_TOOL_NAME.DELETE_FILE,
   WORKSPACE_TOOL_NAME.RUN_COMMAND,
 ])
 
-/** 删除与执行命令在 ASK、AUTO 下都需要审批。 */
-export function needApproval(toolName: string, mode: ApprovalMode): boolean {
+/** Evaluate the actual patch action before applying the existing write/delete policy. */
+export function needApproval(
+  toolName: string,
+  mode: ApprovalMode,
+  params?: unknown
+): boolean {
   if (mode === APPROVAL_MODE.FULL) {
     return false
+  }
+
+  if (
+    toolName === WORKSPACE_TOOL_NAME.APPLY_PATCH &&
+    mode === APPROVAL_MODE.AUTO
+  ) {
+    if (
+      !params ||
+      typeof params !== "object" ||
+      !("patch" in params) ||
+      typeof params.patch !== "string"
+    )
+      return true
+    // Storage only accepts these literal headers for operations that remove a source.
+    return /^\*\*\* (?:Delete File: |Move to: )/m.test(params.patch)
   }
 
   if (mode === APPROVAL_MODE.AUTO) {
@@ -67,6 +86,9 @@ export function withApprovalPolicy<T extends AnyAgentTool>(
       async execute(toolCallId, params: unknown, signal, onUpdate) {
         signal?.throwIfAborted()
 
+        if (!needApproval(tool.name, mode, params))
+          return tool.execute(toolCallId, params, signal, onUpdate)
+        const argsJson = JSON.stringify(params ?? {})
         if (!requestApproval) {
           throw new Error("当前操作需要审批，但审批通道不可用")
         }
@@ -75,7 +97,7 @@ export function withApprovalPolicy<T extends AnyAgentTool>(
           {
             toolCallId,
             toolName: tool.name,
-            argsJson: JSON.stringify(params ?? {}),
+            argsJson,
           },
           signal
         )
@@ -86,7 +108,7 @@ export function withApprovalPolicy<T extends AnyAgentTool>(
           throw new Error(decision.reason || "用户已拒绝执行该操作")
         }
 
-        return tool.execute(toolCallId, params, signal, onUpdate)
+        return tool.execute(toolCallId, JSON.parse(argsJson), signal, onUpdate)
       },
     }
   })

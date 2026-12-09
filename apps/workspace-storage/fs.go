@@ -39,6 +39,7 @@ var (
 	ErrBinaryFile     = errors.New("binary file cannot be read as UTF-8 text")
 	ErrFileChanged    = errors.New("file changed; read it again")
 	ErrInvalidRange   = errors.New("invalid page range")
+	ErrInvalidCursor  = errors.New("invalid continuation cursor or selection")
 	ErrEditConflict   = errors.New("old text must match exactly once")
 )
 
@@ -202,7 +203,7 @@ func ListTree(wsDir, relDir string) ([]FileEntry, error) {
 
 // ReadFileSafe 安全读取普通 UTF-8 文本文件，受 MaxReadBytes 保护并拦截二进制文件。
 func ReadFileSafe(wsDir, relPath string) (string, error) {
-	data, err := readFileLimited(wsDir, relPath, MaxReadBytes)
+	data, err := readFileLimited(wsDir, relPath, MaxReadBytes, "")
 	if err != nil {
 		return "", err
 	}
@@ -214,11 +215,11 @@ func ReadFileSafe(wsDir, relPath string) (string, error) {
 
 // ReadFileBytesSafe 安全读取二进制文件（图片、Office、PDF 等），受 MaxRawReadBytes 保护。
 func ReadFileBytesSafe(wsDir, relPath string) ([]byte, error) {
-	return readFileLimited(wsDir, relPath, MaxRawReadBytes)
+	return readFileLimited(wsDir, relPath, MaxRawReadBytes, "")
 }
 
 // readFileLimited 复用受约束根目录及有界读取，非普通文件不会阻塞打开。
-func readFileLimited(wsDir, relPath string, limit int64) ([]byte, error) {
+func readFileLimited(wsDir, relPath string, limit int64, version string) ([]byte, error) {
 	root, err := openWorkspaceRoot(wsDir)
 	if err != nil {
 		return nil, err
@@ -244,6 +245,9 @@ func readFileLimited(wsDir, relPath string, limit int64) ([]byte, error) {
 	if !info.Mode().IsRegular() {
 		return nil, ErrNotRegularFile
 	}
+	if version != "" && version != fileVersion(info) {
+		return nil, ErrFileChanged
+	}
 	if info.Size() > limit {
 		return nil, ErrFileTooLarge
 	}
@@ -251,17 +255,33 @@ func readFileLimited(wsDir, relPath string, limit int64) ([]byte, error) {
 	if err == nil && int64(len(data)) > limit {
 		return nil, ErrFileTooLarge
 	}
+	if err == nil && version != "" {
+		current, statErr := file.Stat()
+		if statErr != nil {
+			return nil, statErr
+		}
+		if fileVersion(current) != version {
+			return nil, ErrFileChanged
+		}
+	}
 	return data, err
 }
 
 // WriteFileAtomic 在工作区内原子写入文件，自动创建父目录并通过临时文件 + Rename 替换。
 func WriteFileAtomic(wsDir, relPath, content string) error {
-	_, err := writeFileAtomic(wsDir, relPath, strings.NewReader(content), MaxWriteBytes, nil)
+	_, err := writeFileAtomic(wsDir, relPath, strings.NewReader(content), MaxWriteBytes, publishOptions{})
 	return err
 }
 
-// writeFileAtomic 共用流式临时文件与原子替换；expected 用于局部编辑的提交前检查。
-func writeFileAtomic(wsDir, relPath string, input io.Reader, limit int64, expected os.FileInfo) (int64, error) {
+type publishOptions struct {
+	expected    os.FileInfo
+	createOnly  bool
+	inheritMode os.FileInfo
+}
+
+// writeFileAtomic publishes a complete temporary file by rename or no-clobber link.
+
+func writeFileAtomic(wsDir, relPath string, input io.Reader, limit int64, opts publishOptions) (int64, error) {
 	root, err := openWorkspaceRoot(wsDir)
 	if err != nil {
 		return 0, err
@@ -276,7 +296,13 @@ func writeFileAtomic(wsDir, relPath string, input io.Reader, limit int64, expect
 		return 0, err
 	}
 	mode := os.FileMode(0o600)
+	if opts.inheritMode != nil {
+		mode = opts.inheritMode.Mode().Perm()
+	}
 	if info, err := root.Stat(path); err == nil {
+		if opts.createOnly {
+			return 0, os.ErrExist
+		}
 		if !info.Mode().IsRegular() {
 			return 0, ErrNotRegularFile
 		}
@@ -310,11 +336,15 @@ func writeFileAtomic(wsDir, relPath string, input io.Reader, limit int64, expect
 	if closeErr != nil {
 		return 0, closeErr
 	}
-	if expected != nil {
+	if expected := opts.expected; expected != nil {
 		current, err := root.Stat(path)
 		if err != nil || !os.SameFile(expected, current) || fileVersion(expected) != fileVersion(current) {
 			return 0, ErrFileChanged
 		}
+	}
+	// Link publishes the completed temporary file only if no destination exists.
+	if opts.createOnly {
+		return count, root.Link(tempPath, path)
 	}
 	if err := root.Rename(tempPath, path); err != nil {
 		return 0, err
@@ -555,7 +585,7 @@ func EditFile(wsDir, path, oldText, newText, version string) (string, error) {
 		return "", ErrEditConflict
 	}
 	updated := strings.Replace(text, oldText, newText, 1)
-	if _, err := writeFileAtomic(wsDir, path, strings.NewReader(updated), MaxWriteBytes, info); err != nil {
+	if _, err := writeFileAtomic(wsDir, path, strings.NewReader(updated), MaxWriteBytes, publishOptions{expected: info}); err != nil {
 		return "", err
 	}
 	current, err := root.Stat(relative)

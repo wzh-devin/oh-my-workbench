@@ -3,6 +3,7 @@ module github.com/devin/oh-my-workbench/workspace-storage
 go 1.26.5
 
 require (
+	github.com/bmatcuk/doublestar/v4 v4.9.1
 	github.com/gin-gonic/gin v1.12.0
 	github.com/joho/godotenv v1.5.1
 )

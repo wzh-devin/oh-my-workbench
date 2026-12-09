@@ -64,7 +64,7 @@ export function useWorkspaceFiles(
   }, [])
 
   useEffect(() => {
-    if (!enabled || !workspaceId || workspaceId === "default") {
+    if (!enabled || !workspaceId) {
       setFiles([])
       setLoading(false)
       setError("")

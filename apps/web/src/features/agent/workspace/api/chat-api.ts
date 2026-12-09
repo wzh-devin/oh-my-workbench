@@ -30,6 +30,38 @@ const planStep = z.object({
   status: z.enum(["pending", "in_progress", "completed", "failed", "unreported"]),
 })
 
+/** 单次回复的用量：token 为全部模型调用累计，inputTokens 不含缓存；contextWindow 为 0 表示未知。 */
+const usage = z.object({
+  inputTokens: z.number(),
+  outputTokens: z.number(),
+  cacheReadTokens: z.number(),
+  cacheWriteTokens: z.number(),
+  contextTokens: z.number(),
+  contextWindow: z.number(),
+  modelCalls: z.number(),
+  /** 执行该回复的模型配置；切换模型后用于区分窗口与计量口径。 */
+  modelConfigId: z.string().optional(),
+})
+
+/** 会话内全部回复的累计 token 消耗。 */
+const sessionUsage = usage.omit({
+  contextTokens: true,
+  contextWindow: true,
+  modelConfigId: true,
+})
+
+/** 全部会话的累计消耗与按执行模型拆分的构成，models 按总消耗降序。 */
+const usageSummary = z.object({
+  total: sessionUsage,
+  models: z.array(
+    sessionUsage.extend({
+      modelConfigId: z.string(),
+      modelId: z.string(),
+      name: z.string(),
+    })
+  ),
+})
+
 const message = z.object({
   id: z.string(),
   runId: z.string(),
@@ -40,6 +72,7 @@ const message = z.object({
   isPlan: z.boolean().optional(),
   planSteps: z.array(planStep).optional(),
   errorCode: z.string().optional(),
+  usage: usage.optional(),
   parts: z.array(messagePart),
 })
 
@@ -65,6 +98,7 @@ const detail = z.object({
   snapshotSeq: z.string(),
   eventSeq: z.string().optional(),
   pendingPlanRunId: z.string().optional(),
+  usage: sessionUsage.optional(),
 })
 
 const streamEvent = z.object({
@@ -104,6 +138,7 @@ const streamEvent = z.object({
       planReady: z.boolean().optional(),
       step: z.number().int().positive().optional(),
       stepStatus: planStep.shape.status.optional(),
+      usage: usage.optional(),
     })
     .optional(),
 })
@@ -121,6 +156,8 @@ const model = z.object({
   modelId: z.string(),
   status: z.literal("ready"),
   reasoning: reasoningCapability.optional(),
+  /** 配置声明的上下文窗口；缺省表示未声明。 */
+  contextWindow: z.number().optional(),
 })
 
 const providerSummary = z.object({
@@ -132,6 +169,9 @@ const providerSummary = z.object({
 export type ChatMessagePart = z.infer<typeof messagePart>
 export type ChatPlanStep = z.infer<typeof planStep>
 export type ChatMessage = z.infer<typeof message>
+export type ChatUsage = z.infer<typeof usage>
+export type ChatSessionUsage = z.infer<typeof sessionUsage>
+export type ChatUsageSummary = z.infer<typeof usageSummary>
 export type SessionDetail = z.infer<typeof detail>
 export type ChatModel = z.infer<typeof model>
 export type ChatProvider = z.infer<typeof providerSummary>
@@ -205,10 +245,12 @@ export const chatApi = {
         ...(workspaceId ? { workspaceId } : {}),
       }),
     }),
-  list: (cursor: string, signal: AbortSignal, archived = false) => {
+  /** Loads a cursor page scoped to the current archive filter and title search. */
+  list: (cursor: string, signal: AbortSignal, archived = false, search = "") => {
     const params = new URLSearchParams()
     if (cursor) params.set("cursor", cursor)
     if (archived) params.set("archived", "true")
+    if (search) params.set("search", search)
     const query = params.toString()
     return request(
       query ? `/sessions?${query}` : "/sessions",
@@ -233,6 +275,7 @@ export const chatApi = {
     ),
   models: (signal: AbortSignal) =>
     request("/chat/models", z.array(model), signal),
+  usage: (signal: AbortSignal) => request("/chat/usage", usageSummary, signal),
   providers: (signal: AbortSignal) =>
     request("/providers", z.array(providerSummary), signal),
   get: (sessionId: string, cursor: string, signal: AbortSignal) =>

@@ -1,6 +1,11 @@
 import { Fragment } from "react"
 import { Button as ResourceButton } from "@base-ui/react/button"
-import { FileDiffIcon, GlobeIcon, WrenchIcon } from "lucide-react"
+import {
+  FileDiffIcon,
+  GlobeIcon,
+  TerminalIcon,
+  WrenchIcon,
+} from "lucide-react"
 import {
   Card,
   CardContent,
@@ -9,36 +14,66 @@ import {
 } from "@/components/ui/card"
 import { Separator } from "@/components/ui/separator"
 import { Button } from "@/components/ui/button"
+import { Badge } from "@/components/reui/badge"
 import { FileTypeIcon } from "@/components/shared/file-type-icon"
 import {
   getAgentResources,
+  projectMessageReferences,
   type AgentRepositoryChanges,
 } from "../../model/resources"
 import type { AgentReference, AgentSession } from "../../model/agent-state"
+import type { ChatMessage } from "../../api/chat-api"
+import { workspaceApi, type WorkspaceService } from "../../api/workspace-api"
+import { SERVICE_STATUS_META, ServiceActions } from "./agent-service-details"
 
 const resourceRowClassName =
   "flex min-w-0 items-center gap-2 py-1 text-left text-sm leading-5 font-normal text-muted-foreground transition-colors outline-none hover:text-foreground focus-visible:underline"
 const resourceIconClassName =
   "flex size-4.5 shrink-0 items-center justify-center"
 
-/** 按来源、产出和仓库变更展示资料，三类内容沿用各自打开行为。 */
+/** Groups the current conversation's resources and workspace service summaries in a compact card. */
 export function AgentResources({
   session,
+  workspaceId,
+  liveMessages,
+  services,
+  servicesError,
+  onRefreshServices,
+  onKillService,
   onPreview,
   onOpenDocument,
   onOpenChanges,
+  onOpenService,
   onClose,
 }: {
   session: AgentSession
+  workspaceId?: string
+  liveMessages?: readonly ChatMessage[]
+  services: readonly WorkspaceService[]
+  servicesError?: string
+  onRefreshServices: () => void
+  onKillService: (jobId: string) => void
   onPreview: (reference: AgentReference) => void
   onOpenDocument: () => void
   onOpenChanges: (repository: AgentRepositoryChanges) => void
+  onOpenService: (service: WorkspaceService) => void
   onClose: () => void
 }) {
-  const { sources, outputs, repositories } = getAgentResources(session)
+  const liveReferences = liveMessages?.flatMap((message) =>
+    projectMessageReferences(message.id, message.parts, workspaceId)
+  )
+  const { sources, outputs, repositories } = getAgentResources(
+    session,
+    [],
+    liveReferences
+  )
+  const hasResources = Boolean(
+    sources.length || outputs.length || repositories.length
+  )
+  const empty = !hasResources && !services.length
   return (
-    <Card role="region" aria-label="会话资料" className="shrink-0">
-      {!repositories.length && (
+    <Card size="sm" role="region" aria-label="会话资料" className="shrink-0">
+      {empty && (
         <CardHeader>
           <CardDescription className="truncate" title={session.title}>
             {session.title}
@@ -50,11 +85,11 @@ export function AgentResources({
           {repositories.map((repository, index) => (
             <Fragment key={repository.path}>
               <section
-                className="flex min-w-0 flex-col gap-2"
+                className="flex min-w-0 flex-col gap-1.5"
                 aria-label={`${repository.name} Git变更`}
               >
                 <h2
-                  className="truncate text-sm text-muted-foreground"
+                  className="truncate text-xs font-medium text-muted-foreground"
                   title={repository.path}
                 >
                   {repository.name}
@@ -88,28 +123,58 @@ export function AgentResources({
             </Fragment>
           ))}
           {sources.length > 0 && (
-            <section className="flex min-w-0 flex-col gap-2" aria-label="来源">
+            <section className="flex min-w-0 flex-col gap-1.5" aria-label="来源">
               <h2 className="text-xs font-medium text-muted-foreground">
                 来源
               </h2>
-              {sources.map((source) =>
-                source.kind === "file" ? (
-                  <ResourceButton
-                    key={source.reference.id}
-                    type="button"
-                    data-slot="resource-row"
-                    className={resourceRowClassName}
-                    title={source.reference.name}
-                    onClick={() => onPreview(source.reference)}
-                  >
-                    <span className={resourceIconClassName} aria-hidden="true">
-                      <FileTypeIcon
-                        file={{ name: source.reference.name, type: "" }}
-                      />
-                    </span>
-                    <span className="truncate">{source.reference.name}</span>
-                  </ResourceButton>
-                ) : (
+              {sources.map((source) => {
+                if (source.kind === "file") {
+                  const { reference } = source
+                  const binary = /\.(xlsx|docx|pptx|pdf)$/i.test(reference.name)
+                  const content = (
+                    <>
+                      <span
+                        className={resourceIconClassName}
+                        aria-hidden="true"
+                      >
+                        <FileTypeIcon
+                          file={{
+                            name: reference.name,
+                            type: reference.mediaType ?? "",
+                          }}
+                        />
+                      </span>
+                      <span className="truncate">{reference.name}</span>
+                    </>
+                  )
+                  return binary && workspaceId && reference.workspacePath ? (
+                    <a
+                      key={reference.id}
+                      href={workspaceApi.rawFileUrl(
+                        workspaceId,
+                        reference.workspacePath
+                      )}
+                      download={reference.name}
+                      title={reference.name}
+                      data-slot="resource-row"
+                      className={resourceRowClassName}
+                    >
+                      {content}
+                    </a>
+                  ) : (
+                    <ResourceButton
+                      key={reference.id}
+                      type="button"
+                      data-slot="resource-row"
+                      className={resourceRowClassName}
+                      title={reference.name}
+                      onClick={() => onPreview(reference)}
+                    >
+                      {content}
+                    </ResourceButton>
+                  )
+                }
+                return (
                   <a
                     key={source.href}
                     href={source.href}
@@ -129,12 +194,12 @@ export function AgentResources({
                     <span className="truncate">{source.title}</span>
                   </a>
                 )
-              )}
+              })}
             </section>
           )}
           {sources.length > 0 && outputs.length > 0 && <Separator />}
           {outputs.length > 0 && (
-            <section className="flex min-w-0 flex-col gap-2" aria-label="产出">
+            <section className="flex min-w-0 flex-col gap-1.5" aria-label="产出">
               <h2 className="text-xs font-medium text-muted-foreground">
                 产出
               </h2>
@@ -154,7 +219,68 @@ export function AgentResources({
               ))}
             </section>
           )}
-          {!sources.length && !outputs.length && !repositories.length && (
+          {workspaceId && services.length > 0 && (
+            <>
+              {hasResources && <Separator />}
+              <section
+                className="flex min-w-0 flex-col gap-1.5"
+                aria-label="服务"
+              >
+                <h2 className="text-xs font-medium text-muted-foreground">
+                  服务
+                </h2>
+                {services.map((service) => {
+                  const status = SERVICE_STATUS_META[service.status]
+                  return (
+                    <div
+                      key={service.jobId}
+                      className="flex min-w-0 items-center gap-1"
+                    >
+                      <ResourceButton
+                        type="button"
+                        data-slot="resource-row"
+                        className={`${resourceRowClassName} flex-1`}
+                        title={service.serviceName}
+                        onClick={() => onOpenService(service)}
+                      >
+                        <span
+                          className={resourceIconClassName}
+                          aria-hidden="true"
+                        >
+                          <TerminalIcon className="size-4.5" />
+                        </span>
+                        <span className="min-w-0 flex-1 truncate">
+                          {service.serviceName}
+                        </span>
+                        <Badge variant={status.variant}>{status.label}</Badge>
+                      </ResourceButton>
+                      <ServiceActions
+                        workspaceId={workspaceId}
+                        service={service}
+                        size="icon-xs"
+                        onChange={onRefreshServices}
+                        onKilled={onKillService}
+                      />
+                    </div>
+                  )
+                })}
+                {servicesError && (
+                  <div role="alert" className="flex flex-col items-start gap-1">
+                    <p className="text-xs text-destructive">{servicesError}</p>
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="outline"
+                      onClick={onRefreshServices}
+                    >
+                      重试
+                    </Button>
+                  </div>
+                )}
+              </section>
+            </>
+          )}
+          {empty && (
             <div className="flex flex-col gap-3 text-sm text-muted-foreground">
               <p>暂无资料</p>
               <Button

@@ -23,12 +23,13 @@ import {
   type AgentPreviewTab,
 } from "../model/preview-state"
 import type { AgentRepositoryChanges } from "../model/resources"
-import {
-  WORKSPACE_OPTIONS,
-  type WorkspaceOption,
-} from "../model/composer-options"
+import type { WorkspaceOption } from "../model/composer-options"
 import { chatApi, type SessionSummary } from "../api/chat-api"
-import { workspaceApi, type WorkspaceSummary } from "../api/workspace-api"
+import {
+  workspaceApi,
+  type WorkspaceService,
+  type WorkspaceSummary,
+} from "../api/workspace-api"
 import { useLiveChat } from "./use-live-chat"
 import { FolderIcon } from "lucide-react"
 
@@ -55,14 +56,17 @@ function savePinnedIds(ids: string[]) {
   }
 }
 
+/** Adapts the persisted workspace for the sidebar and composer. */
 const toWorkspaceOption = (item: WorkspaceSummary): WorkspaceOption => ({
   id: item.id,
   name: item.name,
   path: item.rootKey,
   version: item.version,
+  isDefault: item.isDefault,
   icon: FolderIcon,
 })
 
+/** Owns the current chat, workspace selection and preview state. */
 const useWorkspaceState = () => {
   const { user } = useAuth()
   const [state, dispatch] = useReducer(
@@ -91,27 +95,41 @@ const useWorkspaceState = () => {
   const [panelOpen, setPanelOpen] = useState(false)
   const [creating, setCreating] = useState(false)
   const [creatingWorkspace, setCreatingWorkspace] = useState(false)
-  const [workspaces, setWorkspaces] =
-    useState<WorkspaceOption[]>(WORKSPACE_OPTIONS)
-  const [selectedWorkspaceId, setSelectedWorkspaceId] = useState("default")
+  const [workspaces, setWorkspaces] = useState<WorkspaceOption[]>([])
+  const [workspaceChoice, selectWorkspace] = useState("")
+  const [workspacesLoading, setWorkspacesLoading] = useState(true)
+  const [workspacesError, setWorkspacesError] = useState("")
+  const [workspacesRevision, setWorkspacesRevision] = useState(0)
+  const selectedWorkspaceId =
+    workspaces.find((item) => item.id === workspaceChoice)?.id ??
+    workspaces.find((item) => item.isDefault)?.id ??
+    workspaces[0]?.id ??
+    ""
+
+  /** Loads the authoritative workspace list after a retry or default change. */
+  const retryWorkspaces = () => {
+    setWorkspacesLoading(true)
+    setWorkspacesError("")
+    setWorkspacesRevision((current) => current + 1)
+  }
 
   useEffect(() => {
-    if (!user) {
-      setWorkspaces(WORKSPACE_OPTIONS)
-      return
-    }
+    if (!user) return
     const controller = new AbortController()
     workspaceApi
       .list(controller.signal)
       .then((items) => {
         if (controller.signal.aborted) return
-        setWorkspaces([...WORKSPACE_OPTIONS, ...items.map(toWorkspaceOption)])
+        setWorkspaces(items.map(toWorkspaceOption))
+        setWorkspacesLoading(false)
       })
-      .catch(() => {
-        // 首次加载失败时保留默认工作区，避免阻塞聊天主界面。
+      .catch((cause: Error) => {
+        if (controller.signal.aborted) return
+        setWorkspacesError(cause.message)
+        setWorkspacesLoading(false)
       })
     return () => controller.abort()
-  }, [user])
+  }, [user, workspacesRevision])
 
   const createWorkspace = async (
     name: string
@@ -126,7 +144,7 @@ const useWorkspaceState = () => {
         ...current.filter((item) => item.id !== next.id),
         next,
       ])
-      setSelectedWorkspaceId(next.id)
+      selectWorkspace(next.id)
       return next
     } catch (error) {
       toast.error(
@@ -143,17 +161,28 @@ const useWorkspaceState = () => {
     id: string
   ): Promise<WorkspaceOption | null> => {
     const target = workspaces.find((item) => item.id === id)
-    if (!target || target.id === "default" || !target.version) return null
+    if (!target) return null
     try {
       const record = await workspaceApi.archive(target.id, target.version)
       setWorkspaces((current) => current.filter((item) => item.id !== id))
-      setSelectedWorkspaceId((current) => (current === id ? "default" : current))
+      if (workspaceChoice === id) selectWorkspace("")
       return toWorkspaceOption(record)
     } catch (error) {
       toast.error(
         error instanceof Error ? error.message : "归档工作区失败，请重试"
       )
       return null
+    }
+  }
+
+  /** Persists the default designation and refreshes the affected workspace versions. */
+  const setDefaultWorkspace = async (target: WorkspaceOption) => {
+    try {
+      await workspaceApi.setDefault(target.id, target.version)
+      selectWorkspace(target.id)
+      retryWorkspaces()
+    } catch (cause) {
+      toast.error(cause instanceof Error ? cause.message : "设置默认工作区失败")
     }
   }
 
@@ -212,9 +241,22 @@ const useWorkspaceState = () => {
       repository,
       path,
     })
+  /** Opens or focuses a workspace service in the right preview drawer. */
+  const openService = (workspaceId: string, service: WorkspaceService) =>
+    openTab({
+      id: `service:${service.jobId}`,
+      kind: "service",
+      workspaceId,
+      service,
+    })
   const active =
     state.sessions.find((session) => session.id === state.activeId) ?? null
   const live = useLiveChat(active?.saved ? active.id : null)
+  const resolvedWorkspaceId = active?.saved
+    ? live.sessionId === active.id && !live.loading && !live.error
+      ? live.workspaceId
+      : active.workspaceId
+    : selectedWorkspaceId
   useEffect(() => {
     if (
       active?.saved &&
@@ -224,45 +266,32 @@ const useWorkspaceState = () => {
     )
       dispatch({ type: "rename", id: active.id, value: live.title })
   }, [active?.id, active?.saved, active?.title, live.sessionId, live.title])
-  useEffect(() => {
-    if (
-      active?.saved &&
-      live.sessionId === active.id &&
-      live.workspaceId &&
-      live.workspaceId !== active.workspaceId
-    )
-      dispatch({ type: "workspace", id: active.id, value: live.workspaceId })
-  }, [
-    active?.id,
-    active?.saved,
-    active?.workspaceId,
-    live.sessionId,
-    live.workspaceId,
-  ])
   const activeRun = active?.messages.find(isAgentMessageRunning) ?? null
 
+  /** Opens a persisted chat using the workspace returned by the API. */
   function openSession(
     record: SessionSummary,
-    source: "created" | "opened" = "opened",
-    workspaceId?: string
+    source: "created" | "opened" = "opened"
   ) {
-    const resolvedWorkspaceId = workspaceId ?? record.workspaceId
     dispatch({
       type: "create",
       session: {
         ...createSession(record.id),
         title: record.title,
         saved: source,
-        ...(resolvedWorkspaceId ? { workspaceId: resolvedWorkspaceId } : {}),
+        workspaceId: record.workspaceId,
       },
     })
     clearPreview()
   }
 
-  function newSession(workspaceId?: string): Promise<string | null> {
+  /** Creates a chat in the selected workspace and keeps its retry key across a lost response. */
+  function newSession(): Promise<string | null> {
     if (pending.current) return pending.current.result
-    const targetWorkspaceId =
-      workspaceId ?? selectedWorkspaceId ?? active?.workspaceId ?? "default"
+    if (!selectedWorkspaceId) {
+      toast.info(workspacesLoading ? "正在加载工作区" : "请先创建工作区")
+      return Promise.resolve(null)
+    }
     if (!requestId.current) {
       try {
         requestId.current =
@@ -272,17 +301,13 @@ const useWorkspaceState = () => {
         requestId.current ||= crypto.randomUUID()
       }
     }
-    const persistedWorkspaceId =
-      targetWorkspaceId && targetWorkspaceId !== "default"
-        ? targetWorkspaceId
-        : undefined
     const controller = new AbortController()
     setCreating(true)
     const result = chatApi
-      .create(requestId.current, controller.signal, persistedWorkspaceId)
+      .create(requestId.current, controller.signal, selectedWorkspaceId)
       .then((record) => {
         if (controller.signal.aborted) return null
-        openSession(record, "created", targetWorkspaceId)
+        openSession(record, "created")
         requestId.current = ""
         try {
           sessionStorage.removeItem(pendingKey)
@@ -357,10 +382,16 @@ const useWorkspaceState = () => {
     activePreview,
     openPreview,
     openChanges,
+    openService,
     clearPreview,
     workspaces,
+    workspacesLoading,
+    workspacesError,
+    retryWorkspaces,
     selectedWorkspaceId,
-    selectWorkspace: setSelectedWorkspaceId,
+    resolvedWorkspaceId,
+    selectWorkspace,
+    setDefaultWorkspace,
     createWorkspace,
     archiveWorkspace,
     restoreWorkspace,

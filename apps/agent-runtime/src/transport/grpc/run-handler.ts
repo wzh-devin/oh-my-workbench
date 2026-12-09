@@ -44,9 +44,15 @@ function toRunInput(request: ExecuteRunRequest__Output): RunInput {
     context: request.context.map((message) => ({
       messageId: message.messageId,
       role: message.role,
+      status: message.status,
       parts: message.parts.map((part) => ({
         type: part.type,
         text: part.text,
+        toolName: part.toolName,
+        argsJson: part.argsJson,
+        output: part.output,
+        isError: part.isError,
+        toolStatus: part.toolStatus,
       })),
     })),
     promptVersion: request.promptVersion,

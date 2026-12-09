@@ -10,18 +10,20 @@ import (
 )
 
 type Config struct {
-	CookieSecure          bool
-	WorkerID              int64
-	DatabaseURL           string
-	RedisAddr             string
-	RedisPassword         string
-	WorkspaceStorageURL   string
-	WorkspaceStorageToken string
-	SandboxProxyURL       string
+	CookieSecure           bool
+	WorkerID               int64
+	DatabaseURL            string
+	RedisAddr              string
+	RedisPassword          string
+	WorkspaceStorageURL    string
+	WorkspaceStorageToken  string
+	SandboxProxyURL        string
 	SandboxNetwork         string
 	SandboxImage           string
 	SandboxPublishLoopback bool
 	WorkspacesHostRoot     string
+	// AgentRunConcurrency 为本进程同时执行的聊天 Run 上限，超出部分排队。
+	AgentRunConcurrency int
 }
 
 var load = sync.OnceValue(read)
@@ -47,15 +49,24 @@ func read() Config {
 	if sandboxImage == "" {
 		sandboxImage = "omw-sandbox-daemon:latest"
 	}
+	runConcurrency := 4
+	if raw := os.Getenv("AGENT_RUN_CONCURRENCY"); raw != "" {
+		value, err := strconv.Atoi(raw)
+		if err != nil || value < 1 || value > 64 {
+			panic("AGENT_RUN_CONCURRENCY 必须配置为 1 到 64 的整数")
+		}
+		runConcurrency = value
+	}
 	conf := Config{
-		CookieSecure:          os.Getenv("COOKIE_SECURE") != "false",
-		WorkerID:              workerID,
-		DatabaseURL:           os.Getenv("DATABASE_URL"),
-		RedisAddr:             os.Getenv("REDIS_ADDR"),
-		RedisPassword:         os.Getenv("REDIS_PASSWORD"),
-		WorkspaceStorageURL:   os.Getenv("WORKSPACE_STORAGE_URL"),
-		WorkspaceStorageToken: os.Getenv("WORKSPACE_STORAGE_TOKEN"),
-		SandboxProxyURL:       os.Getenv("SANDBOX_PROXY_URL"),
+		AgentRunConcurrency:    runConcurrency,
+		CookieSecure:           os.Getenv("COOKIE_SECURE") != "false",
+		WorkerID:               workerID,
+		DatabaseURL:            os.Getenv("DATABASE_URL"),
+		RedisAddr:              os.Getenv("REDIS_ADDR"),
+		RedisPassword:          os.Getenv("REDIS_PASSWORD"),
+		WorkspaceStorageURL:    os.Getenv("WORKSPACE_STORAGE_URL"),
+		WorkspaceStorageToken:  os.Getenv("WORKSPACE_STORAGE_TOKEN"),
+		SandboxProxyURL:        os.Getenv("SANDBOX_PROXY_URL"),
 		SandboxNetwork:         sandboxNetwork,
 		SandboxImage:           sandboxImage,
 		SandboxPublishLoopback: os.Getenv("SANDBOX_PUBLISH_LOOPBACK") == "true",

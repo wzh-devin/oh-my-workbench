@@ -229,8 +229,9 @@ func (s *storageServer) handleReadFile(c *gin.Context) {
 	respondStorageSuccess(c, gin.H{"content": content})
 }
 
+// handleReadFileRaw serves original bytes, optionally bound to a previously inspected document version.
 func (s *storageServer) handleReadFileRaw(c *gin.Context) {
-	data, err := ReadFileBytesSafe(c.GetString(ctxWorkspaceDirKey), c.Query("path"))
+	data, err := readFileLimited(c.GetString(ctxWorkspaceDirKey), c.Query("path"), MaxRawReadBytes, c.Query("version"))
 	if err != nil {
 		abortStorageError(c, err)
 		return
@@ -269,7 +270,7 @@ func (server *storageServer) handleWriteFileRaw(ctx *gin.Context) {
 	}
 	server.mutationMu.Lock()
 	defer server.mutationMu.Unlock()
-	size, err := writeFileAtomic(ctx.GetString(ctxWorkspaceDirKey), path, ctx.Request.Body, MaxRawWriteBytes, nil)
+	size, err := writeFileAtomic(ctx.GetString(ctxWorkspaceDirKey), path, ctx.Request.Body, MaxRawWriteBytes, publishOptions{})
 	if err != nil {
 		abortStorageError(ctx, err)
 		return
@@ -384,7 +385,11 @@ func storageErrorResponse(err error) (int, string) {
 		return http.StatusConflict, "oldText 必须在文件中精确匹配一次，未执行修改"
 	case errors.Is(err, ErrInvalidRange):
 		return http.StatusRequestedRangeNotSatisfiable, "偏移超出范围或不在 UTF-8 字符边界"
-	case errors.Is(err, syscall.ENOTEMPTY), errors.Is(err, syscall.EEXIST):
+	case errors.Is(err, ErrInvalidCursor):
+		return http.StatusRequestedRangeNotSatisfiable, "游标无效或续页参数已改变。请原样使用 pagination.next 的全部参数续页，或移除 cursor 重新读取。"
+	case errors.Is(err, os.ErrExist):
+		return http.StatusConflict, "目标已存在"
+	case errors.Is(err, syscall.ENOTEMPTY):
 		return http.StatusConflict, "目录非空，未删除该目录"
 	case errors.Is(err, syscall.ENOTDIR), errors.Is(err, os.ErrInvalid):
 		return http.StatusBadRequest, "路径类型或格式不正确"

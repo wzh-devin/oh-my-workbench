@@ -1,4 +1,5 @@
 import { z } from "zod"
+import { JOB_STATUS, SERVICE_ACTION } from "@workbench/agent-tools/enums"
 
 const workspaceSummarySchema = z.object({
   id: z.string().min(1),
@@ -7,6 +8,7 @@ const workspaceSummarySchema = z.object({
   rootKey: z.string(),
   status: z.string(),
   version: z.number().int().positive(),
+  isDefault: z.boolean().default(false),
   archivedAt: z.string().optional(),
   createdAt: z.string(),
   updatedAt: z.string(),
@@ -26,9 +28,35 @@ const workspaceUploadResultSchema = z.object({
   mediaType: z.string(),
 })
 
+const serviceSchema = z.object({
+  jobId: z.uuid(),
+  sessionId: z.string().optional(),
+  serviceName: z.string().min(1),
+  status: z.enum(JOB_STATUS),
+  exitCode: z.number().int().nullish(),
+})
+
+const serviceLogSchema = z.object({
+  cursor: z.number().int().nonnegative(),
+  nextCursor: z.number().int().nonnegative(),
+  logVersion: z.number().int().nonnegative(),
+  hasMore: z.boolean(),
+  outputIncomplete: z.boolean(),
+  frames: z.array(
+    z.object({ type: z.enum(["stdout", "stderr"]), data: z.string() })
+  ),
+})
+
 export type WorkspaceSummary = z.infer<typeof workspaceSummarySchema>
 export type WorkspaceFileEntry = z.infer<typeof workspaceFileEntrySchema>
 export type WorkspaceUploadResult = z.infer<typeof workspaceUploadResultSchema>
+export type WorkspaceService = z.infer<typeof serviceSchema>
+export type WorkspaceServiceAction =
+  (typeof SERVICE_ACTION)[keyof typeof SERVICE_ACTION]
+
+/** Builds the workspace-scoped path used by the named service APIs. */
+const servicesPath = (workspaceId: string) =>
+  `/workspaces/${encodeURIComponent(workspaceId)}/services`
 
 async function request<T>(
   path: string,
@@ -47,7 +75,9 @@ async function request<T>(
   const payload: unknown = await response.json().catch(() => null)
   if (!response.ok) {
     const error = z.object({ message: z.string().min(1) }).safeParse(payload)
-    throw new Error(error.success ? error.data.message : "工作区请求失败，请重试")
+    throw new Error(
+      error.success ? error.data.message : "工作区请求失败，请重试"
+    )
   }
   const result = z
     .object({ code: z.literal(0), data: schema })
@@ -100,6 +130,17 @@ export const workspaceApi = {
       `/workspaces/${encodeURIComponent(id)}/restore`,
       workspaceSummarySchema,
       signal,
+      {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ version }),
+      }
+    ),
+  setDefault: (id: string, version: number) =>
+    request(
+      `/workspaces/${encodeURIComponent(id)}/default`,
+      z.object({ ok: z.boolean() }),
+      undefined,
       {
         method: "POST",
         headers: { "Content-Type": "application/json" },
@@ -161,4 +202,48 @@ export const workspaceApi = {
       }
     )
   },
+  listServices: async (
+    id: string,
+    signal?: AbortSignal,
+    sessionId?: string
+  ) => {
+    const query = sessionId
+      ? `?sessionId=${encodeURIComponent(sessionId)}`
+      : ""
+    const data = await request(
+      `${servicesPath(id)}${query}`,
+      z.object({ jobs: z.array(serviceSchema) }),
+      signal
+    )
+    return data.jobs
+  },
+  serviceLog: (
+    workspaceId: string,
+    serviceId: string,
+    position: { cursor: number; logVersion: number } | null,
+    signal?: AbortSignal
+  ) => {
+    const query = position
+      ? new URLSearchParams({
+          cursor: String(position.cursor),
+          logVersion: String(position.logVersion),
+        })
+      : new URLSearchParams({ tail: "true" })
+    return request(
+      `${servicesPath(workspaceId)}/${encodeURIComponent(serviceId)}?${query}`,
+      serviceLogSchema,
+      signal
+    )
+  },
+  controlService: (
+    workspaceId: string,
+    serviceId: string,
+    action: WorkspaceServiceAction
+  ) =>
+    request(
+      `${servicesPath(workspaceId)}/${encodeURIComponent(serviceId)}/${action}`,
+      serviceSchema,
+      undefined,
+      { method: "POST" }
+    ),
 }
