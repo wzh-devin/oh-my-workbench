@@ -63,7 +63,33 @@ jobs:
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
 
-      - name: Build and push version and latest
+      - name: Build and push workspace storage
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7
+        with:
+          context: .
+          file: deploy/workspace-storage/Dockerfile
+          platforms: linux/amd64,linux/arm64
+          push: true
+          tags: |
+            ${{ steps.release.outputs.image }}-storage
+            ${{ steps.release.outputs.repository }}:latest-storage
+          cache-from: type=gha,scope=workspace-storage
+          cache-to: type=gha,mode=max,scope=workspace-storage
+
+      - name: Build and push sandbox daemon
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7
+        with:
+          context: .
+          file: deploy/sandbox-daemon/Dockerfile
+          platforms: linux/amd64,linux/arm64
+          push: true
+          tags: |
+            ${{ steps.release.outputs.image }}-sandbox
+            ${{ steps.release.outputs.repository }}:latest-sandbox
+          cache-from: type=gha,scope=sandbox-daemon
+          cache-to: type=gha,mode=max,scope=sandbox-daemon
+
+      - name: Build and push application
         uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7
         with:
           context: .

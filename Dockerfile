@@ -5,13 +5,27 @@ RUN npm install --global pnpm@12.6.0
 COPY package.json pnpm-lock.yaml pnpm-workspace.yaml tsconfig.base.json ./
 COPY apps/web/package.json apps/web/package.json
 COPY apps/api/package.json apps/api/package.json
+COPY packages/agent-tools/package.json packages/agent-tools/package.json
 RUN --mount=type=cache,id=flowly-pnpm,target=/pnpm/store \
     pnpm install --frozen-lockfile --store-dir=/pnpm/store
 COPY apps/web/ apps/web/
+COPY packages/agent-tools/ packages/agent-tools/
 COPY CHANGELOG.md ./
 COPY scripts/changelog.mjs scripts/changelog.d.mts scripts/
 ARG APP_VERSION
 RUN pnpm --filter @workbench/web build
+
+FROM node:22-bookworm-slim AS agent-runtime
+WORKDIR /src
+RUN npm install --global pnpm@12.6.0
+COPY package.json pnpm-lock.yaml pnpm-workspace.yaml ./
+COPY apps/agent-runtime/package.json apps/agent-runtime/package.json
+COPY packages/agent-tools/package.json packages/agent-tools/package.json
+RUN --mount=type=cache,id=flowly-pnpm,target=/pnpm/store \
+    pnpm --filter @workbench/agent-runtime... install --prod --frozen-lockfile --store-dir=/pnpm/store
+COPY apps/agent-runtime/src/ apps/agent-runtime/src/
+COPY packages/agent-tools/src/ packages/agent-tools/src/
+COPY contracts/agent-runtime/v1/runtime.proto contracts/agent-runtime/v1/
 
 FROM --platform=$BUILDPLATFORM golang:1.26.5-alpine AS api-build
 ARG TARGETOS
@@ -41,11 +55,13 @@ RUN sed -i 's|http://deb.debian.org|https://deb.debian.org|g' /etc/apt/sources.l
     && rm -rf /var/lib/apt/lists/*
 COPY --from=api-build /out/flowly-api /out/asset-renderer /usr/local/bin/
 COPY --from=web-build /src/apps/web/dist/ /app/web/
+COPY --from=agent-runtime /usr/local/bin/node /usr/local/bin/node
+COPY --from=agent-runtime /src/ /app/agent/
 COPY LICENSE /usr/share/doc/oh-my-workbench/LICENSE
 COPY deploy/docker/nginx.conf /etc/flowly/nginx.conf
 COPY --chmod=755 deploy/docker/entrypoint.sh /usr/local/bin/flowly-entrypoint
 COPY --chmod=755 deploy/docker/healthcheck.sh /usr/local/bin/flowly-healthcheck
-ENV HOME=/tmp/flowly GIN_MODE=release
+ENV HOME=/tmp/flowly GIN_MODE=release AGENT_RUNTIME_SOCKET=/tmp/flowly/agent-runtime/runtime.sock
 WORKDIR /app/apps/api
 RUN install -d -o gotenberg -g gotenberg -m 0750 logs
 VOLUME ["/app/apps/api/logs"]

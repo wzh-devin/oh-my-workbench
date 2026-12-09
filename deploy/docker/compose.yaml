@@ -1,6 +1,6 @@
 services:
   app:
-    image: ghcr.io/wzh-devin/oh-my-workbench:latest
+    image: "${WORKBENCH_IMAGE:-ghcr.io/wzh-devin/oh-my-workbench:latest}"
     ports:
       - "8080:8080"
     volumes:
@@ -10,6 +10,14 @@ services:
       REDIS_ADDR: "${REDIS_ADDR:?Set external REDIS_ADDR in the deployment env file}"
       REDIS_PASSWORD: "${REDIS_PASSWORD:-}"
       COOKIE_SECURE: "${COOKIE_SECURE:-true}"
+      WORKSPACE_STORAGE_URL: http://workspace-storage:19080
+      WORKSPACE_STORAGE_TOKEN: "${WORKSPACE_STORAGE_TOKEN:?Missing workspace storage token}"
+      SANDBOX_PROXY_URL: http://docker-socket-proxy:2375
+      SANDBOX_IMAGE: "${WORKBENCH_IMAGE:-ghcr.io/wzh-devin/oh-my-workbench:latest}-sandbox"
+      SANDBOX_NETWORK: "${OMW_SANDBOX_NETWORK:-omw-production-sandbox}"
+      WORKSPACES_HOST_ROOT: "${WORKSPACES_HOST_ROOT:?Set the workspaces volume mountpoint on the Docker host}"
+    depends_on: [workspace-storage, docker-socket-proxy]
+    networks: [default, agent-storage, agent-control, agent-sandbox]
     read_only: true
     tmpfs:
       - /tmp:size=1g,mode=1777,noexec,nosuid
@@ -27,5 +35,45 @@ services:
         max-size: "10m"
         max-file: "3"
 
+  workspace-storage:
+    image: "${WORKBENCH_IMAGE:-ghcr.io/wzh-devin/oh-my-workbench:latest}-storage"
+    environment:
+      STORAGE_TOKEN: "${WORKSPACE_STORAGE_TOKEN:?Missing workspace storage token}"
+    volumes:
+      - workspaces_data:/data/workspaces
+    networks: [agent-storage]
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    restart: unless-stopped
+
+  docker-socket-proxy:
+    image: tecnativa/docker-socket-proxy@sha256:2f1c79c16e1fb537eefaa200fb0a849a2c0356b73222f94cde252fa9de8dcfc4
+    environment:
+      CONTAINERS: "1"
+      POST: "1"
+      ALLOW_START: "1"
+      ALLOW_STOP: "1"
+      ALLOW_RESTARTS: "0"
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock:ro
+    # Keep the Docker API unreachable from containers executing workspace commands.
+    networks: [agent-control]
+    read_only: true
+    tmpfs: [/run, /tmp]
+    restart: unless-stopped
+
 volumes:
   app_logs:
+  workspaces_data:
+    name: "${OMW_WORKSPACES_VOLUME:-oh-my-workbench-workspaces}"
+    external: true
+
+networks:
+  agent-storage:
+    internal: true
+  agent-control:
+    internal: true
+  agent-sandbox:
+    name: "${OMW_SANDBOX_NETWORK:-omw-production-sandbox}"
+    internal: true
