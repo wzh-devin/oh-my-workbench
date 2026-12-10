@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type ReactNode } from "react"
+import { useEffect, useRef, useState, type ReactNode, type RefObject } from "react"
 import { InputGroupTextarea } from "@/components/ui/input-group"
 import {
   sourceCommand,
@@ -6,23 +6,34 @@ import {
   type SourceSelection,
 } from "../../model/source-commands"
 import { MarkdownToolbar } from "./markdown-toolbar"
-import { MarkdownEditorLayout } from "./markdown-editor-layout"
+import {
+  EDITOR_MODE,
+  MarkdownEditorLayout,
+  type EditorMode,
+} from "./markdown-editor-layout"
 export type SourceMarkdownEditorProps = {
   value: string
   readOnly: boolean
+  mode: EditorMode
+  onModeChange: (mode: EditorMode) => void
   onChange: (markdown: string) => void
   onComposition: (active: boolean) => void
+  textareaRef?: RefObject<HTMLTextAreaElement | null>
   previewPane?: ReactNode
 }
 
 export function SourceMarkdownEditor({
   value,
   readOnly,
+  mode,
+  onModeChange,
   onChange,
   onComposition,
+  textareaRef,
   previewPane,
 }: SourceMarkdownEditorProps) {
-  const input = useRef<HTMLTextAreaElement>(null)
+  const internalRef = useRef<HTMLTextAreaElement>(null)
+  const input = textareaRef ?? internalRef
   const current = useRef<SourceSelection>({ value, start: 0, end: 0 })
   const [history, setHistory] = useState<{
     past: SourceSelection[]
@@ -87,6 +98,7 @@ export function SourceMarkdownEditor({
   }
   return (
     <MarkdownEditorLayout
+      mode={mode}
       preview={previewPane}
       toolbar={
         <MarkdownToolbar
@@ -95,7 +107,9 @@ export function SourceMarkdownEditor({
             redo: history.future.length > 0,
             heading,
           }}
-          disabled={readOnly || composing}
+          disabled={readOnly || composing || mode === EDITOR_MODE.PREVIEW}
+          mode={mode}
+          onModeChange={onModeChange}
           onCommand={command}
         />
       }
@@ -103,10 +117,10 @@ export function SourceMarkdownEditor({
       <InputGroupTextarea
         ref={input}
         aria-label="Markdown 正文"
-        placeholder="使用 Markdown 记录内容…"
+        placeholder="开始写作，支持 Markdown 语法…"
         value={value}
         readOnly={readOnly}
-        className="min-h-full min-w-0 overflow-hidden font-mono text-sm"
+        className="min-h-[24rem] min-w-0 overflow-hidden font-mono text-sm leading-relaxed"
         onSelect={() => {
           current.current = selection()
           const from =

@@ -5,16 +5,14 @@ import {
   useMemo,
   useRef,
   useState,
-  type CSSProperties,
 } from "react"
 import { useAuth } from "@/features/auth/hooks/auth-context"
 import { useBlocker, useSearchParams } from "react-router"
 import { format } from "date-fns"
+import { AnimatePresence, motion } from "motion/react"
 import { toast } from "sonner"
 import {
-  Maximize2Icon,
-  Minimize2Icon,
-  XIcon,
+  ArrowLeftIcon,
   ChevronDownIcon,
   BookOpenIcon,
   ChevronLeftIcon,
@@ -33,7 +31,6 @@ import {
   RefreshCwIcon,
   UploadIcon,
 } from "lucide-react"
-import { cn } from "@/lib/utils"
 import { HeaderActions } from "@/components/app-shell/header-actions"
 import {
   WorkbenchNavigation,
@@ -41,16 +38,10 @@ import {
 } from "@/features/workbench/components/components"
 import { DeleteConfirm } from "@/features/workbench/components/dialogs"
 import { Button } from "@/components/ui/button"
+import { Card } from "@/components/ui/card"
 import { RecordsGrid } from "@/features/workbench/components/records-grid"
 import type { PaginationState } from "@tanstack/react-table"
 import { ButtonGroup } from "@/components/ui/button-group"
-import {
-  Sheet,
-  SheetContent,
-  SheetHeader,
-  SheetTitle,
-} from "@/components/ui/sheet"
-import { SHEET_SHELL } from "@/features/settings/components/sections/sheet-parts"
 import { Input } from "@/components/ui/input"
 import { Skeleton } from "@/components/ui/skeleton"
 import { TodoDatePicker } from "@/features/todos/components/todo-date-picker"
@@ -97,6 +88,9 @@ import {
   UnlockDialog,
 } from "./note-dialogs"
 
+const REVEAL_EASE = [0.22, 1, 0.36, 1] as const
+const WORKSPACE_SWAP = { duration: 0.15, ease: REVEAL_EASE }
+
 const shellNote = (id: string): Note => ({
   id,
   title: "笔记",
@@ -136,7 +130,6 @@ export function Notes() {
   const pageNum = pagination.pageIndex + 1
   const [search, setSearch] = useState("")
   const [filters, setFilters] = useState(() => createFilterQuery())
-  const [expanded, setExpanded] = useState(false)
   const [transitioning, setTransitioning] = useState(false)
   const [pendingCreate, setPendingCreate] = useState<Draft | null>(null)
   const [bookDialog, setBookDialog] = useState<Notebook | "new" | null>(null)
@@ -152,6 +145,7 @@ export function Notes() {
   >(null)
   const [busy, setBusy] = useState(false)
   const upload = useRef<HTMLInputElement>(null)
+  const editorTextareaRef = useRef<HTMLTextAreaElement>(null)
   const activeParams = useRef(params)
   useEffect(() => {
     activeParams.current = params
@@ -309,7 +303,6 @@ export function Notes() {
     const next = new URLSearchParams(activeParams.current)
     next.delete("note")
     setParams(next, { replace: true })
-    setExpanded(false)
   }
   const select = async (note: Note) => {
     if (transitioning) return
@@ -348,7 +341,6 @@ export function Notes() {
     next.delete("note")
     setParams(next)
     data.refresh()
-    setExpanded(false)
   }
   /** 变更操作始终等待保存并读取最新版本，不使用点击时的旧版本闭包。 */
   const runAction = async (action: "delete" | "restore" | "purge") => {
@@ -692,378 +684,419 @@ export function Notes() {
         }
         onItemChange={(id) => void navigate(id)}
       />
-      <RecordsGrid<Note>
-        fillHeight
-        autoPageSize={false}
-        title={title}
-        icon={<FileTextIcon aria-hidden className="size-4" />}
-        records={data.pageStatus === "error" ? [] : data.records}
-        loading={data.pageStatus === "loading"}
-        columns={columns}
-        server={{
-          total: data.total,
-          pagination,
-          onPaginationChange: setPagination,
-          sorting: [],
-          onSortingChange: () => {},
-        }}
-        empty={empty}
-        toolbar={
-          <>
-            <Input
-              aria-label="搜索笔记"
-              placeholder="搜索标题或标签"
-              maxLength={200}
-              value={search}
-              className="w-full sm:w-56"
-              onChange={(event) => {
-                setSearch(event.target.value)
-                setPagination((current) => ({ ...current, pageIndex: 0 }))
-              }}
-            />
-            <RuleFilters
-              fields={noteFields(data.notebooks)}
-              query={filters}
-              onQueryChange={(next) => {
-                setFilters(next)
-                setPagination((current) => ({ ...current, pageIndex: 0 }))
-              }}
-            />
-            <Button
-              type="button"
-              size="icon-sm"
-              variant="outline"
-              aria-label="刷新笔记"
-              onClick={data.refresh}
-            >
-              <RefreshCwIcon aria-hidden />
-            </Button>
-            {selectedBook && (
-              <DropdownMenu>
-                <DropdownMenuTrigger
-                  render={
+      <AnimatePresence mode="wait" initial={false}>
+        {hasEditor && !unlockOpen ? (
+          <motion.div
+            key="workspace"
+            initial={{ opacity: 0, y: 6 }}
+            animate={{ opacity: 1, y: 0 }}
+            exit={{ opacity: 0, y: 6 }}
+            transition={WORKSPACE_SWAP}
+            className="flex min-h-0 min-w-0 flex-1 flex-col"
+          >
+            <Card className="flex min-h-0 min-w-0 flex-1 flex-col gap-0 overflow-hidden py-0">
+              <div className="flex min-h-0 min-w-0 flex-1 flex-col">
+                <div className="flex shrink-0 items-center justify-between gap-2 border-b border-border px-3 py-2">
+                  <div className="flex min-w-0 items-center gap-1">
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="ghost"
+                      disabled={transitioning}
+                      onClick={() => void back()}
+                    >
+                      <ArrowLeftIcon aria-hidden="true" />
+                      列表
+                    </Button>
+                    <div className="mx-0.5 h-4 w-px bg-border" />
                     <Button
                       type="button"
                       size="icon-sm"
-                      variant="outline"
-                      aria-label="笔记本操作"
+                      variant="ghost"
+                      aria-label="当前页上一篇"
+                      disabled={
+                        index <= 0 ||
+                        transitioning ||
+                        data.pageStatus !== "ready"
+                      }
+                      onClick={() => void select(data.records[index - 1])}
                     >
-                      <MoreHorizontalIcon aria-hidden />
+                      <ChevronLeftIcon aria-hidden="true" />
                     </Button>
-                  }
-                />
-                <DropdownMenuContent align="end">
-                  <DropdownMenuItem onClick={() => setBookDialog(selectedBook)}>
-                    重命名笔记本
-                  </DropdownMenuItem>
-                  <DropdownMenuItem
-                    variant="destructive"
-                    onClick={() => setConfirm("book")}
-                  >
-                    删除笔记本
-                  </DropdownMenuItem>
-                </DropdownMenuContent>
-              </DropdownMenu>
-            )}
-          </>
-        }
-      />
-      <Sheet
-        open={hasEditor && !unlockOpen}
-        onOpenChange={(value) => {
-          if (!value) void back()
-        }}
-      >
-        <SheetContent
-          className={SHEET_SHELL}
-          style={
-            {
-              "--sheet-width": expanded ? "calc(100vw - 2rem)" : "960px",
-            } as CSSProperties
-          }
-          showCloseButton={false}
-          finalFocus={() => {
-            const id = returnFocusId.current
-            return id
-              ? document.querySelector<HTMLAnchorElement>(
-                  `[data-note-id="${id}"]`
-                )
-              : true
-          }}
-          aria-describedby={undefined}
-        >
-          <SheetHeader className="shrink-0 border-b border-border">
-            <SheetTitle className="sr-only">笔记详情</SheetTitle>
-            <div className="flex min-w-0 items-center justify-between gap-2">
-              <div className="flex min-w-0 items-center gap-1">
-                <Button
-                  type="button"
-                  size="icon-sm"
-                  variant="ghost"
-                  aria-label="当前页上一篇"
-                  disabled={
-                    index <= 0 || transitioning || data.pageStatus !== "ready"
-                  }
-                  onClick={() => void select(data.records[index - 1])}
-                >
-                  <ChevronLeftIcon aria-hidden />
-                </Button>
-                <Button
-                  type="button"
-                  size="icon-sm"
-                  variant="ghost"
-                  aria-label="当前页下一篇"
-                  disabled={
-                    index < 0 ||
-                    index >= data.records.length - 1 ||
-                    transitioning ||
-                    data.pageStatus !== "ready"
-                  }
-                  onClick={() => void select(data.records[index + 1])}
-                >
-                  <ChevronRightIcon aria-hidden />
-                </Button>
-                <span
-                  role="status"
-                  aria-live="polite"
-                  className="text-xs text-muted-foreground"
-                >
-                  {status}
-                </span>
-                {editor.status === "error" && editor.draft && (
-                  <Button
-                    type="button"
-                    size="sm"
-                    variant="ghost"
-                    onClick={() => void editor.save()}
-                  >
-                    重试
-                  </Button>
-                )}
-                {editor.status === "conflict" && (
-                  <Button
-                    type="button"
-                    size="sm"
-                    variant="ghost"
-                    onClick={() => setConflictOpen(true)}
-                  >
-                    比较
-                  </Button>
-                )}
-              </div>
-              <div className="flex shrink-0 items-center gap-1">
-                {editor.draft &&
-                  !editor.concealed &&
-                  editor.draft.diaryDate !== null && (
-                    <TodoDatePicker
-                      id={diaryDateId}
-                      label="日记日期"
-                      compact
-                      value={editor.draft.diaryDate}
-                      disabled={readOnly || transitioning}
-                      onChange={(value) =>
-                        editor.change({ diaryDate: value || null })
+                    <Button
+                      type="button"
+                      size="icon-sm"
+                      variant="ghost"
+                      aria-label="当前页下一篇"
+                      disabled={
+                        index < 0 ||
+                        index >= data.records.length - 1 ||
+                        transitioning ||
+                        data.pageStatus !== "ready"
                       }
-                    />
-                  )}
-                {editor.draft && !editor.concealed && !readOnly && (
-                  <Button
-                    type="button"
-                    size="sm"
-                    variant="ghost"
-                    aria-label={
-                      editor.draft.requiresUnlock ? "取消笔记加锁" : "加锁笔记"
-                    }
-                    aria-pressed={editor.draft.requiresUnlock}
-                    title={
-                      editor.draft.requiresUnlock ? "取消笔记加锁" : "加锁笔记"
-                    }
-                    disabled={
-                      transitioning ||
-                      editor.status === "saving" ||
-                      editor.status === "conflict"
-                    }
-                    onClick={() => {
-                      const draft = editor.getDraft()
-                      if (!draft) return
-                      if (!draft.requiresUnlock && !editor.isUnlocked()) {
-                        setUnlockPurpose({ protectionTarget: draft.requestId })
-                        setUnlockOpen(true)
-                      } else
-                        editor.change({ requiresUnlock: !draft.requiresUnlock })
-                    }}
-                  >
-                    {editor.draft.requiresUnlock ? (
-                      <LockIcon aria-hidden />
-                    ) : (
-                      <LockOpenIcon aria-hidden />
-                    )}
-                    {editor.draft.requiresUnlock
-                      ? editor.source?.requiresUnlock
-                        ? "已加锁"
-                        : "待加锁"
-                      : editor.source?.requiresUnlock
-                        ? "待取消加锁"
-                        : "加锁"}
-                  </Button>
-                )}
-                {editor.draft && !editor.concealed && (
-                  <DropdownMenu>
-                    <DropdownMenuTrigger
-                      render={
-                        <Button
-                          type="button"
-                          variant="ghost"
-                          size="sm"
-                          aria-label="笔记操作"
+                      onClick={() => void select(data.records[index + 1])}
+                    >
+                      <ChevronRightIcon aria-hidden="true" />
+                    </Button>
+                    <AnimatePresence mode="wait" initial={false}>
+                      {status && (
+                        <motion.span
+                          key={status}
+                          role="status"
+                          aria-live="polite"
+                          initial={{ opacity: 0, y: 2 }}
+                          animate={{ opacity: 1, y: 0 }}
+                          exit={{ opacity: 0, y: -2 }}
+                          transition={WORKSPACE_SWAP}
+                          className="ml-1 truncate text-xs text-muted-foreground"
                         >
-                          <MoreHorizontalIcon aria-hidden />
-                        </Button>
-                      }
-                    />
-                    <DropdownMenuContent align="end" className="w-max">
-                      {!readOnly && (
-                        <>
-                          <DropdownMenuItem
-                            onClick={() =>
-                              editor.change({
-                                favorite: !editor.draft?.favorite,
-                              })
-                            }
-                          >
-                            <StarIcon aria-hidden />
-                            {editor.draft.favorite ? "取消收藏" : "收藏"}
-                          </DropdownMenuItem>
+                          {status}
+                        </motion.span>
+                      )}
+                    </AnimatePresence>
+                    {editor.status === "error" && editor.draft && (
+                      <Button
+                        type="button"
+                        size="sm"
+                        variant="ghost"
+                        onClick={() => void editor.save()}
+                      >
+                        重试
+                      </Button>
+                    )}
+                    {editor.status === "conflict" && (
+                      <Button
+                        type="button"
+                        size="sm"
+                        variant="ghost"
+                        onClick={() => setConflictOpen(true)}
+                      >
+                        比较
+                      </Button>
+                    )}
+                  </div>
+
+                  <div className="flex shrink-0 items-center gap-1">
+                    {editor.draft &&
+                      !editor.concealed &&
+                      editor.draft.diaryDate !== null && (
+                        <TodoDatePicker
+                          id={diaryDateId}
+                          label="日记日期"
+                          compact
+                          value={editor.draft.diaryDate}
+                          disabled={readOnly || transitioning}
+                          onChange={(value) =>
+                            editor.change({ diaryDate: value || null })
+                          }
+                        />
+                      )}
+                    {editor.draft && !editor.concealed && !readOnly && (
+                      <Button
+                        type="button"
+                        size="sm"
+                        variant="ghost"
+                        aria-label={
+                          editor.draft.requiresUnlock
+                            ? "取消笔记加锁"
+                            : "加锁笔记"
+                        }
+                        aria-pressed={editor.draft.requiresUnlock}
+                        title={
+                          editor.draft.requiresUnlock
+                            ? "取消笔记加锁"
+                            : "加锁笔记"
+                        }
+                        disabled={
+                          transitioning ||
+                          editor.status === "saving" ||
+                          editor.status === "conflict"
+                        }
+                        onClick={() => {
+                          const draft = editor.getDraft()
+                          if (!draft) return
+                          if (!draft.requiresUnlock && !editor.isUnlocked()) {
+                            setUnlockPurpose({
+                              protectionTarget: draft.requestId,
+                            })
+                            setUnlockOpen(true)
+                          } else
+                            editor.change({
+                              requiresUnlock: !draft.requiresUnlock,
+                            })
+                        }}
+                      >
+                        {editor.draft.requiresUnlock ? (
+                          <LockIcon aria-hidden="true" />
+                        ) : (
+                          <LockOpenIcon aria-hidden="true" />
+                        )}
+                        {editor.draft.requiresUnlock
+                          ? editor.source?.requiresUnlock
+                            ? "已加锁"
+                            : "待加锁"
+                          : editor.source?.requiresUnlock
+                            ? "待取消加锁"
+                            : "加锁"}
+                      </Button>
+                    )}
+                    {editor.draft && !editor.concealed && (
+                      <DropdownMenu>
+                        <DropdownMenuTrigger
+                          render={
+                            <Button
+                              type="button"
+                              variant="ghost"
+                              size="icon-sm"
+                              aria-label="笔记操作"
+                            >
+                              <MoreHorizontalIcon aria-hidden="true" />
+                            </Button>
+                          }
+                        />
+                        <DropdownMenuContent align="end" className="w-max">
+                          {!readOnly && (
+                            <>
+                              <DropdownMenuItem
+                                onClick={() =>
+                                  editor.change({
+                                    favorite: !editor.draft?.favorite,
+                                  })
+                                }
+                              >
+                                <StarIcon aria-hidden="true" />
+                                {editor.draft.favorite ? "取消收藏" : "收藏"}
+                              </DropdownMenuItem>
+                              <DropdownMenuItem
+                                disabled={!editor.source}
+                                onClick={() => void showHistory()}
+                              >
+                                <HistoryIcon aria-hidden="true" />
+                                历史版本
+                              </DropdownMenuItem>
+                            </>
+                          )}
                           <DropdownMenuItem
                             disabled={!editor.source}
-                            onClick={() => void showHistory()}
+                            onClick={() =>
+                              editor.draft?.requiresUnlock
+                                ? setConfirm("export")
+                                : void exportNote()
+                            }
                           >
-                            <HistoryIcon aria-hidden />
-                            历史版本
+                            <DownloadIcon aria-hidden="true" />
+                            导出 Markdown
                           </DropdownMenuItem>
-                        </>
-                      )}
-                      <DropdownMenuItem
-                        disabled={!editor.source}
-                        onClick={() =>
-                          editor.draft?.requiresUnlock
-                            ? setConfirm("export")
-                            : void exportNote()
-                        }
+                          <DropdownMenuSeparator />
+                          {readOnly ? (
+                            <>
+                              <DropdownMenuItem
+                                onClick={() => void runAction("restore")}
+                              >
+                                <ArchiveRestoreIcon aria-hidden="true" />
+                                恢复笔记
+                              </DropdownMenuItem>
+                              <DropdownMenuItem
+                                variant="destructive"
+                                onClick={() => setConfirm("purge")}
+                              >
+                                <Trash2Icon aria-hidden="true" />
+                                彻底删除
+                              </DropdownMenuItem>
+                            </>
+                          ) : (
+                            <DropdownMenuItem
+                              variant="destructive"
+                              disabled={!editor.source}
+                              onClick={() => setConfirm("delete")}
+                            >
+                              <Trash2Icon aria-hidden="true" />
+                              移入回收站
+                            </DropdownMenuItem>
+                          )}
+                        </DropdownMenuContent>
+                      </DropdownMenu>
+                    )}
+                  </div>
+                </div>
+
+                <div className="@container/note-detail flex min-h-0 min-w-0 flex-1 flex-col">
+                  <AnimatePresence mode="wait" initial={false}>
+                    {editor.status === "loading" ? (
+                      <motion.div
+                        key="loading"
+                        role="status"
+                        aria-label="正在读取笔记"
+                        initial={{ opacity: 0 }}
+                        animate={{ opacity: 1 }}
+                        exit={{ opacity: 0 }}
+                        transition={WORKSPACE_SWAP}
+                        className="mx-auto flex min-h-0 w-full max-w-3xl flex-1 flex-col gap-4 px-6 py-6"
                       >
-                        <DownloadIcon aria-hidden />
-                        导出 Markdown
-                      </DropdownMenuItem>
-                      <DropdownMenuSeparator />
-                      {readOnly ? (
-                        <>
-                          <DropdownMenuItem
-                            onClick={() => void runAction("restore")}
+                        <Skeleton className="h-9 w-1/2" />
+                        <Skeleton className="h-6 w-1/3" />
+                        <Skeleton className="min-h-0 flex-1" />
+                      </motion.div>
+                    ) : editor.concealed ? (
+                      <motion.div
+                        key="concealed"
+                        initial={{ opacity: 0, y: 4 }}
+                        animate={{ opacity: 1, y: 0 }}
+                        exit={{ opacity: 0, y: -4 }}
+                        transition={WORKSPACE_SWAP}
+                        className="flex flex-1 items-center justify-center p-6"
+                      >
+                        <EmptyState
+                          icon={LockIcon}
+                          title="笔记已加锁"
+                          action="解锁"
+                          onAction={() => setUnlockOpen(true)}
+                        />
+                      </motion.div>
+                    ) : editor.draft ? (
+                      <motion.div
+                        key={editor.draft.requestId}
+                        initial={{ opacity: 0, y: 4 }}
+                        animate={{ opacity: 1, y: 0 }}
+                        exit={{ opacity: 0, y: -4 }}
+                        transition={WORKSPACE_SWAP}
+                        className="flex min-h-0 min-w-0 flex-1 flex-col"
+                      >
+                        <div className="shrink-0 px-6 pt-5 pb-3">
+                          <NoteMetadata
+                            draft={editor.draft}
+                            notebooks={data.notebooks}
+                            readOnly={readOnly}
+                            onChange={editor.change}
+                            onComposition={editor.composition}
+                            onTitleEnter={() =>
+                              editorTextareaRef.current?.focus()
+                            }
+                          />
+                        </div>
+                        <div className="flex min-h-0 min-w-0 flex-1 flex-col px-4 pb-4">
+                          <MarkdownEditor
+                            value={editor.draft.markdown}
+                            readOnly={readOnly}
+                            textareaRef={editorTextareaRef}
+                            onChange={(markdown) => editor.change({ markdown })}
+                            onComposition={editor.composition}
+                          />
+                        </div>
+                      </motion.div>
+                    ) : editor.selected ? (
+                      <motion.div
+                        key="error"
+                        initial={{ opacity: 0, y: 4 }}
+                        animate={{ opacity: 1, y: 0 }}
+                        exit={{ opacity: 0, y: -4 }}
+                        transition={WORKSPACE_SWAP}
+                        className="flex flex-1 items-center justify-center p-6"
+                      >
+                        <EmptyState
+                          title="读取笔记失败"
+                          action="重试"
+                          onAction={() => {
+                            if (editor.selected) void editor.open(editor.selected)
+                          }}
+                        />
+                      </motion.div>
+                    ) : null}
+                  </AnimatePresence>
+                </div>
+              </div>
+            </Card>
+          </motion.div>
+        ) : (
+          <motion.div
+            key="list"
+            initial={{ opacity: 0, y: 6 }}
+            animate={{ opacity: 1, y: 0 }}
+            exit={{ opacity: 0, y: 6 }}
+            transition={WORKSPACE_SWAP}
+            className="flex min-h-0 min-w-0 flex-1 flex-col"
+          >
+            <RecordsGrid<Note>
+              fillHeight
+              autoPageSize={false}
+              title={title}
+              icon={<FileTextIcon aria-hidden="true" className="size-4" />}
+              records={data.pageStatus === "error" ? [] : data.records}
+              loading={data.pageStatus === "loading"}
+              columns={columns}
+              server={{
+                total: data.total,
+                pagination,
+                onPaginationChange: setPagination,
+                sorting: [],
+                onSortingChange: () => {},
+              }}
+              empty={empty}
+              toolbar={
+                <>
+                  <Input
+                    aria-label="搜索笔记"
+                    placeholder="搜索标题或标签"
+                    maxLength={200}
+                    value={search}
+                    className="w-full sm:w-56"
+                    onChange={(event) => {
+                      setSearch(event.target.value)
+                      setPagination((current) => ({ ...current, pageIndex: 0 }))
+                    }}
+                  />
+                  <RuleFilters
+                    fields={noteFields(data.notebooks)}
+                    query={filters}
+                    onQueryChange={(next) => {
+                      setFilters(next)
+                      setPagination((current) => ({ ...current, pageIndex: 0 }))
+                    }}
+                  />
+                  <Button
+                    type="button"
+                    size="icon-sm"
+                    variant="outline"
+                    aria-label="刷新笔记"
+                    onClick={data.refresh}
+                  >
+                    <RefreshCwIcon aria-hidden="true" />
+                  </Button>
+                  {selectedBook && (
+                    <DropdownMenu>
+                      <DropdownMenuTrigger
+                        render={
+                          <Button
+                            type="button"
+                            size="icon-sm"
+                            variant="outline"
+                            aria-label="笔记本操作"
                           >
-                            <ArchiveRestoreIcon aria-hidden />
-                            恢复笔记
-                          </DropdownMenuItem>
-                          <DropdownMenuItem
-                            variant="destructive"
-                            onClick={() => setConfirm("purge")}
-                          >
-                            <Trash2Icon aria-hidden />
-                            彻底删除
-                          </DropdownMenuItem>
-                        </>
-                      ) : (
+                            <MoreHorizontalIcon aria-hidden="true" />
+                          </Button>
+                        }
+                      />
+                      <DropdownMenuContent align="end">
+                        <DropdownMenuItem
+                          onClick={() => setBookDialog(selectedBook)}
+                        >
+                          重命名笔记本
+                        </DropdownMenuItem>
                         <DropdownMenuItem
                           variant="destructive"
-                          disabled={!editor.source}
-                          onClick={() => setConfirm("delete")}
+                          onClick={() => setConfirm("book")}
                         >
-                          <Trash2Icon aria-hidden />
-                          移入回收站
+                          删除笔记本
                         </DropdownMenuItem>
-                      )}
-                    </DropdownMenuContent>
-                  </DropdownMenu>
-                )}
-                <Button
-                  type="button"
-                  size="icon-sm"
-                  variant="ghost"
-                  aria-label={expanded ? "收起写作区" : "展开写作区"}
-                  onClick={() => setExpanded((value) => !value)}
-                >
-                  {expanded ? (
-                    <Minimize2Icon aria-hidden />
-                  ) : (
-                    <Maximize2Icon aria-hidden />
+                      </DropdownMenuContent>
+                    </DropdownMenu>
                   )}
-                </Button>
-                <Button
-                  type="button"
-                  size="icon-sm"
-                  variant="ghost"
-                  aria-label="关闭笔记"
-                  disabled={transitioning}
-                  onClick={() => void back()}
-                >
-                  <XIcon aria-hidden />
-                </Button>
-              </div>
-            </div>
-          </SheetHeader>
-          <div className="@container/note-detail flex min-h-0 min-w-0 flex-1 flex-col gap-3 p-4">
-            {editor.status === "loading" ? (
-              <div
-                role="status"
-                aria-label="正在读取笔记"
-                className="flex min-h-0 flex-1 flex-col gap-4"
-              >
-                <Skeleton className="h-8 w-2/3" />
-                <Skeleton className="min-h-0 flex-1" />
-              </div>
-            ) : editor.concealed ? (
-              <EmptyState
-                icon={LockIcon}
-                title="笔记已加锁"
-                action="解锁"
-                onAction={() => setUnlockOpen(true)}
-              />
-            ) : editor.draft ? (
-              <>
-                <NoteMetadata
-                  key={editor.draft.requestId}
-                  draft={editor.draft}
-                  notebooks={data.notebooks}
-                  readOnly={readOnly}
-                  onChange={editor.change}
-                  onComposition={editor.composition}
-                />
-                <div
-                  className={cn(
-                    "mx-auto flex min-h-0 w-full flex-1 flex-col",
-                    !expanded && "max-w-5xl"
-                  )}
-                >
-                  <MarkdownEditor
-                    key={editor.draft.requestId}
-                    value={editor.draft.markdown}
-                    readOnly={readOnly}
-                    onChange={(markdown) => editor.change({ markdown })}
-                    onComposition={editor.composition}
-                  />
-                </div>
-              </>
-            ) : editor.selected ? (
-              <EmptyState
-                title="读取笔记失败"
-                action="重试"
-                onAction={() => {
-                  if (editor.selected) void editor.open(editor.selected)
-                }}
-              />
-            ) : null}
-          </div>
-        </SheetContent>
-      </Sheet>
+                </>
+              }
+            />
+          </motion.div>
+        )}
+      </AnimatePresence>
       {unlockDialog}
       {editingView && (
         <NoteViewDialog

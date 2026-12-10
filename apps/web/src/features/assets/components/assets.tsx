@@ -81,6 +81,7 @@ import {
 import { recordOpened, starEntries, retryAssetThumbnail } from "../model/store"
 import { useAssetOperations } from "../hooks/use-asset-operations"
 import { droppedFiles } from "../model/file-drop"
+import { enqueueAssetFiles } from "../model/upload-enqueue"
 import type { DataGridFeatures } from "@/components/reui/data-grid/data-grid"
 import { fileNameParts } from "../model/file-name"
 import { InlineRename, type RenameDraft } from "./inline-rename"
@@ -369,6 +370,16 @@ export function Assets() {
   const uploadTarget =
     connection ??
     data.connections.find((source) => source.status === "connected")
+  const directUploadTarget =
+    view === "files" &&
+    connection?.status === "connected" &&
+    !invalidLocation
+      ? {
+          connectionId: connection.id,
+          parentId,
+          label: folder?.name ?? connection.name,
+        }
+      : null
 
   const navigate = (
     sourceId: string,
@@ -399,6 +410,17 @@ export function Assets() {
     if (canUpload) setUpload({ files })
     else setConfiguring("new")
   }
+  const directDropUpload = directUploadTarget
+    ? async (files: File[]) => {
+        await enqueueAssetFiles(
+          data,
+          directUploadTarget.connectionId,
+          directUploadTarget.parentId,
+          files
+        )
+        setTransfersOpen(true)
+      }
+    : undefined
   const openEntry = (entry: AssetEntry) => {
     if (view === "trash") setDetailId(entry.id)
     else if (entry.kind === "folder") {
@@ -976,10 +998,9 @@ export function Assets() {
             <UploadTransfers
               open={transfersOpen}
               onOpenChange={setTransfersOpen}
-              onUpload={() => {
-                setTransfersOpen(false)
-                openUpload()
-              }}
+              directDropLabel={directUploadTarget?.label}
+              onDirectDrop={directDropUpload}
+              onUpload={(files) => openUpload(files)}
             />
             <Button
               type="button"
@@ -1089,7 +1110,9 @@ export function Assets() {
                 const transfer = event.dataTransfer
                 void run(async () => {
                   const files = await droppedFiles(transfer)
-                  if (files.length) openUpload(files)
+                  if (!files.length) return
+                  if (directDropUpload) await directDropUpload(files)
+                  else openUpload(files)
                 })
               }
             }}

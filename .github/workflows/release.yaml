@@ -3,6 +3,12 @@ name: Release and deploy
 on:
   push:
     tags: ["v*.*.*"]
+  workflow_dispatch:
+    inputs:
+      release_tag:
+        description: Latest published release to deploy through the SSH connection
+        required: true
+        type: string
 
 permissions:
   contents: read
@@ -13,7 +19,7 @@ concurrency:
 
 jobs:
   build:
-    if: github.event.deleted == false
+    if: github.event_name == 'push' && github.event.deleted == false
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     permissions:
@@ -135,8 +141,12 @@ jobs:
 
   deploy:
     needs: [build, release]
+    if: >-
+      !cancelled() &&
+      ((needs.build.result == 'success' && needs.release.result == 'success') ||
+       (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main'))
     runs-on: ubuntu-24.04
-    timeout-minutes: 20
+    timeout-minutes: 45
     environment: production
     permissions:
       contents: read
@@ -144,8 +154,30 @@ jobs:
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
-          ref: ${{ needs.build.outputs.commit }}
+          ref: ${{ needs.build.outputs.commit || github.sha }}
           persist-credentials: false
+
+      - name: Select deployment image
+        id: deployment
+        env:
+          BUILT_IMAGE: ${{ needs.build.outputs.image }}
+          RELEASE_TAG: ${{ inputs.release_tag }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          if [[ -n "$BUILT_IMAGE" ]]; then
+            echo "image=$BUILT_IMAGE" >> "$GITHUB_OUTPUT"
+            echo 'transport=registry' >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          [[ "$RELEASE_TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          latest=$(gh api "repos/$GITHUB_REPOSITORY/releases/latest" --jq .tag_name)
+          [[ "$RELEASE_TAG" == "$latest" ]] || {
+            echo "Expected the latest published release ($latest)" >&2
+            exit 1
+          }
+          echo "image=ghcr.io/${GITHUB_REPOSITORY,,}:$RELEASE_TAG" >> "$GITHUB_OUTPUT"
+          echo 'transport=ssh' >> "$GITHUB_OUTPUT"
 
       - name: Join NetBird and wait for SSH
         timeout-minutes: 4
@@ -215,7 +247,8 @@ jobs:
 
       - name: Deploy over SSH and verify
         env:
-          APP_IMAGE: ${{ needs.build.outputs.image }}
+          APP_IMAGE: ${{ steps.deployment.outputs.image }}
+          IMAGE_TRANSPORT: ${{ steps.deployment.outputs.transport }}
           DEPLOY_HOST: ${{ secrets.DEPLOY_HOST }}
           DEPLOY_USER: ${{ secrets.DEPLOY_USER }}
           DEPLOY_PASSWORD: ${{ secrets.DEPLOY_PASSWORD }}

@@ -14,9 +14,14 @@ import {
   LinkIcon,
   Table2Icon,
   ChevronDownIcon,
+  Columns2Icon,
+  EyeIcon,
   MinusIcon,
   MoreHorizontalIcon,
+  PenLineIcon,
 } from "lucide-react"
+import { motion } from "motion/react"
+import { cn } from "@/lib/utils"
 import { toast } from "sonner"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
@@ -39,6 +44,20 @@ import {
   TooltipTrigger,
 } from "@/components/ui/tooltip"
 import type { MarkdownCommand } from "../../model/source-commands"
+import { EDITOR_MODE, type EditorMode } from "./markdown-editor-layout"
+
+const MODE_SPRING = {
+  type: "spring" as const,
+  visualDuration: 0.25,
+  bounce: 0,
+}
+
+const MODE_ITEMS: { value: EditorMode; label: string; icon: typeof PenLineIcon }[] =
+  [
+    { value: EDITOR_MODE.WRITE, label: "编辑", icon: PenLineIcon },
+    { value: EDITOR_MODE.SPLIT, label: "分栏", icon: Columns2Icon },
+    { value: EDITOR_MODE.PREVIEW, label: "预览", icon: EyeIcon },
+  ]
 
 export type MarkdownToolbarState = Partial<Record<MarkdownCommand, boolean>> & {
   heading?: number
@@ -47,6 +66,8 @@ export type MarkdownToolbarState = Partial<Record<MarkdownCommand, boolean>> & {
 type Props = {
   state: MarkdownToolbarState
   disabled?: boolean
+  mode?: EditorMode
+  onModeChange?: (mode: EditorMode) => void
   onCommand: (command: MarkdownCommand, value?: string) => void
 }
 const marks = [
@@ -65,7 +86,13 @@ const blocks = [
 ] as const
 
 /** 格式操作直接作用于源码的当前选区或所在行。 */
-export function MarkdownToolbar({ state, disabled = false, onCommand }: Props) {
+export function MarkdownToolbar({
+  state,
+  disabled = false,
+  mode,
+  onModeChange,
+  onCommand,
+}: Props) {
   const [linkOpen, setLinkOpen] = useState(false)
   const [link, setLink] = useState("")
   const action = ({
@@ -270,6 +297,41 @@ export function MarkdownToolbar({ state, disabled = false, onCommand }: Props) {
           {action({ command: "table", label: "插入表格", icon: Table2Icon })}
         </div>
       </div>
+      {mode && onModeChange && (
+        <div
+          role="group"
+          aria-label="编辑模式"
+          className="ml-auto flex shrink-0 items-center rounded-md bg-muted/70 p-0.5"
+        >
+          {MODE_ITEMS.map(({ value, label, icon: Icon }) => {
+            const active = mode === value
+            return (
+              <button
+                key={value}
+                type="button"
+                aria-pressed={active}
+                onClick={() => onModeChange(value)}
+                className={cn(
+                  "relative inline-flex items-center gap-1 rounded-sm px-2 py-1 text-xs font-medium transition-colors outline-none focus-visible:ring-2 focus-visible:ring-ring",
+                  active
+                    ? "text-foreground"
+                    : "text-muted-foreground hover:text-foreground"
+                )}
+              >
+                {active && (
+                  <motion.span
+                    layoutId="note-editor-mode-pill"
+                    transition={MODE_SPRING}
+                    className="pointer-events-none absolute inset-0 rounded-sm bg-background shadow-xs ring-1 ring-border/60"
+                  />
+                )}
+                <Icon className="relative z-10 size-3.5" aria-hidden="true" />
+                <span className="relative z-10 hidden @md:inline">{label}</span>
+              </button>
+            )
+          })}
+        </div>
+      )}
     </InputGroupAddon>
   )
 }

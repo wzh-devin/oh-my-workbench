@@ -4,6 +4,7 @@ set -euo pipefail
 umask 077
 registry_user=${1:?GHCR username is required}
 image=${2:?Release image is required}
+transport=${3:-registry}
 cd -- "$(dirname -- "$0")"
 deployment_env=.env
 if [[ ! -f "$deployment_env" && -f .env.local ]]; then
@@ -41,7 +42,9 @@ if test -d "$plugin_dir"; then
   ln -s "$plugin_dir" "$auth_dir/cli-plugins"
 fi
 export DOCKER_CONFIG="$auth_dir"
-docker login ghcr.io --username "$registry_user" --password-stdin
+if [[ "$transport" == registry ]]; then
+  docker login ghcr.io --username "$registry_user" --password-stdin
+fi
 
 # Persist the service credential on the deployment host and share the volume's real host path with Docker.
 if [[ ! -e "$agent_env" ]]; then
@@ -57,8 +60,13 @@ WORKSPACES_HOST_ROOT=$(docker volume inspect "$workspace_volume" --format '{{.Mo
 export OMW_WORKSPACES_VOLUME="$workspace_volume" WORKSPACES_HOST_ROOT
 
 "${compose[@]}" config --quiet
-"${compose[@]}" pull
-docker pull "${image}-sandbox"
+if [[ "$transport" == registry ]]; then
+  "${compose[@]}" pull
+  docker pull "${image}-sandbox"
+else
+  "${compose[@]}" pull docker-socket-proxy
+  docker image inspect "${image}-sandbox" >/dev/null
+fi
 expected_id=$(docker image inspect "$image" --format '{{.Id}}')
 expected_storage_id=$(docker image inspect "${image}-storage" --format '{{.Id}}')
 # Verify the storage user can write the same volume that the sandboxes will mount.
