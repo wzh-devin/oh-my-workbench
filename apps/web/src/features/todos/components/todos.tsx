@@ -3,6 +3,7 @@ import { activateResource } from "@/lib/requests/invalidation"
 import { Link, useSearchParams } from "react-router"
 import {
   CalendarDaysIcon,
+  ChartGanttIcon,
   InboxIcon,
   ListTodoIcon,
   PencilIcon,
@@ -12,7 +13,9 @@ import {
   Settings2Icon,
   ListChecksIcon,
 } from "lucide-react"
+import { AnimatePresence, motion } from "motion/react"
 import type { PaginationState } from "@tanstack/react-table"
+import { cn } from "@/lib/utils"
 import { useTaskPage } from "../hooks/use-task-page"
 import { todoApi } from "../api/api"
 import type { ColumnDef } from "@tanstack/react-table"
@@ -22,6 +25,7 @@ import { Badge } from "@/components/reui/badge"
 import { RuleFilters } from "@/components/shared/rule-filters"
 import { createFilterQuery } from "@/components/reui/filters/filters-query"
 import { Button } from "@/components/ui/button"
+import { Card } from "@/components/ui/card"
 import { Checkbox } from "@/components/ui/checkbox"
 import { Input } from "@/components/ui/input"
 import {
@@ -61,7 +65,9 @@ import { ViewDialog, todoRuleFields } from "./view-dialog"
 import { TODO_FILTER_LABELS } from "../model/filter-labels"
 import { ViewIcon } from "./view-icons"
 import { PriorityBadge, PriorityDialog } from "./priority-dialog"
+import { PrioritySelect } from "./priority-select"
 import { TodoDatePicker } from "./todo-date-picker"
+import { TodoGantt } from "./todo-gantt"
 import {
   compileTodoViews,
   compileTodoRule,
@@ -69,6 +75,33 @@ import {
   viewTaskDefaults,
 } from "../model/view-rules"
 import type { TodoView } from "../model/configuration"
+
+const TODO_VIEW_MODE = {
+  LIST: "list",
+  GANTT: "gantt",
+} as const
+type TodoViewMode = (typeof TODO_VIEW_MODE)[keyof typeof TODO_VIEW_MODE]
+
+const VIEW_MODE_STORAGE_KEY = "workbench.todos.viewMode"
+const REVEAL_EASE = [0.22, 1, 0.36, 1] as const
+const VIEW_SWAP = { duration: 0.15, ease: REVEAL_EASE }
+const PILL_SPRING = {
+  type: "spring" as const,
+  visualDuration: 0.25,
+  bounce: 0,
+}
+
+function readStoredViewMode(): TodoViewMode {
+  try {
+    const saved = window.localStorage.getItem(VIEW_MODE_STORAGE_KEY)
+    if (saved === TODO_VIEW_MODE.GANTT || saved === TODO_VIEW_MODE.LIST) {
+      return saved
+    }
+  } catch {
+    // 忽略受限存储环境，回退默认列表视图。
+  }
+  return TODO_VIEW_MODE.LIST
+}
 
 /** 智能视图只派生任务；清单、日期计划和截止日期保持各自含义。 */
 export function Todos() {
@@ -109,11 +142,27 @@ export function Todos() {
   const [sort, setSort] = useState<string | null>(null)
   const [query, setQuery] = useState(() => createFilterQuery())
   const [editing, setEditing] = useState<Todo | "new" | null>(null)
+  const [newTaskDates, setNewTaskDates] = useState<{
+    plannedFor: string
+    dueDate: string
+  } | null>(null)
   const [editingList, setEditingList] = useState<
     { id: string; name: string } | "new" | null
   >(null)
   const [deleting, setDeleting] = useState<Todo | "list" | "view" | null>(null)
   const [quickTitle, setQuickTitle] = useState("")
+  const [quickPriority, setQuickPriority] = useState<string>("")
+  const [quickDue, setQuickDue] = useState("")
+  const [quickFocused, setQuickFocused] = useState(false)
+  const [viewMode, setViewMode] = useState<TodoViewMode>(readStoredViewMode)
+  const setStoredViewMode = (next: TodoViewMode) => {
+    setViewMode(next)
+    try {
+      window.localStorage.setItem(VIEW_MODE_STORAGE_KEY, next)
+    } catch {
+      // 忽略存储写入异常。
+    }
+  }
   const currentList = data.todoLists.find((list) => list.id === listId)
   const target =
     editing ?? data.todos.find((todo) => todo.id === params.get("task")) ?? null
@@ -173,8 +222,8 @@ export function Todos() {
   }
   const page = useTaskPage(
     {
-      pageNum: pagination.pageIndex + 1,
-      pageSize: pagination.pageSize,
+      pageNum: viewMode === TODO_VIEW_MODE.GANTT ? 1 : pagination.pageIndex + 1,
+      pageSize: viewMode === TODO_VIEW_MODE.GANTT ? 100 : pagination.pageSize,
       viewId: currentView?.id ?? "",
       listId: listId ?? "",
       search,
@@ -206,6 +255,7 @@ export function Todos() {
   }
   const closeEditor = () => {
     setEditing(null)
+    setNewTaskDates(null)
     const next = new URLSearchParams(params)
     next.delete("task")
     setParams(next)
@@ -220,22 +270,29 @@ export function Todos() {
       id.startsWith("view:") ? { view: id.slice(5) } : { list: id.slice(5) }
     )
   }
-  /** 快捷录入也经过服务端保存，成功后才清空输入和筛选。 */
+  /** 快捷录入也经过服务端保存，支持直接指定优先级和截止日期。 */
   const quickAdd = async (event: FormEvent) => {
     event.preventDefault()
     try {
+      const overrides: Partial<Todo> = {
+        ...defaults,
+        ...(quickPriority ? { priority: Number(quickPriority) } : {}),
+        ...(quickDue ? { dueDate: quickDue } : {}),
+      }
       const task = newTask(
         quickTitle.trim(),
         currentList?.id ?? INBOX_ID,
-        defaults
+        overrides
       )
       const saved = await createTodo({
         title: task.title,
         listId: task.listId,
-        ...defaults,
+        ...overrides,
       })
       if (!saved) return
       setQuickTitle("")
+      setQuickPriority("")
+      setQuickDue("")
       setSearch("")
       setQuery(createFilterQuery())
       if (!listId && !selectedView?.match(saved))
@@ -295,11 +352,38 @@ export function Todos() {
       size: 120,
       enableResizing: false,
       cell: ({ row }) => (
-        <PriorityBadge
-          priority={data.todoPriorities.find(
-            (p) => p.value === row.original.priority
-          )}
-        />
+        <DropdownMenu>
+          <DropdownMenuTrigger
+            disabled={busyIds.includes(row.original.id)}
+            render={
+              <button
+                type="button"
+                aria-label={`调整优先级：${row.original.title}`}
+                className="inline-flex items-center rounded-md outline-none transition-opacity hover:opacity-80 focus-visible:ring-2 focus-visible:ring-ring"
+              >
+                <PriorityBadge
+                  priority={data.todoPriorities.find(
+                    (p) => p.value === row.original.priority
+                  )}
+                />
+              </button>
+            }
+          />
+          <DropdownMenuContent align="start">
+            {data.todoPriorities.map((option) => (
+              <DropdownMenuItem
+                key={option.value}
+                onClick={() => {
+                  if (option.value !== row.original.priority) {
+                    void updateTodo(row.original, { priority: option.value })
+                  }
+                }}
+              >
+                <PriorityBadge priority={option} />
+              </DropdownMenuItem>
+            ))}
+          </DropdownMenuContent>
+        </DropdownMenu>
       ),
     },
     {
@@ -459,6 +543,52 @@ export function Todos() {
         title={title}
         actions={
           <>
+            <div
+              role="group"
+              aria-label="切换视图模式"
+              className="inline-flex items-center rounded-lg bg-muted/80 p-0.5"
+            >
+              {(
+                [
+                  {
+                    value: TODO_VIEW_MODE.LIST,
+                    label: "列表",
+                    icon: ListTodoIcon,
+                  },
+                  {
+                    value: TODO_VIEW_MODE.GANTT,
+                    label: "甘特图",
+                    icon: ChartGanttIcon,
+                  },
+                ] as const
+              ).map(({ value, label, icon: Icon }) => {
+                const active = viewMode === value
+                return (
+                  <button
+                    key={value}
+                    type="button"
+                    aria-pressed={active}
+                    onClick={() => setStoredViewMode(value)}
+                    className={cn(
+                      "relative inline-flex items-center gap-1.5 rounded-md px-2.5 py-1 text-xs font-medium transition-colors outline-none focus-visible:ring-2 focus-visible:ring-ring",
+                      active
+                        ? "text-foreground"
+                        : "text-muted-foreground hover:text-foreground"
+                    )}
+                  >
+                    {active && (
+                      <motion.span
+                        layoutId="todo-view-mode-pill"
+                        transition={PILL_SPRING}
+                        className="pointer-events-none absolute inset-0 rounded-md bg-background shadow-xs ring-1 ring-border/60"
+                      />
+                    )}
+                    <Icon className="relative z-10 size-3.5" aria-hidden="true" />
+                    <span className="relative z-10">{label}</span>
+                  </button>
+                )
+              })}
+            </div>
             <DropdownMenu>
               <DropdownMenuTrigger
                 render={
@@ -534,117 +664,258 @@ export function Todos() {
         }
       >
         <TodoState>
-          <RecordsGrid
-            fillHeight
-            title={title}
-            icon={<ListTodoIcon className="size-4" aria-hidden="true" />}
-            records={records}
-            loading={page.status === "loading"}
-            server={{
-              total: page.total,
-              pagination,
-              onPaginationChange: setPagination,
-              sorting: [],
-              onSortingChange: () => {},
-            }}
-            columns={columns}
-            leadingContent={
-              <>
-                <form className="flex items-center gap-2" onSubmit={quickAdd}>
-                  <Input
-                    aria-label="快速添加待办"
-                    disabled={busyIds.includes("task:create")}
-                    placeholder="添加待办…"
-                    value={quickTitle}
-                    maxLength={200}
-                    onChange={(event) => setQuickTitle(event.target.value)}
-                  />
-                  <Button
-                    type="submit"
-                    size="default"
-                    disabled={
-                      !quickTitle.trim() || busyIds.includes("task:create")
-                    }
-                  >
-                    添加
-                  </Button>
-                </form>
-              </>
-            }
-            toolbar={
-              <>
-                <Input
-                  aria-label="搜索待办"
-                  placeholder="搜索待办、标签或步骤…"
-                  value={search}
-                  onChange={(event) => setSearch(event.target.value)}
-                  className="w-full sm:w-56"
+          <AnimatePresence mode="wait" initial={false}>
+            {viewMode === TODO_VIEW_MODE.GANTT ? (
+              <motion.div
+                key="gantt"
+                initial={{ opacity: 0, y: 4 }}
+                animate={{ opacity: 1, y: 0 }}
+                exit={{ opacity: 0, y: -4 }}
+                transition={VIEW_SWAP}
+                className="flex min-h-0 min-w-0 flex-1 flex-col"
+              >
+                <Card className="flex min-h-0 min-w-0 flex-1 flex-col gap-0 overflow-hidden py-0">
+                  {!records.length && page.status !== "loading" ? (
+                    <div className="flex min-h-[28rem] flex-1 items-center justify-center p-6">
+                      <EmptyState
+                        title={
+                          page.status === "error"
+                            ? "待办读取失败"
+                            : search || query.rules.length
+                              ? "没有匹配的待办"
+                              : "暂无待办"
+                        }
+                        action={
+                          page.status === "error"
+                            ? "重试"
+                            : search || query.rules.length
+                              ? "清除筛选"
+                              : "新增待办"
+                        }
+                        onAction={
+                          page.status === "error"
+                            ? page.retry
+                            : search || query.rules.length
+                              ? clearFilters
+                              : () => setEditing("new")
+                        }
+                      />
+                    </div>
+                  ) : (
+                    <TodoGantt
+                      title={title}
+                      records={records}
+                      lists={data.todoLists}
+                      priorities={data.todoPriorities}
+                      today={today}
+                      groupByList={!listId}
+                      loading={page.status === "loading"}
+                      toolbar={
+                        <>
+                          <Input
+                            aria-label="搜索待办"
+                            placeholder="搜索待办…"
+                            value={search}
+                            onChange={(event) => setSearch(event.target.value)}
+                            className="w-40"
+                          />
+                          <RuleFilters
+                            fields={fields}
+                            query={query}
+                            onQueryChange={setQuery}
+                            labels={TODO_FILTER_LABELS}
+                          />
+                        </>
+                      }
+                      onSelectTodo={(todo) => setEditing(todo)}
+                      onToggleDone={(todo, done) =>
+                        void updateTodo(todo, { done })
+                      }
+                      onReschedule={(todo, dates) =>
+                        void updateTodo(todo, dates)
+                      }
+                      onCreateTask={(dates) => {
+                        setNewTaskDates(dates ?? null)
+                        setEditing("new")
+                      }}
+                    />
+                  )}
+                </Card>
+              </motion.div>
+            ) : (
+              <motion.div
+                key="list"
+                initial={{ opacity: 0, y: 4 }}
+                animate={{ opacity: 1, y: 0 }}
+                exit={{ opacity: 0, y: -4 }}
+                transition={VIEW_SWAP}
+                className="flex min-h-0 min-w-0 flex-1 flex-col"
+              >
+                <RecordsGrid
+                  fillHeight
+                  title={title}
+                  icon={<ListTodoIcon className="size-4" aria-hidden="true" />}
+                  records={records}
+                  loading={page.status === "loading"}
+                  server={{
+                    total: page.total,
+                    pagination,
+                    onPaginationChange: setPagination,
+                    sorting: [],
+                    onSortingChange: () => {},
+                  }}
+                  columns={columns}
+                  leadingContent={
+                    <form
+                      className="flex flex-wrap items-center gap-2"
+                      onSubmit={quickAdd}
+                      onFocus={() => setQuickFocused(true)}
+                      onBlur={(event) => {
+                        if (
+                          !event.currentTarget.contains(
+                            event.relatedTarget as Node | null
+                          )
+                        ) {
+                          setQuickFocused(false)
+                        }
+                      }}
+                    >
+                      <Input
+                        aria-label="快速添加待办"
+                        disabled={busyIds.includes("task:create")}
+                        placeholder="输入待办标题，按 Enter 快速创建…"
+                        value={quickTitle}
+                        maxLength={200}
+                        className="min-w-48 flex-1"
+                        onChange={(event) => setQuickTitle(event.target.value)}
+                      />
+                      <AnimatePresence initial={false}>
+                        {(quickFocused ||
+                          quickTitle.trim() ||
+                          quickPriority ||
+                          quickDue) && (
+                          <motion.div
+                            key="quick-options"
+                            initial={{ opacity: 0, x: -6 }}
+                            animate={{ opacity: 1, x: 0 }}
+                            exit={{ opacity: 0, x: -6 }}
+                            transition={VIEW_SWAP}
+                            className="flex flex-wrap items-center gap-2"
+                          >
+                            <div className="w-28">
+                              <PrioritySelect
+                                value={
+                                  quickPriority ||
+                                  String(defaults.priority ?? 4)
+                                }
+                                onChange={setQuickPriority}
+                                priorities={data.todoPriorities}
+                                disabled={busyIds.includes("task:create")}
+                              />
+                            </div>
+                            <TodoDatePicker
+                              id="quick-due-list"
+                              value={quickDue}
+                              label="截止日期"
+                              compact
+                              disabled={busyIds.includes("task:create")}
+                              onChange={setQuickDue}
+                            />
+                          </motion.div>
+                        )}
+                      </AnimatePresence>
+                      <Button
+                        type="submit"
+                        size="sm"
+                        disabled={
+                          !quickTitle.trim() || busyIds.includes("task:create")
+                        }
+                      >
+                        <PlusIcon aria-hidden="true" />
+                        添加
+                      </Button>
+                    </form>
+                  }
+                  toolbar={
+                    <>
+                      <Input
+                        aria-label="搜索待办"
+                        placeholder="搜索待办、标签或步骤…"
+                        value={search}
+                        onChange={(event) => setSearch(event.target.value)}
+                        className="w-full sm:w-56"
+                      />
+                      <div className="w-36">
+                        <Choice
+                          value={sort ?? currentView?.sort ?? "due"}
+                          onChange={setSort}
+                          options={[
+                            { value: "due", label: "按截止日期" },
+                            { value: "priority", label: "按优先级" },
+                            { value: "newest", label: "按创建时间" },
+                          ]}
+                          label="待办排序"
+                        />
+                      </div>
+                      <RuleFilters
+                        fields={fields}
+                        query={query}
+                        onQueryChange={setQuery}
+                        labels={TODO_FILTER_LABELS}
+                      />
+                    </>
+                  }
+                  empty={
+                    <EmptyState
+                      title={
+                        page.status === "error"
+                          ? "待办读取失败"
+                          : search || query.rules.length
+                            ? "没有匹配的待办"
+                            : "暂无待办"
+                      }
+                      action={
+                        page.status === "error"
+                          ? "重试"
+                          : search || query.rules.length
+                            ? "清除筛选"
+                            : "新增待办"
+                      }
+                      onAction={
+                        page.status === "error"
+                          ? page.retry
+                          : search || query.rules.length
+                            ? clearFilters
+                            : () => setEditing("new")
+                      }
+                    />
+                  }
                 />
-                <div className="w-36">
-                  <Choice
-                    value={sort ?? currentView?.sort ?? "due"}
-                    onChange={setSort}
-                    options={[
-                      { value: "due", label: "按截止日期" },
-                      { value: "priority", label: "按优先级" },
-                      { value: "newest", label: "按创建时间" },
-                    ]}
-                    label="待办排序"
-                  />
-                </div>
-                <RuleFilters
-                  fields={fields}
-                  query={query}
-                  onQueryChange={setQuery}
-                  labels={TODO_FILTER_LABELS}
-                />
-              </>
-            }
-            empty={
-              <EmptyState
-                title={
-                  page.status === "error"
-                    ? "待办读取失败"
-                    : search || query.rules.length
-                      ? "没有匹配的待办"
-                      : "暂无待办"
-                }
-                action={
-                  page.status === "error"
-                    ? "重试"
-                    : search || query.rules.length
-                      ? "清除筛选"
-                      : "新增待办"
-                }
-                onAction={
-                  page.status === "error"
-                    ? page.retry
-                    : search || query.rules.length
-                      ? clearFilters
-                      : () => setEditing("new")
-                }
-              />
-            }
-          />
+              </motion.div>
+            )}
+          </AnimatePresence>
         </TodoState>
       </WorkbenchScreen>
-      {target && (
-        <TodoEditor
-          key={`${target === "new" ? "new" : target.id}:${editorRevision}`}
-          todo={target === "new" ? undefined : target}
-          listId={currentList?.id ?? INBOX_ID}
-          defaults={defaults}
-          onClose={closeEditor}
-          onReload={() => {
-            if (target !== "new") {
-              setEditing(
-                data.todos.find((todo) => todo.id === target.id) ?? null
-              )
-              setEditorRevision((value) => value + 1)
-            }
-          }}
-        />
-      )}
+      <TodoEditor
+        open={!!target}
+        todo={target}
+        revision={editorRevision}
+        listId={currentList?.id ?? INBOX_ID}
+        defaults={
+          target === "new" && newTaskDates
+            ? { ...defaults, ...newTaskDates }
+            : defaults
+        }
+        onClose={closeEditor}
+        onReload={() => {
+          if (target && target !== "new") {
+            setEditing(
+              data.todos.find((todo) => todo.id === target.id) ?? null
+            )
+            setEditorRevision((value) => value + 1)
+          }
+        }}
+      />
       {editingList && (
         <ListDialog
           source={editingList === "new" ? undefined : editingList}
