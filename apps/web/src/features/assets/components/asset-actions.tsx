@@ -4,6 +4,8 @@ import {
   DownloadIcon,
   FolderInputIcon,
   InfoIcon,
+  LockIcon,
+  LockOpenIcon,
   MoreHorizontalIcon,
   PencilIcon,
   RotateCcwIcon,
@@ -19,7 +21,7 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu"
 import type { Asset } from "@/features/workbench/model/model"
-import type { AssetEntry } from "../model/asset-rules"
+import { isEntryLocked, type AssetEntry } from "../model/asset-rules"
 import type { AssetAction } from "./asset-dialogs"
 
 /** 文件菜单沿用资产操作；缩略图重试只在真实失败时出现。 */
@@ -36,6 +38,7 @@ export function AssetActions({
   onLocate,
   onDetails,
   onThumbnailRetry,
+  onLock,
 }: {
   entry: AssetEntry
   trash: boolean
@@ -49,11 +52,32 @@ export function AssetActions({
   onLocate: (entry: AssetEntry) => void
   onDetails: (entry: AssetEntry) => void
   onThumbnailRetry: (entry: AssetEntry) => void
+  onLock: (entry: AssetEntry, locked: boolean) => void
 }) {
   const renameAfterClose = useRef(false)
   const skipRestoreFocus = useRef(false)
   return (
     <div className="flex items-center justify-end gap-1">
+      {!trash && (entry.locked || !entry.inheritedLocked) && (
+        <Button
+          type="button"
+          size="icon-sm"
+          variant={entry.locked ? "secondary" : "ghost"}
+          aria-label={
+            entry.locked
+              ? `解除锁定：${entry.name}`
+              : `加锁：${entry.name}`
+          }
+          title={entry.locked ? "点击解除锁定" : "加锁"}
+          onClick={() => onLock(entry, !entry.locked)}
+        >
+          {entry.locked ? (
+            <LockIcon aria-hidden="true" />
+          ) : (
+            <LockOpenIcon aria-hidden="true" />
+          )}
+        </Button>
+      )}
       {!trash && entry.kind === "file" && (
         <Button
           type="button"
@@ -134,16 +158,31 @@ export function AssetActions({
                 <StarIcon aria-hidden="true" />
                 {entry.starred ? "取消收藏" : "收藏"}
               </DropdownMenuItem>
+              {entry.locked ? (
+                <DropdownMenuItem onClick={() => onLock(entry, false)}>
+                  <LockOpenIcon aria-hidden="true" />
+                  解除锁定
+                </DropdownMenuItem>
+              ) : (
+                <DropdownMenuItem
+                  disabled={entry.inheritedLocked}
+                  onClick={() => onLock(entry, true)}
+                >
+                  <LockIcon aria-hidden="true" />
+                  {entry.inheritedLocked ? "上级已加锁" : "加锁"}
+                </DropdownMenuItem>
+              )}
               <DropdownMenuItem onClick={() => onLocate(entry)}>
                 <FolderInputIcon aria-hidden="true" />
                 打开所在位置
               </DropdownMenuItem>
-              {entry.thumbnail?.status === "failed" && (
-                <DropdownMenuItem onClick={() => onThumbnailRetry(entry)}>
-                  <RotateCcwIcon aria-hidden="true" />
-                  重新生成缩略图
-                </DropdownMenuItem>
-              )}
+              {entry.thumbnail?.status === "failed" &&
+                !isEntryLocked(entry) && (
+                  <DropdownMenuItem onClick={() => onThumbnailRetry(entry)}>
+                    <RotateCcwIcon aria-hidden="true" />
+                    重新生成缩略图
+                  </DropdownMenuItem>
+                )}
               <DropdownMenuSeparator />
               <DropdownMenuItem
                 variant="destructive"

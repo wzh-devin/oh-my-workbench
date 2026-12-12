@@ -432,8 +432,9 @@ export function TodoGantt({
     return out
   }, [timelineStart, totalDays, config.dayWidth, todayDate])
 
-  // 按清单分组。
+  // 分组策略：仅当智能视图下的待办实际横跨多个清单时才按清单拆组；否则直接以当前激活的视图/清单名作为主分组。
   const groups = useMemo(() => {
+    if (!records.length) return []
     if (!groupByList) {
       return [{ id: "single", name: title, items: records }]
     }
@@ -442,6 +443,9 @@ export function TodoGantt({
       const list = map.get(todo.listId) ?? []
       list.push(todo)
       map.set(todo.listId, list)
+    }
+    if (map.size <= 1) {
+      return [{ id: "single", name: title, items: records }]
     }
     const names = new Map(lists.map((item) => [item.id, item.name]))
     return Array.from(map.entries()).map(([id, items]) => ({
@@ -452,9 +456,7 @@ export function TodoGantt({
   }, [records, lists, groupByList, title])
 
   const allCollapsed =
-    groupByList &&
-    groups.length > 0 &&
-    groups.every((group) => !!collapsed[group.id])
+    groups.length > 0 && groups.every((group) => !!collapsed[group.id])
 
   const toggleAllGroups = () => {
     if (allCollapsed) {
@@ -691,7 +693,7 @@ export function TodoGantt({
             {toolbar}
             <Separator orientation="vertical" className="my-auto h-4" />
 
-            {groupByList && groups.length > 0 && (
+            {groups.length > 0 && (
               <Tooltip>
                 <TooltipTrigger
                   render={
@@ -1068,8 +1070,7 @@ export function TodoGantt({
                       return (
                         <div key={group.id} className="flex flex-col">
                           {/* 分组汇总行 */}
-                          {groupByList && (
-                            <div className="group/row flex h-10 shrink-0 border-b border-border/60">
+                          <div className="group/row flex h-10 shrink-0 border-b border-border/60">
                               {panelOpen && (
                                 <div
                                   data-gantt-interactive="true"
@@ -1151,9 +1152,8 @@ export function TodoGantt({
                                 )}
                               </div>
                             </div>
-                          )}
 
-                          {/* 分组内任务行（平滑网格高度展开/折叠） */}
+                          {/* 分组内任务行（min-h-0 让 0fr 真正收起至 0px，overflow-clip 保留 sticky left-0） */}
                           <div
                             className={cn(
                               "grid transition-[grid-template-rows,opacity] duration-200 ease-[cubic-bezier(0.22,1,0.36,1)] motion-reduce:transition-none",
@@ -1162,7 +1162,7 @@ export function TodoGantt({
                                 : "grid-rows-[1fr] opacity-100"
                             )}
                           >
-                            <div className="overflow-hidden">
+                            <div className="min-h-0 overflow-clip">
                               {group.items.map((todo) => {
                               const meta = statusMetaFor(todo, today)
                               const baseSpan = spanFor(todo)
@@ -1223,10 +1223,7 @@ export function TodoGantt({
                                           }
                                           locateTodo(todo)
                                         }}
-                                        className={cn(
-                                          "grid h-full grid-cols-[minmax(0,1fr)_4.25rem_3.25rem] items-center gap-2 pr-3.5 transition-colors group-hover/row:bg-muted/40",
-                                          groupByList ? "pl-7" : "pl-3.5"
-                                        )}
+                                        className="grid h-full grid-cols-[minmax(0,1fr)_4.25rem_3.25rem] items-center gap-2 pr-3.5 pl-7 transition-colors group-hover/row:bg-muted/40"
                                       >
                                         <div className="flex min-w-0 items-center gap-2">
                                           <Checkbox
@@ -1549,10 +1546,7 @@ export function TodoGantt({
                           <button
                             type="button"
                             onClick={() => onCreateTask()}
-                            className={cn(
-                              "flex h-full w-full items-center gap-1.5 pr-3.5 text-xs text-muted-foreground transition-colors hover:bg-muted/35 hover:text-foreground",
-                              groupByList ? "pl-7" : "pl-3.5"
-                            )}
+                            className="flex h-full w-full items-center gap-1.5 pr-3.5 pl-7 text-xs text-muted-foreground transition-colors hover:bg-muted/35 hover:text-foreground"
                           >
                             <PlusIcon className="size-3.5" aria-hidden="true" />
                             新增待办

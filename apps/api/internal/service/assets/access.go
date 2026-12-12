@@ -18,8 +18,8 @@ import (
 const contentAccessLifetime = 15 * time.Minute
 
 // AccessContent 复用内容授权及安全校验；链接绑定最终公开主机和不可变对象版本。
-func (s *Service) AccessContent(ctx context.Context, userID, id int64, preview, download bool) (asset_dto.ContentAccess, error) {
-	content, err := s.OpenContent(ctx, userID, id, preview, download)
+func (s *Service) AccessContent(ctx context.Context, userID, id int64, session string, preview, download bool) (asset_dto.ContentAccess, error) {
+	content, err := s.OpenContent(ctx, userID, id, session, preview, download)
 	if err != nil {
 		return asset_dto.ContentAccess{}, err
 	}

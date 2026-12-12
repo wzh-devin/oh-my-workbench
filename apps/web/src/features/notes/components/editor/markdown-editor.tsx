@@ -1,73 +1,95 @@
-import { useState, type RefObject } from "react"
-import { InputGroup } from "@/components/ui/input-group"
+import { useCallback, type RefObject } from "react"
+import { toast } from "sonner"
 import {
-  EDITOR_MODE,
-  type EditorMode,
-} from "./markdown-editor-layout"
-import {
-  SourceMarkdownEditor,
-  type SourceMarkdownEditorProps,
-} from "./source-markdown-editor"
-import { MarkdownPreview } from "./markdown-preview"
+  noteApi,
+  NoteApiError,
+  type AttachmentStorage,
+  type AttachmentUpload,
+} from "../../api/api"
+import { RichMarkdownEditor } from "./rich-markdown-editor"
 
-const STORAGE_KEY = "workbench.notes.editorMode"
+/** 所见即所得（WYSIWYG）富文本 Markdown 编辑器，内置粘贴/拖入文件默认转存上传。 */
+export function MarkdownEditor({
+  value,
+  readOnly,
+  storage,
+  onOpenStorage,
+  onChange,
+  onComposition,
+}: {
+  value: string
+  readOnly: boolean
+  storage: AttachmentStorage | null
+  onOpenStorage: () => void
+  onChange: (markdown: string) => void
+  onComposition: (active: boolean) => void
+  textareaRef?: RefObject<HTMLTextAreaElement | null>
+}) {
+  const handleUploadFiles = useCallback(
+    async (files: File[]): Promise<AttachmentUpload[]> => {
+      if (!files.length) return []
+      if (!storage?.configured) {
+        toast.error("请配置文件转存的存储信息", {
+          id: "note-attachment-storage-missing",
+          action: {
+            label: "去配置",
+            onClick: onOpenStorage,
+          },
+        })
+        return []
+      }
 
-function readStoredMode(): EditorMode {
-  try {
-    const saved = window.localStorage.getItem(STORAGE_KEY)
-    if (
-      saved === EDITOR_MODE.WRITE ||
-      saved === EDITOR_MODE.SPLIT ||
-      saved === EDITOR_MODE.PREVIEW
-    ) {
-      return saved
-    }
-  } catch {
-    // 忽略隐私模式或存储受限错误，回退默认编辑模式。
-  }
-  return EDITOR_MODE.WRITE
-}
-
-/** 支持编辑、分栏实时预览与阅读预览三种模式，默认记忆上次偏好。 */
-export function MarkdownEditor(
-  props: Omit<
-    SourceMarkdownEditorProps,
-    "previewPane" | "mode" | "onModeChange"
-  > & {
-    textareaRef?: RefObject<HTMLTextAreaElement | null>
-  }
-) {
-  const [composing, setComposing] = useState(false)
-  const [storedMode, setStoredMode] = useState<EditorMode>(readStoredMode)
-  const mode = props.readOnly ? EDITOR_MODE.PREVIEW : storedMode
-
-  const handleModeChange = (next: EditorMode) => {
-    setStoredMode(next)
-    try {
-      window.localStorage.setItem(STORAGE_KEY, next)
-    } catch {
-      // 忽略存储写入异常。
-    }
-  }
+      const toastId = toast.loading(
+        files.length === 1
+          ? `正在上传 ${files[0].name}…`
+          : `正在上传 ${files.length} 个文件…`
+      )
+      const uploaded: AttachmentUpload[] = []
+      try {
+        for (const file of files) {
+          const item = await noteApi.uploadAttachment(file)
+          uploaded.push(item)
+        }
+        toast.success(
+          uploaded.length === 1
+            ? `已转存 ${uploaded[0].name}`
+            : `已转存 ${uploaded.length} 个文件`,
+          { id: toastId }
+        )
+        return uploaded
+      } catch (error) {
+        if (error instanceof NoteApiError && error.status === 412) {
+          toast.error("请配置文件转存的存储信息", {
+            id: toastId,
+            action: {
+              label: "去配置",
+              onClick: onOpenStorage,
+            },
+          })
+          return uploaded
+        }
+        toast.error(
+          error instanceof Error ? error.message : "文件转存失败，请重试",
+          { id: toastId }
+        )
+        return uploaded
+      }
+    },
+    [storage, onOpenStorage]
+  )
 
   return (
-    <InputGroup
-      // 单个格式按钮不可用不代表整篇文档被禁用。
-      className="@container min-h-0 flex-1 items-stretch bg-card has-disabled:bg-card has-disabled:opacity-100 dark:bg-card dark:has-disabled:bg-card"
-      aria-label="Markdown 编辑器"
+    <div
+      className="@container flex min-h-0 min-w-0 flex-1 flex-col"
+      aria-label="文档编辑器"
     >
-      <SourceMarkdownEditor
-        {...props}
-        mode={mode}
-        onModeChange={handleModeChange}
-        onComposition={(active) => {
-          setComposing(active)
-          props.onComposition(active)
-        }}
-        previewPane={
-          <MarkdownPreview markdown={props.value} active={!composing} live />
-        }
+      <RichMarkdownEditor
+        value={value}
+        readOnly={readOnly}
+        onChange={onChange}
+        onComposition={onComposition}
+        onUploadFiles={handleUploadFiles}
       />
-    </InputGroup>
+    </div>
   )
 }

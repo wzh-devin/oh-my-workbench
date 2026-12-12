@@ -20,7 +20,7 @@ import (
 // 缩略图仅派生不可变内容，沿用预览缓存、租约和最后引用清理。
 // Thumbnail 显式重试沿用文件权限；后台补齐不会反复重置失败记录。
 func (s *Service) Thumbnail(ctx context.Context, userID, id int64) (*asset_dto.Thumbnail, error) {
-	e, b, _, err := s.repo.AssetEntry.Content(ctx, userID, id)
+	e, b, _, err := s.content(ctx, userID, id, "")
 	if err != nil {
 		return nil, err
 	}

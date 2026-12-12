@@ -65,3 +65,17 @@ func (h *Router) batch(c *gin.Context) {
 	value, err := h.service.Batch(c.Request.Context(), auth_router.CurrentUserID(c), input)
 	finish(c, fromOperation(value), err)
 }
+
+// lockEntry switches a folder or file lock; removing it needs the session's unlock lease.
+func (h *Router) lockEntry(c *gin.Context) {
+	id, ok := routeID(c)
+	if !ok {
+		return
+	}
+	var input asset_req.LockRequest
+	if !read(c, &input) {
+		return
+	}
+	value, err := h.service.LockEntry(c.Request.Context(), auth_router.CurrentUserID(c), id, auth_router.CurrentSessionKey(c), input)
+	finish(c, fromEntry(value), err)
+}

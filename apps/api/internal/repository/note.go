@@ -28,12 +28,27 @@ type Note struct {
 	Version         int
 	DeletedAt       *time.Time
 	CreateRequestID string
+	NotebookLocked  bool `gorm:"->;-:migration"`
 }
 
 func (Note) TableName() string { return "omw_note" }
 
+// Locked reports the effective lock: the note's own flag or the lock inherited from its notebook.
+func (n Note) Locked() bool { return n.RequiresUnlock || n.NotebookLocked }
+
+// notesBookJoin reads the notebook lock in the same query; a note never stores a copy of it.
+const notesBookJoin = "LEFT JOIN omw_note_notebook b ON b.id=n.notebook_id AND b.user_id=n.user_id"
+
+// notesLockedSQL is the SQL form of Note.Locked and requires notesBookJoin.
+const notesLockedSQL = "(n.requires_unlock OR COALESCE(b.requires_unlock,FALSE))"
+
+// notesWithBook selects full note rows together with the inherited notebook lock.
+func notesWithBook(db *gorm.DB) *gorm.DB {
+	return db.Table("omw_note n").Select("n.*,COALESCE(b.requires_unlock,FALSE) AS notebook_locked").Joins(notesBookJoin)
+}
+
 func NoteInfo(n Note) note_resp.NoteResponse {
-	out := note_resp.NoteResponse{ID: strconv.FormatInt(n.ID, 10), Title: n.Title, Tags: n.Tags, RequiresUnlock: n.RequiresUnlock, Favorite: n.Favorite, Version: n.Version, CreatedAt: n.CreatedAt, UpdatedAt: n.UpdatedAt, DeletedAt: n.DeletedAt}
+	out := note_resp.NoteResponse{ID: strconv.FormatInt(n.ID, 10), Title: n.Title, Tags: n.Tags, RequiresUnlock: n.RequiresUnlock, NotebookLocked: n.NotebookLocked, Favorite: n.Favorite, Version: n.Version, CreatedAt: n.CreatedAt, UpdatedAt: n.UpdatedAt, DeletedAt: n.DeletedAt}
 	if out.Tags == nil {
 		out.Tags = []string{}
 	}
@@ -64,19 +79,19 @@ func (r *NoteRepository) PrepareKeys(ctx context.Context, prepare func(*Store, [
 
 func (r *NoteRepository) Metadata(ctx context.Context, user, id int64) (Note, error) {
 	var out Note
-	err := r.db.WithContext(ctx).Select("id,user_id,notebook_id,title,tags,requires_unlock,favorite,diary_date,version,created_at,updated_at,deleted_at").Where("user_id=? AND id=?", user, id).First(&out).Error
+	err := r.db.WithContext(ctx).Table("omw_note n").Select("n.id,n.user_id,n.notebook_id,n.title,n.tags,n.requires_unlock,n.favorite,n.diary_date,n.version,n.created_at,n.updated_at,n.deleted_at,COALESCE(b.requires_unlock,FALSE) AS notebook_locked").Joins(notesBookJoin).Where("n.user_id=? AND n.id=?", user, id).First(&out).Error
 	return out, notesMissing(err)
 }
 
 func (r *NoteRepository) Note(ctx context.Context, user, id int64) (Note, error) {
 	var out Note
-	err := r.db.WithContext(ctx).Where("user_id=? AND id=?", user, id).First(&out).Error
+	err := notesWithBook(r.db.WithContext(ctx)).Where("n.user_id=? AND n.id=?", user, id).First(&out).Error
 	return out, notesMissing(err)
 }
 
 func (r *NoteRepository) Request(ctx context.Context, user int64, request string) (Note, error) {
 	var out Note
-	err := r.db.WithContext(ctx).Where("user_id=? AND create_request_id=?", user, request).First(&out).Error
+	err := notesWithBook(r.db.WithContext(ctx)).Where("n.user_id=? AND n.create_request_id=?", user, request).First(&out).Error
 	return out, notesMissing(err)
 }
 
@@ -95,7 +110,7 @@ func (r *NoteRepository) Page(ctx context.Context, user int64, q note_req.NotePa
 		order = "n.updated_at DESC,n.id DESC"
 	}
 	err = r.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
-		base := tx.Table("omw_note n").Where("n.user_id=?", user).Where(predicate, args...).Where(savedPredicate, savedArgs...)
+		base := tx.Table("omw_note n").Joins(notesBookJoin).Where("n.user_id=?", user).Where(predicate, args...).Where(savedPredicate, savedArgs...)
 		if q.Scope == "trash" {
 			base = base.Where("n.deleted_at IS NOT NULL")
 		} else {
@@ -105,7 +120,7 @@ func (r *NoteRepository) Page(ctx context.Context, user int64, q note_req.NotePa
 			base = base.Where("n.favorite=TRUE")
 		}
 		if q.Scope == "locked" {
-			base = base.Where("n.requires_unlock=TRUE")
+			base = base.Where(notesLockedSQL)
 		}
 		if q.NotebookID == "unfiled" {
 			base = base.Where("n.notebook_id IS NULL")
@@ -121,7 +136,7 @@ func (r *NoteRepository) Page(ctx context.Context, user int64, q note_req.NotePa
 		}
 		notes := []Note{}
 		// Ciphertext and request IDs never belong in list responses or list queries.
-		columns := "n.id,n.user_id,n.notebook_id,n.title,n.tags,n.requires_unlock,n.favorite,n.diary_date,n.version,n.created_at,n.updated_at,n.deleted_at"
+		columns := "n.id,n.user_id,n.notebook_id,n.title,n.tags,n.requires_unlock,n.favorite,n.diary_date,n.version,n.created_at,n.updated_at,n.deleted_at,COALESCE(b.requires_unlock,FALSE) AS notebook_locked"
 		if err := base.Select(columns).Order(order).Offset((q.PageNum - 1) * q.PageSize).Limit(q.PageSize).Find(&notes).Error; err != nil {
 			return err
 		}
@@ -164,11 +179,13 @@ func (r *NoteRepository) Save(ctx context.Context, n Note, expected int, force b
 			n.CreatedAt = out.CreatedAt
 			n.CreateRequestID = out.CreateRequestID
 		}
+		n.NotebookLocked = false
 		if n.NotebookID != nil {
 			var book NoteNotebook
 			if err := tx.Where("user_id=? AND id=?", n.UserID, *n.NotebookID).First(&book).Error; err != nil {
 				return notesMissing(err)
 			}
+			n.NotebookLocked = book.RequiresUnlock
 		}
 		n.Version = expected + 1
 		n.UpdatedAt = time.Now().UTC()
@@ -199,13 +216,13 @@ func (r *NoteRepository) Batch(ctx context.Context, user int64, targets []note_r
 		}
 		for _, target := range targets {
 			var note Note
-			if err := tx.Where("user_id=? AND id=?", user, target.ID).First(&note).Error; err != nil {
+			if err := notesWithBook(tx).Where("n.user_id=? AND n.id=?", user, target.ID).First(&note).Error; err != nil {
 				return notesMissing(err)
 			}
 			if note.Version != target.Version {
 				return note_domain.ErrConflict
 			}
-			if note.RequiresUnlock && !unlocked {
+			if note.Locked() && !unlocked {
 				return note_domain.ErrLocked
 			}
 			switch action {

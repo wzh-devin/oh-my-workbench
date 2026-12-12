@@ -69,7 +69,7 @@ export function NoteMetadata({
     <div
       role="group"
       aria-label="笔记信息"
-      className="flex shrink-0 flex-col gap-2.5"
+      className="flex shrink-0 flex-col gap-3 border-b border-border/60 pb-4"
     >
       <input
         autoFocus={!readOnly && !draft.title}
@@ -79,7 +79,7 @@ export function NoteMetadata({
         maxLength={200}
         value={draft.title}
         readOnly={readOnly}
-        className="w-full bg-transparent text-2xl font-semibold tracking-tight text-foreground outline-none placeholder:text-muted-foreground/50"
+        className="w-full bg-transparent text-3xl font-bold tracking-tight text-foreground outline-none placeholder:text-muted-foreground/45"
         onChange={(event) => onChange({ title: event.target.value })}
         onCompositionStart={() => {
           setComposingTitle(true)
@@ -137,15 +137,15 @@ export function NoteMetadata({
                 transition={TAG_TRANSITION}
                 className="inline-flex"
               >
-                <Badge variant="secondary" className="gap-1 font-normal">
-                  <TagIcon className="size-3 text-muted-foreground" aria-hidden="true" />
+                <Badge variant="info-light" className="gap-1 font-normal">
+                  <TagIcon className="size-3 opacity-75" aria-hidden="true" />
                   <span>{tag}</span>
                   {!readOnly && (
                     <button
                       type="button"
                       aria-label={`移除标签 ${tag}`}
                       onClick={() => removeTag(tag)}
-                      className="ml-0.5 inline-flex size-3.5 items-center justify-center rounded-full text-muted-foreground transition-colors hover:bg-foreground/10 hover:text-foreground focus-visible:ring-1 focus-visible:ring-ring focus-visible:outline-none"
+                      className="ml-0.5 inline-flex size-3.5 items-center justify-center rounded-full opacity-70 transition-colors hover:bg-foreground/10 hover:opacity-100 focus-visible:ring-1 focus-visible:ring-ring focus-visible:outline-none"
                     >
                       <XIcon className="size-2.5" aria-hidden="true" />
                     </button>

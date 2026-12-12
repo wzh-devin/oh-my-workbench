@@ -28,6 +28,7 @@ import { Button } from "@/components/ui/button"
 import { Card } from "@/components/ui/card"
 import { Checkbox } from "@/components/ui/checkbox"
 import { Input } from "@/components/ui/input"
+import { Progress } from "@/components/ui/progress"
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -306,11 +307,11 @@ export function Todos() {
     {
       accessorKey: "title",
       header: "待办内容",
-      size: 320,
+      size: 280,
       enableResizing: false,
       meta: { fillWidth: true },
       cell: ({ row }) => (
-        <div className="flex min-w-0 items-center gap-2">
+        <div className="flex min-w-0 items-center gap-2.5">
           <Checkbox
             aria-label={`${row.original.done ? "取消完成" : "完成"}：${row.original.title}`}
             checked={row.original.done}
@@ -323,28 +324,41 @@ export function Todos() {
           >
             {row.original.title}
           </Link>
-          {row.original.steps.length > 0 && (
-            <span
-              className="flex shrink-0 items-center gap-1 text-xs text-muted-foreground tabular-nums"
-              aria-label={`步骤：${row.original.steps.filter((step) => step.done).length}/${row.original.steps.length}`}
-            >
-              <ListChecksIcon className="size-3.5" aria-hidden="true" />
-              {row.original.steps.filter((step) => step.done).length}/
-              {row.original.steps.length}
+          {row.original.tags.slice(0, 2).map((tag) => (
+            <Badge key={tag} variant="outline" className="shrink-0">
+              {tag}
+            </Badge>
+          ))}
+          {row.original.tags.length > 2 && (
+            <span className="shrink-0 text-xs text-muted-foreground tabular-nums">
+              +{row.original.tags.length - 2}
             </span>
           )}
-          {(row.original.note.trim() || row.original.tags.length > 0) && (
-            <RecordHint label={`查看待办信息：${row.original.title}`}>
-              <span className="flex flex-col gap-2">
-                {row.original.note.trim() && <span>{row.original.note}</span>}
-                {row.original.tags.length > 0 && (
-                  <span>标签：{row.original.tags.join("、")}</span>
-                )}
-              </span>
+          {row.original.note.trim() && (
+            <RecordHint label={`查看待办备注：${row.original.title}`}>
+              <span>{row.original.note}</span>
             </RecordHint>
           )}
         </div>
       ),
+    },
+    {
+      id: "status",
+      header: "状态",
+      size: 108,
+      enableResizing: false,
+      cell: ({ row }) => {
+        const todo = row.original
+        const stepsDone = todo.steps.filter((step) => step.done).length
+        const meta = todo.done
+          ? { label: "已完成", variant: "success-light" as const }
+          : todo.dueDate && todo.dueDate < today
+            ? { label: "已逾期", variant: "destructive-light" as const }
+            : stepsDone > 0 || (todo.plannedFor && todo.plannedFor <= today)
+              ? { label: "进行中", variant: "info-light" as const }
+              : { label: "待办", variant: "outline" as const }
+        return <Badge variant={meta.variant}>{meta.label}</Badge>
+      },
     },
     {
       accessorKey: "priority",
@@ -388,42 +402,84 @@ export function Todos() {
     },
     {
       accessorKey: "dueDate",
-      header: "截止日期",
-      size: 120,
+      header: "排期",
+      size: 180,
       enableResizing: false,
-      cell: ({ row }) =>
-        row.original.dueDate ? (
+      cell: ({ row }) => {
+        const startText = row.original.plannedFor ?? row.original.dueDate
+        const endText = row.original.dueDate ?? row.original.plannedFor
+        if (!startText || !endText) {
+          return <span className="text-sm text-muted-foreground">—</span>
+        }
+        const shortDate = (value: string) =>
+          value === today
+            ? "今天"
+            : value.startsWith(today.slice(0, 4))
+              ? value.slice(5)
+              : value
+        const rangeLabel =
+          startText === endText
+            ? shortDate(endText)
+            : `${shortDate(startText)} → ${shortDate(endText)}`
+        const overdue =
+          !row.original.done &&
+          !!row.original.dueDate &&
+          row.original.dueDate < today
+        const isToday =
+          !row.original.done &&
+          (row.original.dueDate === today || row.original.plannedFor === today)
+        return (
           <Badge
-            className="max-w-full"
-            title={row.original.dueDate}
+            className="max-w-full tabular-nums"
+            title={
+              startText === endText ? endText : `${startText} → ${endText}`
+            }
             variant={
-              !row.original.done && row.original.dueDate < today
+              overdue
                 ? "destructive-light"
-                : row.original.dueDate === today && !row.original.done
+                : isToday
                   ? "primary-light"
                   : "outline"
             }
           >
             <CalendarDaysIcon aria-hidden="true" />
             <span className="truncate">
-              {row.original.dueDate === today
-                ? "今天"
-                : row.original.dueDate.startsWith(today.slice(0, 4))
-                  ? row.original.dueDate.slice(5)
-                  : row.original.dueDate}
-              {!row.original.done && row.original.dueDate < today
-                ? " · 逾期"
-                : ""}
+              {rangeLabel}
+              {overdue ? " · 逾期" : ""}
             </span>
           </Badge>
-        ) : (
-          <span className="text-sm text-muted-foreground">—</span>
-        ),
+        )
+      },
+    },
+    {
+      id: "steps",
+      header: "步骤进度",
+      size: 124,
+      enableResizing: false,
+      cell: ({ row }) => {
+        const total = row.original.steps.length
+        if (!total) {
+          return <span className="text-sm text-muted-foreground">—</span>
+        }
+        const finished = row.original.steps.filter((step) => step.done).length
+        const pct = Math.round((finished / total) * 100)
+        return (
+          <div className="flex items-center gap-2">
+            <div className="w-12 shrink-0">
+              <Progress aria-label={`步骤进度 ${finished}/${total}`} value={pct} />
+            </div>
+            <span className="inline-flex shrink-0 items-center gap-1 text-xs text-muted-foreground tabular-nums">
+              <ListChecksIcon className="size-3.5" aria-hidden="true" />
+              {finished}/{total}
+            </span>
+          </div>
+        )
+      },
     },
     {
       accessorKey: "listId",
       header: "所属清单",
-      size: 120,
+      size: 128,
       enableResizing: false,
       cell: ({ row }) => (
         <span className="block truncate text-sm text-muted-foreground">
@@ -434,21 +490,11 @@ export function Todos() {
     {
       id: "actions",
       header: "操作",
-      size: 80,
+      size: 64,
       enableResizing: false,
       meta: { align: "center" },
       cell: ({ row }) => (
-        <div className="flex items-center justify-center gap-1">
-          <TodoDatePicker
-            id={`planned-${row.original.id}`}
-            value={row.original.plannedFor ?? ""}
-            label={`计划日期：${row.original.title}`}
-            compact
-            disabled={busyIds.includes(row.original.id)}
-            onChange={(value) =>
-              void updateTodo(row.original, { plannedFor: value || null })
-            }
-          />
+        <div className="flex items-center justify-center">
           <DropdownMenu>
             <DropdownMenuTrigger
               render={

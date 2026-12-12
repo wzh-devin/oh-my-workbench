@@ -14,6 +14,7 @@ var (
 	ErrPreviewUnavailable = errors.New("Office 预览服务暂不可用，请下载原文件")
 	ErrConnectionCheck    = errors.New("存储连接检查未通过")
 	ErrLastView           = errors.New("至少保留一个资产视图")
+	ErrLocked             = errors.New("文件已加锁，解除锁定后才能预览或下载")
 )
 
 type UploadNameConflict struct {

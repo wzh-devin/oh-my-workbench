@@ -10,6 +10,7 @@ import {
   FolderIcon,
   FolderOpenIcon,
   HardDriveIcon,
+  LockIcon,
 } from "lucide-react"
 import { cn } from "cn"
 import { Tree, TreeItem } from "@/components/reui/tree"
@@ -23,6 +24,7 @@ export type DirectoryNode = {
   name: string
   children: string[]
   storage?: boolean
+  locked?: boolean
 }
 
 /** 侧栏与目标目录共用行样式、右侧展开按钮和原生树键盘交互。 */
@@ -79,11 +81,13 @@ export function DirectoryTree({
       >
         {tree.getItems().map((item) => {
           const node = item.getItemData()
-          const Icon = node.storage
-            ? HardDriveIcon
-            : item.isExpanded() || item.isSelected()
-              ? FolderOpenIcon
-              : FolderIcon
+          const Icon = node.locked
+            ? LockIcon
+            : node.storage
+              ? HardDriveIcon
+              : item.isExpanded() || item.isSelected()
+                ? FolderOpenIcon
+                : FolderIcon
           return (
             <div
               key={item.getId()}

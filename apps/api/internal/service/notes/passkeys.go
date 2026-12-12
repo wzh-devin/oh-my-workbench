@@ -136,20 +136,36 @@ func (s *Service) BeginPasskey(ctx context.Context, user int64, session, origin,
 }
 
 func (s *Service) FinishPasskey(ctx context.Context, user int64, session, origin, kind string, request *http.Request) (time.Time, error) {
+	if err := s.finishCeremony(ctx, user, session, origin, kind, request); err != nil || kind == "register" {
+		return time.Time{}, err
+	}
+	if err := s.repo.NoteAccess.Unlock(ctx, user, session); err != nil {
+		return time.Time{}, err
+	}
+	return time.Now().UTC().Add(5 * time.Minute), nil
+}
+
+// VerifyPasskeyLogin 只校验一次登录挑战，不授予笔记租约；资产等其他私密内容复用同一通行密钥后自行授权。
+func (s *Service) VerifyPasskeyLogin(ctx context.Context, user int64, session, origin string, request *http.Request) error {
+	return s.finishCeremony(ctx, user, session, origin, "login", request)
+}
+
+// finishCeremony 消费挑战并校验签名、计数器与凭据版本，登录时更新计数器，注册时保存凭据。
+func (s *Service) finishCeremony(ctx context.Context, user int64, session, origin, kind string, request *http.Request) error {
 	if session == "" {
-		return time.Time{}, note_domain.ErrInvalid
+		return note_domain.ErrInvalid
 	}
 	raw, err := s.repo.NoteCeremony.TakeCeremony(ctx, ceremonyKey(user, session, origin, kind))
 	if err != nil {
-		return time.Time{}, err
+		return err
 	}
 	var state ceremony
 	if json.Unmarshal(raw, &state) != nil || state.Origin != origin || time.Now().After(state.Session.Expires) {
-		return time.Time{}, note_domain.ErrLocked
+		return note_domain.ErrLocked
 	}
 	engine, err := passkeyEngine(origin)
 	if err != nil {
-		return time.Time{}, note_domain.ErrInvalid
+		return note_domain.ErrInvalid
 	}
 	u := passkeyUser{id: state.Session.UserID, name: "工作台笔记"}
 	var credential *webauthn.Credential
@@ -158,38 +174,29 @@ func (s *Service) FinishPasskey(ctx context.Context, user int64, session, origin
 	} else if kind == "login" {
 		record, e := s.repo.NotePasskey.Passkey(ctx, user, engine.Config.RPID)
 		if e != nil {
-			return time.Time{}, e
+			return e
 		}
 		if record.Version != state.Version {
-			return time.Time{}, note_domain.ErrPasskeyChanged
+			return note_domain.ErrPasskeyChanged
 		}
 		var stored webauthn.Credential
 		if json.Unmarshal(record.Credential, &stored) != nil {
-			return time.Time{}, note_domain.ErrInvalid
+			return note_domain.ErrInvalid
 		}
 		u.id = record.UserHandle
 		u.credentials = []webauthn.Credential{stored}
 		credential, err = engine.FinishLogin(u, state.Session, request)
 	} else {
-		return time.Time{}, note_domain.ErrInvalid
+		return note_domain.ErrInvalid
 	}
 	if err != nil || credential == nil || credential.Authenticator.CloneWarning {
-		return time.Time{}, note_domain.ErrVerification
+		return note_domain.ErrVerification
 	}
 	encoded, err := json.Marshal(credential)
 	if err != nil {
-		return time.Time{}, err
+		return err
 	}
-	if err = s.repo.NotePasskey.SavePasskey(ctx, repository.NotePasskey{UserID: user, RPID: engine.Config.RPID, UserHandle: u.id, Credential: encoded}, state.Version); err != nil {
-		return time.Time{}, err
-	}
-	if kind == "register" {
-		return time.Time{}, nil
-	}
-	if err = s.repo.NoteAccess.Unlock(ctx, user, session); err != nil {
-		return time.Time{}, err
-	}
-	return time.Now().UTC().Add(5 * time.Minute), nil
+	return s.repo.NotePasskey.SavePasskey(ctx, repository.NotePasskey{UserID: user, RPID: engine.Config.RPID, UserHandle: u.id, Credential: encoded}, state.Version)
 }
 
 func (s *Service) DeletePasskey(ctx context.Context, user int64, origin, password string) error {

@@ -18,6 +18,7 @@ type AssetConnection struct {
 	Prefix               string     `json:"prefix"`
 	CredentialCiphertext []byte     `json:"-"`
 	Enabled              bool       `json:"enabled"`
+	Locked               bool       `json:"locked"`
 	LastCheckedAt        *time.Time `json:"lastSync"`
 	LastError            string     `json:"error"`
 	Version              int        `json:"version"`

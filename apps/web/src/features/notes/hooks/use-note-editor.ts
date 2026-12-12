@@ -2,7 +2,13 @@ import { useCallback, useEffect, useRef, useState } from "react"
 import { toast } from "sonner"
 import { verifyPasskey } from "../model/passkeys"
 import { createNoteApi, NoteApiError } from "../api/api"
-import { contentKey, type Draft, type Note, type NoteContent } from "../model/model"
+import {
+  contentKey,
+  isNoteLocked,
+  type Draft,
+  type Note,
+  type NoteContent,
+} from "../model/model"
 
 type EditorState = {
   draft: Draft | null
@@ -76,7 +82,7 @@ export const useNoteEditor = (
     deadline.current = 0
     clearTimeout(timers.current.lock)
     const m = current.current
-    if (m.draft?.requiresUnlock || m.selected?.requiresUnlock) {
+    if (m.draft?.requiresUnlock || (m.selected && isNoteLocked(m.selected))) {
       composing.current = false
       reading.current?.abort()
       clearSaveTimers()
@@ -237,10 +243,7 @@ export const useNoteEditor = (
       try {
         const summary = await noteApi.metadata(selected.id, controller.signal)
         if (controller.signal.aborted) return false
-        if (
-          summary.requiresUnlock &&
-          deadline.current <= new Date().getTime()
-        ) {
+        if (isNoteLocked(summary) && deadline.current <= new Date().getTime()) {
           savedKey.current = ""
           publish({ ...initial, selected: meta(summary), concealed: true })
           return true

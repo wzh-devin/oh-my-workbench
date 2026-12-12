@@ -15,6 +15,7 @@ type Store struct {
 	AgentRunEvent        AgentRunEventRepository
 	db                   *gorm.DB
 	rdb                  *redis.Client
+	AssetAccess          AssetAccessRepository
 	AssetBlob            AssetBlobRepository
 	AssetConnection      AssetConnectionRepository
 	AssetEntry           AssetEntryRepository
@@ -61,6 +62,7 @@ func New(db *gorm.DB, rdb *redis.Client) *Store {
 	s.AgentMessage = AgentMessageRepository{s}
 	s.AgentRun = AgentRunRepository{s}
 	s.AgentRunEvent = AgentRunEventRepository{s}
+	s.AssetAccess = AssetAccessRepository{s}
 	s.AssetBlob = AssetBlobRepository{s}
 	s.AssetConnection = AssetConnectionRepository{s}
 	s.AssetEntry = AssetEntryRepository{s}

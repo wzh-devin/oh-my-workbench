@@ -8,6 +8,7 @@ import { coalesceRead } from "@/lib/requests/coalesce-read"
 import {
   assetApi,
   AssetApiError,
+  assetUnlockApi,
   clearAssetContentLinks,
   getAssetContentURL,
 } from "../api/api"
@@ -38,6 +39,8 @@ type State = {
   status: "loading" | "ready" | "error"
   busyIds: string[]
   revision: number
+  /** 当前登录会话持有加锁资产的读取租约；只用于界面提示，服务端每次请求独立校验。 */
+  unlocked: boolean
 }
 let state: State = {
   userId: null,
@@ -46,7 +49,9 @@ let state: State = {
   status: "loading",
   busyIds: [],
   revision: 0,
+  unlocked: false,
 }
+let relockTimer: ReturnType<typeof setTimeout> | undefined
 let generation = 0
 let reads: AbortController | null = null
 let unauthorized: (() => Promise<void>) | undefined
@@ -73,6 +78,7 @@ export const setAssetUser = (
   unauthorized = refresh
   if (state.userId === userId) return
   clearAssetContentLinks()
+  clearTimeout(relockTimer)
   generation++
   reads?.abort()
   requests.forEach((request) => request.abort())
@@ -84,7 +90,29 @@ export const setAssetUser = (
     status: "loading",
     busyIds: [],
     revision: state.revision + 1,
+    unlocked: false,
   })
+}
+/** 记录服务端租约到期时间，到期后界面回到加锁状态。 */
+export const acceptAssetLease = ({ expiresAt }: { expiresAt: string }) => {
+  clearTimeout(relockTimer)
+  relockTimer = setTimeout(
+    () => publish({ unlocked: false }),
+    Math.max(0, Date.parse(expiresAt) - Date.now())
+  )
+  publish({ unlocked: true })
+}
+export const unlockAssets = async (password: string) =>
+  acceptAssetLease(await assetUnlockApi.unlock(password))
+/** 离开资产页立即撤销租约，下次查看加锁内容需要重新验证。 */
+export const relockAssets = () => {
+  clearTimeout(relockTimer)
+  // 签名链接按文件版本缓存，撤销租约时一并丢弃，避免继续复用已签发的地址。
+  clearAssetContentLinks()
+  if (state.unlocked) {
+    publish({ unlocked: false })
+    void assetUnlockApi.lock().catch(() => {})
+  }
 }
 /** 汇总更新统一使列表失效；失败保留上一次成功汇总并提供重试。 */
 export const loadAssets = coalesceRead(
@@ -283,6 +311,24 @@ export const testAssetConnection = (id: string) =>
     } finally {
       if (!signal.aborted) await loadAssets(true)
     }
+  })
+/** 加锁直接生效；解除前当前会话须已通过密码或通行密钥验证，否则服务端返回 423。 */
+export const lockEntry = (id: string, locked: boolean) =>
+  assetOperation(`lock:${id}`, (signal) =>
+    assetApi.lockEntry(id, { version: entry(id).version, locked }, signal)
+  )
+/** 存储锁由其中全部目录和文件继承，规则同 lockEntry。 */
+export const lockConnection = (id: string, locked: boolean) =>
+  assetOperation(`lock:${id}`, (signal) => {
+    const connection = state.overview.connections.find(
+      (source) => source.id === id
+    )
+    if (!connection?.version) throw new Error("记录已变化，请重载后重试")
+    return assetApi.lockConnection(
+      id,
+      { version: connection.version, locked },
+      signal
+    )
   })
 /** 失败产物由用户显式重试，成功入队后沿用当前页的批量刷新。 */
 export const retryAssetThumbnail = (id: string) =>

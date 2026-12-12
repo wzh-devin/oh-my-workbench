@@ -70,6 +70,10 @@ func newRouter(repos *repository.Store, mailService *mail_service.Service, proxy
 	if err != nil {
 		return nil, err
 	}
+	if len(assetServices) > 0 && assetServices[0] != nil {
+		noteService.SetAttachmentStore(assetServices[0])
+		assetServices[0].SetVerifiers(accountService, noteService)
+	}
 	api.GET("/notes/health", func(c *gin.Context) {
 		if !noteService.Ready() {
 			c.Status(http.StatusServiceUnavailable)

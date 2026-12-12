@@ -21,16 +21,17 @@ import (
 )
 
 // OpenContent 每个 Range 请求都重查条目，不以 Blob ID 或远程 URL 绕过可见性。
-func (s *Service) OpenContent(ctx context.Context, userID, id int64, preview, download bool) (asset_dto.Content, error) {
+// session 为登录会话标识，用于判断加锁资产的解锁租约；缩略图调用方传空串。
+func (s *Service) OpenContent(ctx context.Context, userID, id int64, session string, preview, download bool) (asset_dto.Content, error) {
 	recipe := ""
 	if preview {
 		recipe = asset_domain.RendererVersion
 	}
-	return s.OpenRendition(ctx, userID, id, recipe, download)
+	return s.OpenRendition(ctx, userID, id, session, recipe, download)
 }
 
-func (s *Service) OpenRendition(ctx context.Context, userID, id int64, recipe string, download bool) (asset_dto.Content, error) {
-	e, b, c, err := s.repo.AssetEntry.Content(ctx, userID, id)
+func (s *Service) OpenRendition(ctx context.Context, userID, id int64, session, recipe string, download bool) (asset_dto.Content, error) {
+	e, b, c, err := s.content(ctx, userID, id, session)
 	if err != nil {
 		return asset_dto.Content{}, err
 	}

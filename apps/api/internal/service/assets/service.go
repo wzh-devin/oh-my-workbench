@@ -36,6 +36,8 @@ type Options struct {
 
 type Service struct {
 	repo             *repository.Store
+	passwords        PasswordVerifier
+	passkeys         PasskeyVerifier
 	cipher           cipher.AEAD
 	converterURL     string
 	converterAddress func(context.Context) (string, error)
@@ -183,7 +185,13 @@ func (s *Service) SaveConnection(ctx context.Context, userID, id int64, input as
 
 // 以下入口保持 HTTP 层与持久化层隔离，事务内不变量仍由 Repository 复核。
 func (s *Service) Entry(ctx context.Context, userID int64, id string) (repository.AssetEntry, error) {
-	return s.repo.AssetEntry.LegacyEntry(ctx, userID, id)
+	entry, err := s.repo.AssetEntry.LegacyEntry(ctx, userID, id)
+	if err != nil {
+		return entry, err
+	}
+	entries := []repository.AssetEntry{entry}
+	err = s.repo.AssetEntry.AttachLocks(ctx, userID, entries)
+	return entries[0], err
 }
 
 func (s *Service) Views(ctx context.Context, userID int64) ([]repository.AssetView, error) {
@@ -275,7 +283,14 @@ func (s *Service) Overview(ctx context.Context, userID int64) (repository.AssetO
 	if err := s.repo.AssetView.EnsureViews(ctx, userID); err != nil {
 		return repository.AssetOverview{}, err
 	}
-	return s.repo.AssetEntry.Overview(ctx, userID)
+	overview, err := s.repo.AssetEntry.Overview(ctx, userID)
+	if err != nil {
+		return overview, err
+	}
+	if err = s.repo.AssetEntry.AttachLocks(ctx, userID, overview.Folders); err != nil {
+		return overview, err
+	}
+	return overview, s.repo.AssetEntry.AttachLocks(ctx, userID, overview.Recent)
 }
 
 func (s *Service) Query(ctx context.Context, userID int64, input asset_req.EntryPageRequest) (repository.AssetPage, error) {
@@ -295,6 +310,9 @@ func (s *Service) Query(ctx context.Context, userID int64, input asset_req.Entry
 	if err == nil && !input.Trash {
 		err = s.repo.AssetPreview.QueueThumbnails(ctx, userID, result.Entries, true)
 	}
+	if err == nil {
+		err = s.repo.AssetEntry.AttachLocks(ctx, userID, result.Entries)
+	}
 	return result, err
 }
 
@@ -305,7 +323,13 @@ func (s *Service) SaveEntry(ctx context.Context, userID, id int64, input asset_r
 	if input.LegacyID != nil && !asset_domain.ValidText(*input.LegacyID, 100) {
 		return repository.AssetEntry{}, asset_domain.ErrInvalid
 	}
-	return s.repo.AssetEntry.SaveEntry(ctx, userID, id, input)
+	saved, err := s.repo.AssetEntry.SaveEntry(ctx, userID, id, input)
+	if err != nil {
+		return saved, err
+	}
+	entries := []repository.AssetEntry{saved}
+	err = s.repo.AssetEntry.AttachLocks(ctx, userID, entries)
+	return entries[0], err
 }
 
 func (s *Service) Batch(ctx context.Context, userID int64, input asset_req.BatchRequest) (repository.AssetOperation, error) {

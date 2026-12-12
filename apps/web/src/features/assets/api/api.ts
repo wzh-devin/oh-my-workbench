@@ -27,7 +27,7 @@ export const assetRequest = async <T>(
   path: string,
   method: string,
   schema: z.ZodType<T>,
-  signal: AbortSignal,
+  signal: AbortSignal | undefined,
   body?: unknown
 ): Promise<T> => {
   const response = await fetch(`/api/assets${path}`, {
@@ -67,6 +67,41 @@ export const assetRequest = async <T>(
     )
   }
   return z.object({ code: z.literal(0), data: schema }).parse(payload).data
+}
+const leaseSchema = z.object({ expiresAt: z.string() })
+/** 加锁资产的解锁租约绑定登录会话；通行密钥沿用笔记中绑定的同一凭据，形状与笔记解锁接口一致。 */
+export const assetUnlockApi = {
+  unlock: (password: string) =>
+    assetRequest("/unlock", "POST", leaseSchema, undefined, { password }),
+  lock: () => assetRequest("/lock", "POST", z.null(), undefined, {}),
+  passkeyStatus: (signal?: AbortSignal) =>
+    assetRequest(
+      "/passkeys/status",
+      "POST",
+      z.object({ enabled: z.boolean() }),
+      signal,
+      {}
+    ),
+  beginPasskeyLogin: () =>
+    assetRequest(
+      "/passkeys/login/begin",
+      "POST",
+      z.object({
+        publicKey: z.custom<PublicKeyCredentialRequestOptionsJSON>(
+          (value) => typeof value === "object" && value !== null
+        ),
+      }),
+      undefined,
+      {}
+    ),
+  finishPasskeyLogin: (credential: unknown) =>
+    assetRequest(
+      "/passkeys/login/finish",
+      "POST",
+      leaseSchema,
+      undefined,
+      credential
+    ),
 }
 export type AssetQuery = {
   connectionId: string
@@ -128,6 +163,30 @@ export const assetApi = {
       storageSchema,
       signal,
       { ...input, ...(id ? { id } : {}) }
+    ),
+  lockConnection: (
+    id: string,
+    input: { version: number; locked: boolean },
+    signal: AbortSignal
+  ) =>
+    assetRequest(
+      `/connections/${encodeURIComponent(id)}/lock`,
+      "POST",
+      storageSchema,
+      signal,
+      input
+    ),
+  lockEntry: (
+    id: string,
+    input: { version: number; locked: boolean },
+    signal: AbortSignal
+  ) =>
+    assetRequest(
+      `/entries/${encodeURIComponent(id)}/lock`,
+      "POST",
+      entrySchema,
+      signal,
+      input
     ),
   testConnection: (id: string, signal: AbortSignal) =>
     assetRequest(`/connections/${id}/test`, "POST", storageSchema, signal),

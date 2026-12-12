@@ -54,6 +54,35 @@ const request = async <T>(
   if (!parsed.success) throw new Error("记事本响应格式错误，请重试")
   return parsed.data.data
 }
+export const attachmentStorageSchema = z.object({
+  kind: z.enum(["", "local", "s3"]),
+  localDir: z.string(),
+  connectionId: z.string(),
+  pathPrefix: z.string(),
+  configured: z.boolean(),
+  version: z.number().int().nonnegative(),
+})
+export type AttachmentStorage = z.infer<typeof attachmentStorageSchema>
+
+export const attachmentUploadSchema = z.object({
+  url: z.string().min(1),
+  name: z.string().min(1),
+  contentType: z.string(),
+  size: z.number().int().nonnegative(),
+  isImage: z.boolean(),
+})
+export type AttachmentUpload = z.infer<typeof attachmentUploadSchema>
+
+export const linkPreviewSchema = z.object({
+  url: z.string().min(1),
+  title: z.string(),
+  description: z.string(),
+  siteName: z.string(),
+  icon: z.string(),
+  image: z.string(),
+})
+export type LinkPreview = z.infer<typeof linkPreviewSchema>
+
 const pageSchema = z.object({
   records: z.array(noteSchema),
   total: z.number().int().nonnegative(),
@@ -132,6 +161,13 @@ export const createNoteApi = (initialContext = "") => {
         name,
         ...(target ? { id: target.id, version: target.version } : {}),
       }),
+    /** 加锁直接生效；解除前当前访问上下文须已通过密码或通行密钥验证。 */
+    lockNotebook: (target: Target, requiresUnlock: boolean) =>
+      call("/notebooks/lock", notebookSchema, {
+        id: target.id,
+        version: target.version,
+        requiresUnlock,
+      }),
     deleteNotebook: (target: Target) =>
       call("/notebooks/deleteBatch", z.null(), {
         targets: [{ id: target.id, version: target.version }],
@@ -175,6 +211,42 @@ export const createNoteApi = (initialContext = "") => {
         noteSchema,
         { version: target.version }
       ),
+    attachmentStorage: (signal?: AbortSignal) =>
+      call("/storage", attachmentStorageSchema, undefined, signal),
+    linkPreview: (url: string, signal?: AbortSignal) =>
+      call("/link-preview", linkPreviewSchema, { url }, signal),
+    saveAttachmentStorage: (input: {
+      kind: "" | "local" | "s3"
+      localDir: string
+      connectionId: string
+      pathPrefix: string
+      version: number
+    }) => call("/storage", attachmentStorageSchema, input),
+    uploadAttachment: async (file: File): Promise<AttachmentUpload> => {
+      const form = new FormData()
+      form.append("file", file)
+      const response = await fetch("/api/notes/attachments", {
+        method: "POST",
+        credentials: "same-origin",
+        cache: "no-store",
+        body: form,
+      })
+      const payload: unknown = await response.json().catch(() => null)
+      if (!response.ok) {
+        const failure = z
+          .object({ message: z.string().min(1).max(200) })
+          .safeParse(payload)
+        throw new NoteApiError(
+          failure.success ? failure.data.message : "文件转存失败，请重试",
+          response.status
+        )
+      }
+      const parsed = z
+        .object({ code: z.literal(0), data: attachmentUploadSchema })
+        .safeParse(payload)
+      if (!parsed.success) throw new Error("文件转存响应格式错误")
+      return parsed.data.data
+    },
   }
 }
 export const noteApi = createNoteApi()

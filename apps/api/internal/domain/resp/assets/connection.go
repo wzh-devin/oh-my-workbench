@@ -12,6 +12,7 @@ type ConnectionResponse struct {
 	Bucket          string     `json:"bucket"`
 	Prefix          string     `json:"prefix"`
 	Enabled         bool       `json:"enabled"`
+	Locked          bool       `json:"locked"`
 	LastCheckedAt   *time.Time `json:"lastSync"`
 	LastError       string     `json:"error"`
 	Version         int        `json:"version"`

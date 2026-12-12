@@ -17,9 +17,15 @@ import (
 )
 
 type Service struct {
-	repo *repository.Store
-	auth *auth_service.Service
-	keys *keyring
+	repo        *repository.Store
+	auth        *auth_service.Service
+	keys        *keyring
+	attachments AttachmentStore
+}
+
+// SetAttachmentStore 注入资产 S3 存储桥接实现，支持笔记附件转存至已有 S3 连接。
+func (s *Service) SetAttachmentStore(store AttachmentStore) {
+	s.attachments = store
 }
 
 func NewService(ctx context.Context, repository *repository.Store, auth *auth_service.Service) (*Service, error) {
@@ -46,7 +52,7 @@ func (s *Service) Notebooks(ctx context.Context, user int64) ([]note_resp.Notebo
 	records, err := s.repo.NoteNotebook.Notebooks(ctx, user)
 	out := []note_resp.NotebookResponse{}
 	for _, book := range records {
-		out = append(out, note_resp.NotebookResponse{ID: strconv.FormatInt(book.ID, 10), Name: book.Name, Version: book.Version})
+		out = append(out, notebookInfo(book))
 	}
 	return out, err
 }
@@ -68,7 +74,34 @@ func (s *Service) SaveNotebook(ctx context.Context, user int64, target note_req.
 		}
 	}
 	book, err := s.repo.NoteNotebook.SaveNotebook(ctx, user, id, target.Version, name)
-	return note_resp.NotebookResponse{ID: strconv.FormatInt(book.ID, 10), Name: book.Name, Version: book.Version}, err
+	return notebookInfo(book), err
+}
+
+// notebookInfo maps a stored notebook to its response, including its own lock.
+func notebookInfo(book repository.NoteNotebook) note_resp.NotebookResponse {
+	return note_resp.NotebookResponse{ID: strconv.FormatInt(book.ID, 10), Name: book.Name, RequiresUnlock: book.RequiresUnlock, Version: book.Version}
+}
+
+// LockNotebook 切换笔记本锁：加锁立即生效；解除会让其中笔记失去继承的保护，须当前访问上下文已通过验证。
+func (s *Service) LockNotebook(ctx context.Context, user int64, session string, input note_req.LockNotebookRequest) (note_resp.NotebookResponse, error) {
+	if err := s.ready(); err != nil {
+		return note_resp.NotebookResponse{}, err
+	}
+	id, err := note_domain.ParseID(input.ID)
+	if err != nil || input.Version < 1 {
+		return note_resp.NotebookResponse{}, note_domain.ErrInvalid
+	}
+	if !input.RequiresUnlock {
+		ok, err := s.repo.NoteAccess.Unlocked(ctx, user, session)
+		if err != nil {
+			return note_resp.NotebookResponse{}, err
+		}
+		if !ok {
+			return note_resp.NotebookResponse{}, note_domain.ErrLocked
+		}
+	}
+	book, err := s.repo.NoteNotebook.LockNotebook(ctx, user, id, input.Version, input.RequiresUnlock)
+	return notebookInfo(book), err
 }
 
 func targetsValid(targets []note_req.TargetRequest) bool {
@@ -136,7 +169,7 @@ func (s *Service) access(ctx context.Context, user, id int64, session string) (r
 	if err != nil {
 		return note, err
 	}
-	if note.RequiresUnlock {
+	if note.Locked() {
 		ok, err := s.repo.NoteAccess.Unlocked(ctx, user, session)
 		if err != nil {
 			return note, err
@@ -164,7 +197,7 @@ func (s *Service) Detail(ctx context.Context, user, id int64, session string) (n
 	}
 	markdown, err := s.keys.decrypt(user, id, note.KeyID, note.BodyCiphertext)
 	out := repository.NoteInfo(note)
-	if note.RequiresUnlock {
+	if note.Locked() {
 		until, e := s.repo.NoteAccess.UnlockExpiry(ctx, user, session)
 		if e != nil {
 			return note_resp.NoteResponse{}, e

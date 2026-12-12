@@ -33,3 +33,17 @@ func (h *Router) testConnection(c *gin.Context) {
 	value, err := h.service.TestConnection(c.Request.Context(), auth_router.CurrentUserID(c), id)
 	finish(c, fromConnection(value), err)
 }
+
+// lockConnection switches a storage lock; removing it needs the session's unlock lease.
+func (h *Router) lockConnection(c *gin.Context) {
+	id, ok := routeID(c)
+	if !ok {
+		return
+	}
+	var input asset_req.LockRequest
+	if !read(c, &input) {
+		return
+	}
+	value, err := h.service.LockConnection(c.Request.Context(), auth_router.CurrentUserID(c), id, auth_router.CurrentSessionKey(c), input)
+	finish(c, fromConnection(value), err)
+}

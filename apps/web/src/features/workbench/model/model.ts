@@ -1,6 +1,9 @@
 import { z } from "zod"
 import { todoSchema } from "@/features/todos/model/model"
-import type { MailOverview, MailNotification } from "@/features/mail/model/model"
+import type {
+  MailOverview,
+  MailNotification,
+} from "@/features/mail/model/model"
 import type { AssetOverview } from "@/features/assets/model/model"
 export { todoSchema } from "@/features/todos/model/model"
 
@@ -53,6 +56,7 @@ export const storageSchema = namedRecord.extend({
   region: z.string().optional(),
   prefix: z.string().optional(),
   enabled: z.boolean().optional(),
+  locked: z.boolean().optional(),
   endpoint: storageEndpointSchema,
   publicEndpoint: z.union([z.literal(""), storageEndpointSchema]).optional(),
   addressingStyle: z.enum(["path", "virtual"]).optional(),
@@ -71,6 +75,8 @@ const assetLocation = {
   legacyId: z.string().nullable().optional(),
   parentId: z.string().min(1).nullable().default(null),
   starred: z.boolean().default(false),
+  locked: z.boolean().optional(),
+  inheritedLocked: z.boolean().optional(),
   trashedAt: timestamp.nullable().default(null),
   updatedAt: timestamp.nullable().default(null),
   lastOpenedAt: timestamp.nullable().default(null),
