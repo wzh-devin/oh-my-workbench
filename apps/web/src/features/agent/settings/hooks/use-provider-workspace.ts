@@ -58,16 +58,25 @@ export function useProviderWorkspace(state: State, editor: Editor) {
       ? editor.savedRecord
       : undefined
   const draft = editor.providerDraft
+  const connection = {
+    baseUrl: draft.baseUrl.trim(),
+    defaultProtocol: draft.protocol,
+    authType: draft.authType,
+    ...(!original ? { timeoutMs: 60000 } : {}),
+  }
+  // An empty field saves null, which the backend's JSON merge removes, leaving an empty object that marks "cleared".
+  const [contextLimit, outputLimit] = [
+    draft.contextLimit,
+    draft.outputLimit,
+  ].map((value) => (value.trim() ? Number(value) : null))
   const provider: WorkspaceProviderInput = {
     ...(original ? { id: original.id, version: original.version } : {}),
     presetId: draft.presetId,
     name: draft.name.trim(),
     enabled: draft.enabled,
     config: {
-      baseUrl: draft.baseUrl.trim(),
-      defaultProtocol: draft.protocol,
-      authType: draft.authType,
-      ...(!original ? { timeoutMs: 60000 } : {}),
+      ...connection,
+      modelLimits: { context: contextLimit, output: outputLimit },
     },
     credential:
       draft.authType === "none"
@@ -78,10 +87,11 @@ export function useProviderWorkspace(state: State, editor: Editor) {
   }
   const savedId = original?.id ?? ""
   const { cancel } = testAction
+  // Default limits are inherited only at chat time, so editing them must not invalidate model tests.
   const providerFingerprint = JSON.stringify([
     provider.id,
     provider.version,
-    provider.config,
+    connection,
     provider.credential,
   ])
   useEffect(() => cancel, [cancel, providerFingerprint])
@@ -345,14 +355,23 @@ export function useProviderWorkspace(state: State, editor: Editor) {
         requiresAccountValidation(row) ||
         row.input.modelId !== row.original.modelId
     ) || connectionChanged
+  const validLimit = (limit: unknown) =>
+    limit == null || (Number.isSafeInteger(limit) && Number(limit) > 0)
   const valid =
     editor.providerReady &&
+    validLimit(contextLimit) &&
+    validLimit(outputLimit) &&
+    !(contextLimit && outputLimit && outputLimit > contextLimit) &&
     rows.length <= 50 &&
     rows.every(
       (row) =>
         row.input.modelId.trim() &&
         !/\s/.test(row.input.modelId) &&
-        row.input.name.trim()
+        row.input.name.trim() &&
+        // The backend accepts only positive integer token limits; null clears one.
+        Object.values(
+          (row.input.config?.limits ?? {}) as Record<string, unknown>
+        ).every(validLimit)
     ) &&
     new Set(rows.map((row) => row.input.modelId)).size === rows.length
   return {

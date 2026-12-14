@@ -172,6 +172,10 @@ func (s *Service) ResolveChatModel(ctx context.Context, modelID int64) (agent_dt
 	if err != nil {
 		return agent_dto.ModelSnapshot{}, agent_domain.ErrChatModelUnavailable
 	}
+	// 只在聊天快照中继承服务商默认上限；测试与验票使用的执行配置不含继承值，修改默认值不会使测试结果失效。
+	if config, err = agent_domain.InheritLimits(config, provider.Config); err != nil {
+		return agent_dto.ModelSnapshot{}, agent_domain.ErrChatModelUnavailable
+	}
 	snapshot, err := s.savedProviderSnapshot(ctx, provider)
 	if err != nil {
 		return agent_dto.ModelSnapshot{}, err

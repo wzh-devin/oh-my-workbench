@@ -105,7 +105,7 @@ const shellNote = (id: string): Note => ({
   deletedAt: null,
 })
 
-/** 标准表格保持挂载，详情和Markdown编辑通过Sheet按需打开；正文由独立队列保存。 */
+/** Keep the notes table mounted, opening the requested editor or native settings dialog on entry. */
 export function Notes() {
   const { registerLogoutGuard } = useAuth()
   const [params, setParams] = useSearchParams()
@@ -134,14 +134,16 @@ export function Notes() {
   const [pendingCreate, setPendingCreate] = useState<Draft | null>(null)
   const [bookDialog, setBookDialog] = useState<Notebook | "new" | null>(null)
   const diaryDateId = useId()
-  const [unlockOpen, setUnlockOpen] = useState(false)
+  const [unlockOpen, setUnlockOpen] = useState(params.get("action") === "unlock")
   const [unlockPurpose, setUnlockPurpose] = useState<
     "read" | "export" | { protectionTarget: string } | { notebook: Notebook }
   >("read")
   const [historyOpen, setHistoryOpen] = useState(false)
   const [conflictOpen, setConflictOpen] = useState(false)
   const [storage, setStorage] = useState<AttachmentStorage | null>(null)
-  const [storageDialogOpen, setStorageDialogOpen] = useState(false)
+  const [storageDialogOpen, setStorageDialogOpen] = useState(
+    params.get("action") === "storage"
+  )
   const [fullscreen, setFullscreen] = useState(false)
   const [confirm, setConfirm] = useState<
     "delete" | "purge" | "book" | "export" | null

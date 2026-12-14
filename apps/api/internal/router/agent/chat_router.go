@@ -12,7 +12,9 @@ import (
 	agent_domain "github.com/devin/oh-my-workbench/api/internal/domain/agent"
 	agent_req "github.com/devin/oh-my-workbench/api/internal/domain/req/agent"
 	common_req "github.com/devin/oh-my-workbench/api/internal/domain/req/common"
+	auth_resp "github.com/devin/oh-my-workbench/api/internal/domain/resp/auth"
 	"github.com/devin/oh-my-workbench/api/internal/platform/logging"
+	auth_router "github.com/devin/oh-my-workbench/api/internal/router/auth"
 	agent_chat "github.com/devin/oh-my-workbench/api/internal/service/agent/chat"
 	"github.com/devin/oh-my-workbench/api/internal/shared/cursor"
 	"github.com/devin/oh-my-workbench/api/internal/shared/response"
@@ -28,11 +30,13 @@ func NewChatRouter(service *agent_chat.Service) *ChatRouter {
 	return &ChatRouter{service: service}
 }
 
+// RegisterRoutes 挂载聊天、应用目录与审批接口。
 func (h *ChatRouter) RegisterRoutes(group *gin.RouterGroup) {
 	group.Use(logging.SensitiveBody)
 	group.POST("/sessions/save", h.saveSession)
 	group.GET("/sessions", h.listSessions)
 	group.GET("/chat/models", h.listChatModels)
+	group.GET("/chat/apps", func(c *gin.Context) { response.Success(c, h.service.Apps()) })
 	group.GET("/chat/usage", h.usageSummary)
 	group.GET("/sessions/:id", h.getSession)
 	group.POST("/sessions/:id/archive", h.archiveSession)
@@ -90,6 +94,7 @@ func (h *ChatRouter) getSession(c *gin.Context) {
 	finishChat(c, value, err)
 }
 
+// sendMessage 复用已校验的会话，只将登录摘要交给后台操作。
 func (h *ChatRouter) sendMessage(c *gin.Context) {
 	var path agent_req.SessionIDRequest
 	if c.ShouldBindUri(&path) != nil {
@@ -99,6 +104,10 @@ func (h *ChatRouter) sendMessage(c *gin.Context) {
 	var input agent_req.SendMessageRequest
 	if !readChat(c, &input) {
 		return
+	}
+	if len(h.service.Apps()) > 0 {
+		session := c.MustGet("auth.session").(auth_resp.SessionResponse)
+		input.LoginUserID, input.LoginExpiry, input.LoginKey = session.User.ID, session.ExpiresAt, auth_router.CurrentSessionKey(c)
 	}
 	value, err := h.service.SendMessage(c.Request.Context(), path.ID, input)
 	finishChat(c, value, err)

@@ -9,6 +9,7 @@ import (
 	runtime_v1 "github.com/devin/oh-my-workbench/api/internal/platform/agentruntime/gen"
 )
 
+// ExecuteRun 复用 Run 双向流，按序转交业务事件并在当前流内响应控制帧。
 func (c *Client) ExecuteRun(ctx context.Context, input agent_dto.RunInput, emit func(agent_dto.RunEvent) error) error {
 	contextMessages := make([]*runtime_v1.ContextMessage, len(input.Context))
 	for i, message := range input.Context {
@@ -16,11 +17,11 @@ func (c *Client) ExecuteRun(ctx context.Context, input agent_dto.RunInput, emit 
 		for j, part := range message.Parts {
 			parts[j] = &runtime_v1.ContextPart{
 				Type: part.Type, Text: part.Text, ToolName: part.ToolName, ArgsJson: part.ArgsJSON,
-				Output: part.Output, IsError: part.IsError, ToolStatus: part.ToolStatus,
+				Output: part.Output, IsError: part.IsError, ToolStatus: part.ToolStatus, AppId: part.AppID,
 			}
 		}
 		contextMessages[i] = &runtime_v1.ContextMessage{
-			MessageId: message.ID, Role: message.Role, Status: message.Status, Parts: parts,
+			MessageId: message.ID, Seq: message.Seq, Role: message.Role, Status: message.Status, Parts: parts,
 		}
 	}
 	var workspace *runtime_v1.WorkspaceBinding
@@ -55,6 +56,20 @@ func (c *Client) ExecuteRun(ctx context.Context, input agent_dto.RunInput, emit 
 			ConfigJson: input.Model.Config, Checks: input.Model.Checks,
 		}, Context: contextMessages, PromptVersion: input.PromptVersion, DeadlineUnixMs: deadlineUnixMs,
 		Workspace: workspace, ApprovalMode: input.ApprovalMode, PlanSteps: input.PlanSteps,
+		Checkpoint: &runtime_v1.ContextCheckpoint{
+			SummarySeq: input.Checkpoint.SummarySeq, Summary: input.Checkpoint.Summary, MaskSeq: input.Checkpoint.MaskSeq,
+		},
+		LastContextTokens: input.LastContextTokens, HistoryTruncated: input.HistoryTruncated,
+	}
+	for _, app := range input.Apps {
+		manifest := &runtime_v1.AppManifest{AppId: app.AppID, Instructions: app.Instructions}
+		for _, tool := range app.Tools {
+			manifest.Tools = append(manifest.Tools, &runtime_v1.AppTool{
+				Name: tool.Name, AppMode: tool.AppMode, Description: tool.Description, ParametersJson: tool.ParametersJSON,
+				OnLoad: tool.OnLoad, Preload: tool.Preload, ReadOnly: tool.ReadOnly,
+			})
+		}
+		startReq.Apps = append(startReq.Apps, manifest)
 	}
 	if err := stream.Send(&runtime_v1.RunClientMessage{
 		Payload: &runtime_v1.RunClientMessage_Start{Start: startReq},
@@ -68,6 +83,35 @@ func (c *Client) ExecuteRun(ctx context.Context, input agent_dto.RunInput, emit 
 		}
 		if err != nil {
 			return rpcError(err)
+		}
+		// 应用控制帧绑定本次流，模型数据不进入普通聊天事件。
+		if req := raw.GetAppToolRequest(); req != nil {
+			if raw.RunId != input.RunID || input.InvokeApp == nil || req.ToolCallId == "" || raw.RuntimeSeq != 0 {
+				return agent_domain.ErrUnavailable
+			}
+			data, receipt, callErr := input.InvokeApp(ctx, req.ToolCallId, req.AppMode, req.ArgsJson)
+			reply := &runtime_v1.AppToolResponse{ToolCallId: req.ToolCallId, ModelData: data, Receipt: receipt}
+			if callErr != nil {
+				reply.Error = callErr.Error()
+			}
+			if err := stream.Send(&runtime_v1.RunClientMessage{
+				Payload: &runtime_v1.RunClientMessage_AppToolResponse{AppToolResponse: reply},
+			}); err != nil {
+				return rpcError(err)
+			}
+			continue
+		}
+		// 控制帧：Runtime 移动了会话压缩检查点，立即持久化，后续 Run 从新边界读取历史。
+		if checkpoint := raw.GetCheckpoint(); checkpoint != nil {
+			if raw.RunId != input.RunID || input.SaveCheckpoint == nil || raw.RuntimeSeq != 0 {
+				return agent_domain.ErrUnavailable
+			}
+			if err := input.SaveCheckpoint(ctx, agent_dto.ContextCheckpoint{
+				SummarySeq: checkpoint.GetSummarySeq(), Summary: checkpoint.GetSummary(), MaskSeq: checkpoint.GetMaskSeq(),
+			}); err != nil {
+				return err
+			}
+			continue
 		}
 		// 控制帧：Node Runtime 执行命令工具时通过双向流按需申请沙箱租约，不占用有序业务事件序号。
 		if leaseReq := raw.GetSandboxLeaseRequest(); leaseReq != nil {

@@ -43,7 +43,9 @@ import { applyPatch } from "./tools/apply-patch.ts"
 import { job } from "./tools/job.ts"
 import { deleteFile } from "./tools/delete-file.ts"
 
+export { createAppTools, type AppToolConnection } from "./apps.ts"
 export {
+  APP_TOOL,
   APPROVAL_MODE,
   OFFICE_FILE_KIND,
   OFFICE_PARSE_MODE,

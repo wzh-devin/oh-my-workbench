@@ -57,9 +57,16 @@ func (r *AgentSessionRepository) Lock(ctx context.Context, id int64) (AgentSessi
 	return record, agentStorageError(err)
 }
 
+// SaveMessageWatermark commits app references alongside the message sequence under the session lock.
 func (r *AgentSessionRepository) SaveMessageWatermark(ctx context.Context, record AgentSession) error {
 	return agentStorageError(r.db.WithContext(ctx).Model(&AgentSession{}).Where("id = ?", record.ID).
-		Updates(map[string]any{"last_message_seq": record.LastMessageSeq, "title": record.Title, "updated_at": record.UpdatedAt}).Error)
+		Updates(map[string]any{"last_message_seq": record.LastMessageSeq, "config": record.Config, "title": record.Title, "updated_at": record.UpdatedAt}).Error)
+}
+
+// SaveConfig 只替换会话配置，不改变会话列表排序所用的更新时间。
+func (r *AgentSessionRepository) SaveConfig(ctx context.Context, id int64, config json.RawMessage) error {
+	return agentStorageError(r.db.WithContext(ctx).Model(&AgentSession{}).Where("id = ?", id).
+		Update("config", config).Error)
 }
 
 type sessionCursorPosition struct {

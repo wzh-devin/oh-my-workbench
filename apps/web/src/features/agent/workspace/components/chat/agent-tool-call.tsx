@@ -1,5 +1,8 @@
 import { useEffect, useRef, useState } from "react"
 import {
+  APP_FAILURE,
+  APP_TOOL,
+  APP_RECEIPT_STATUS,
   JOB_STATUS,
   READ_KIND,
   WORKSPACE_TOOL_NAME,
@@ -34,11 +37,23 @@ import { AgentShellOutput } from "./agent-shell-output"
 import { AgentToolResult } from "./agent-tool-result"
 import styles from "../../styles/agent-chat.module.css"
 
-/** 对话过程和计划子活动共用同一工具名称、参数摘要和执行状态；同时按时间顺序还原文件读取预览与写入 diff。 */
+/** 应用工具失败回执中的原因类别对应的说明。 */
+const APP_FAILURE_TEXT: Record<string, string> = {
+  [APP_FAILURE.INVALID_ARGUMENTS]: "模型传入的参数不符合要求。",
+  [APP_FAILURE.UNKNOWN_APP]: "该应用未在会话中引用，请先用 @ 引用。",
+  [APP_FAILURE.UNKNOWN_MODE]: "当前会话或模式下没有这个操作，未执行。",
+  [APP_FAILURE.NOT_LOADED]: "操作参数尚未加载，此次请求未执行。",
+  [APP_FAILURE.APP_ERROR]: "应用拒绝了这次操作或执行出错。",
+  [APP_FAILURE.CANCELLED]: "调用已取消。",
+}
+
+/** Project one tool, linking a corrected attempt only after the Runtime's matching retry succeeds. */
 export function projectToolCall(
   part: ChatMessagePart,
   knownFiles?: Map<string, string>,
-  filePaths?: Set<string>
+  filePaths?: Set<string>,
+  appLabels?: ReadonlyMap<string, string>,
+  blocked?: Map<string, AgentToolCall>
 ): AgentToolCall | undefined {
   if (part.type !== "tool_call" || !part.toolCallId) return undefined
   const name = part.toolName ?? "tool"
@@ -178,19 +193,74 @@ export function projectToolCall(
   const jobStatus = Object.values(JOB_STATUS).find(
     (value) => value === recordedStatus
   )
-  return {
+  let title = TOOL_TITLES[name] ?? name
+  const appMode =
+    (name === APP_TOOL.CALL || name.startsWith(APP_TOOL.PREFIX)) &&
+    typeof args.appMode === "string"
+      ? args.appMode
+      : undefined
+  if (name === APP_TOOL.LOAD && typeof args.appId === "string") {
+    const app = appLabels?.get(args.appId) ?? args.appId
+    title = Array.isArray(args.modes)
+      ? `加载操作 · ${args.modes.map((mode) => appLabels?.get(mode) ?? mode).join("、")}`
+      : `加载应用 · ${app}`
+  } else if (appMode) {
+    title = appLabels?.get(appMode) ?? appMode
+  }
+  const tool: AgentToolCall = {
     id: part.toolCallId,
     name,
-    title: TOOL_TITLES[name] ?? name,
+    title,
     detail: detail && detail.length > 80 ? `${detail.slice(0, 80)}…` : detail,
     argsJson: part.argsJson,
     jobStatus,
     command: name === WORKSPACE_TOOL_NAME.RUN_COMMAND ? command : undefined,
     state: states[status === "completed" && part.isError ? "error" : status],
+    appMode,
     output: part.output !== undefined ? { summary: part.output } : undefined,
     readFile,
     fileChange,
   }
+  if (
+    name !== APP_TOOL.LOAD &&
+    name !== APP_TOOL.CALL &&
+    !name.startsWith(APP_TOOL.PREFIX)
+  )
+    return tool
+
+  if (
+    part.output &&
+    (tool.state === "output-error" || appMode === APP_TOOL.ASSET_UPLOAD_MODE)
+  ) {
+    try {
+      const receipt = JSON.parse(part.output)
+      if (
+        tool.state === "output-error" &&
+        typeof receipt?.reason === "string"
+      ) {
+        tool.error = APP_FAILURE_TEXT[receipt.reason]
+        if (appMode && receipt.reason === APP_FAILURE.NOT_LOADED)
+          blocked?.set(tool.id, tool)
+      } else if (isSuccess && appMode === APP_TOOL.ASSET_UPLOAD_MODE) {
+        tool.uploadCompleted =
+          receipt?.status === APP_RECEIPT_STATUS.COMPLETED &&
+          typeof receipt.id === "string" &&
+          receipt.id.length > 0
+      }
+    } catch {
+      // Older records may contain plain text, which remains visible without inferring an outcome.
+      return tool
+    }
+  }
+  if (isSuccess && appMode && typeof args.retryOf === "string") {
+    const previous = blocked?.get(args.retryOf)
+    if (
+      previous?.appMode === appMode &&
+      (appMode !== APP_TOOL.ASSET_UPLOAD_MODE || tool.uploadCompleted)
+    )
+      previous.corrected = true
+  }
+  return tool
 }
 
 /** 过程轨迹中的有序节点：保留模型中间说明文本与工具调用的真实时间交错顺序。 */
@@ -205,7 +275,8 @@ export type AgentProcessItem =
 export function partitionMessageTimeline(
   parts: ChatMessagePart[],
   knownFiles?: Map<string, string>,
-  filePaths?: Set<string>
+  filePaths?: Set<string>,
+  appLabels?: ReadonlyMap<string, string>
 ): {
   processItems: AgentProcessItem[]
   finalText: string
@@ -224,6 +295,7 @@ export function partitionMessageTimeline(
   }
 
   const processItems: AgentProcessItem[] = []
+  const blocked = new Map<string, AgentToolCall>()
 
   for (let i = 0; i <= lastToolIdx; i++) {
     const part = parts[i]
@@ -234,7 +306,7 @@ export function partitionMessageTimeline(
       }
       continue
     }
-    const tool = projectToolCall(part, knownFiles, filePaths)
+    const tool = projectToolCall(part, knownFiles, filePaths, appLabels, blocked)
     if (tool) processItems.push({ kind: "tool", tool })
   }
 
@@ -277,9 +349,11 @@ function activeToolTitle(tool: AgentToolCall) {
 export function getPlanToolActivity(
   parts: readonly ChatMessagePart[],
   steps: readonly ChatPlanStep[],
-  approvalToolId?: string
+  approvalToolId?: string,
+  appLabels?: ReadonlyMap<string, string>
 ): Map<number, AgentToolCall[]> {
   const groups = new Map<number, AgentToolCall[]>()
+  const blocked = new Map<string, AgentToolCall>()
   const activeStepNumber =
     steps.findIndex((step) => step.status === "in_progress") + 1
   const failedStepNumber =
@@ -288,7 +362,7 @@ export function getPlanToolActivity(
 
   for (const part of parts) {
     if (part.type !== "tool_call") continue
-    const tool = projectToolCall(part)
+    const tool = projectToolCall(part, undefined, undefined, appLabels, blocked)
     if (!tool) continue
     const running = part.status === "preparing" || part.status === "running"
     const step = part.planStep ?? 0
@@ -342,11 +416,13 @@ export function AgentPlanToolActivity({
           ? activeToolTitle(tool)
           : tool.state === "approval-requested"
             ? `待确认${tool.title}`
-            : tool.state === "output-error"
-              ? `${tool.title}失败`
-              : tool.state === "output-denied"
-                ? `${tool.title}未完成`
-                : `已完成${tool.title}`
+            : tool.corrected
+              ? `${tool.title}已纠正`
+              : tool.state === "output-error"
+                ? `${tool.title}失败`
+                : tool.state === "output-denied"
+                  ? `${tool.title}未完成`
+                  : `已完成${tool.title}`
         return (
           <li
             key={tool.id}
@@ -389,13 +465,17 @@ export const getToolGroupActivity = (tools: AgentToolCall[]) => {
   return "正在执行"
 }
 
+/** Keep the original error receipt inspectable after a verified correction. */
 function ToolStatusMark({
   state,
   jobStatus,
+  corrected,
 }: {
   state: ToolPart["state"]
   jobStatus?: JobStatus
+  corrected?: boolean
 }) {
+  if (corrected) return <span className={styles.toolStatusText}>已纠正</span>
   if (jobStatus && jobStatus !== JOB_STATUS.COMPLETED)
     return (
       <span className={styles.toolStatusText}>
@@ -496,7 +576,8 @@ export function AgentToolCallRow({
     tool.name === WORKSPACE_TOOL_NAME.RUN_COMMAND || Boolean(tool.command)
   const isWriteTool = tool.name === WORKSPACE_TOOL_NAME.WRITE_FILE
   const [open, setOpen] = useState(
-    tool.state === "output-error" || (isShellTool && isRunning)
+    (tool.state === "output-error" && !tool.corrected) ||
+      (isShellTool && isRunning)
   )
 
   const file = tool.readFile
@@ -564,7 +645,11 @@ export function AgentToolCallRow({
           </>
         )}
         <span className={styles.toolRowMeta}>
-          <ToolStatusMark state={tool.state} jobStatus={tool.jobStatus} />
+          <ToolStatusMark
+            state={tool.state}
+            jobStatus={tool.jobStatus}
+            corrected={tool.corrected}
+          />
           <ChevronDownIcon
             aria-hidden="true"
             className={styles.chevron}
@@ -615,11 +700,18 @@ export function AgentToolCallRow({
                 ) : isWriteTool ? null : (
                   result
                 )}
-                {tool.state === "output-error" && (
-                  <p role="alert" className="text-xs text-destructive">
-                    {(isWriteTool && tool.output?.summary) ||
-                      "工具调用失败，请稍后重试。"}
+                {tool.corrected ? (
+                  <p role="status" className="text-xs text-muted-foreground">
+                    此次请求未执行。加载参数后，相同操作已调用成功。
                   </p>
+                ) : (
+                  tool.state === "output-error" && (
+                    <p role="alert" className="text-xs text-destructive">
+                      {(isWriteTool && tool.output?.summary) ||
+                        tool.error ||
+                        "工具调用失败，请稍后重试。"}
+                    </p>
+                  )
                 )}
                 {tool.state === "output-denied" && (
                   <p className="text-xs text-muted-foreground">
@@ -688,7 +780,7 @@ function AgentToolBatch({
   const hasRunning = tools.some(
     (t) => isActiveTool(t) || t.state === "approval-requested"
   )
-  const hasError = tools.some((t) => t.state === "output-error")
+  const hasError = tools.some((t) => t.state === "output-error" && !t.corrected)
   const [open, setOpen] = useState(hasRunning || hasError)
   const wasActiveRef = useRef(hasRunning || isLatest)
 
@@ -769,7 +861,41 @@ function AgentToolBatch({
   )
 }
 
-/** 可折叠执行过程组：按时间顺序交错展示中间思考/说明与工具调用，运行中折叠动态展示当前步骤与耗时，完成后自动收敛。 */
+/** Summarize published uploads separately from corrections, pending steps and unrelated failures. */
+function summarizeToolCalls(tools: AgentToolCall[]) {
+  const failures = tools.filter(
+    (t) => t.state === "output-error" && !t.corrected
+  )
+  const corrected = tools.filter((t) => t.corrected).length
+  const unfinished = tools.filter((t) => t.state === "output-denied").length
+  const uploads = tools.filter((t) => t.uploadCompleted).length
+  const failedMode = failures.length === 1 ? failures[0].appMode : undefined
+  let failure = failures.length ? `${failures.length} 项失败` : ""
+  if (failedMode === APP_TOOL.ASSET_DETAIL_MODE) failure = "详情查询失败"
+  if (failedMode === APP_TOOL.ASSET_UPLOAD_MODE)
+    failure = uploads ? "另有 1 次上传失败" : "上传失败"
+  const outcome = [
+    corrected ? `已纠正 ${corrected} 次` : "",
+    failure,
+    unfinished ? `${unfinished} 项未完成` : "",
+  ]
+    .filter(Boolean)
+    .join("，")
+  const summary =
+    uploads === 1
+      ? "已上传到资产库"
+      : uploads > 1
+        ? `上传成功 ${uploads} 次`
+        : `调用了 ${tools.length} 个工具`
+  return {
+    text: outcome ? `${summary}（${outcome}）` : summary,
+    hasError: failures.length > 0 || unfinished > 0,
+    detailWarning:
+      uploads > 0 && failedMode === APP_TOOL.ASSET_DETAIL_MODE && !unfinished,
+  }
+}
+
+/** 按时间顺序展示工具活动，结束后保留上传、纠错和未解决的异常摘要。 */
 export function AgentToolCallGroup({
   items,
   isRunning,
@@ -788,6 +914,7 @@ export function AgentToolCallGroup({
   const reduced = Boolean(useReducedMotion())
   const [open, setOpen] = useState(isRunning)
   const wasRunningRef = useRef(isRunning)
+  // Resumed runs have a server start timestamp, so elapsed time needs the same wall clock.
   const [elapsedMs, setElapsedMs] = useState(() =>
     isRunning && startedAtMs ? Math.max(0, Date.now() - startedAtMs) : 0
   )
@@ -803,6 +930,7 @@ export function AgentToolCallGroup({
   // 运行期间按 250ms 刷新实时耗时，结束后立即停止定时器。
   useEffect(() => {
     if (!isRunning || !startedAtMs) return
+    /** 与服务端开始时间使用同一时钟，恢复会话后仍展示整轮耗时。 */
     const update = () => setElapsedMs(Math.max(0, Date.now() - startedAtMs))
     update()
     const timer = window.setInterval(update, 250)
@@ -817,10 +945,7 @@ export function AgentToolCallGroup({
         item.kind === "tool"
     )
     .map((item) => item.tool)
-  const errorCount = tools.filter((t) => t.state === "output-error").length
-  const unfinishedCount = tools.filter(
-    (t) => t.state === "output-denied"
-  ).length
+  const completedSummary = summarizeToolCalls(tools)
   const displayDurationMs = isRunning
     ? elapsedMs
     : typeof durationMs === "number" && durationMs > 0
@@ -835,13 +960,6 @@ export function AgentToolCallGroup({
   const runningSummary = hasActiveTool
     ? getToolGroupActivity(tools)
     : "正在生成下一步…"
-  const outcome = [
-    errorCount ? `${errorCount} 项失败` : "",
-    unfinishedCount ? `${unfinishedCount} 项未完成` : "",
-  ]
-    .filter(Boolean)
-    .join("，")
-  const completedSummary = `调用了 ${tools.length} 个工具${outcome ? `（${outcome}）` : ""}`
 
   return (
     <div className="flex w-full min-w-0 flex-col gap-1">
@@ -853,10 +971,10 @@ export function AgentToolCallGroup({
       >
         {isRunning ? (
           <span className={styles.liveRing} aria-hidden="true" />
-        ) : errorCount || unfinishedCount ? (
+        ) : completedSummary.hasError ? (
           <AlertCircleIcon
             aria-hidden="true"
-            className="size-3.5 shrink-0 text-destructive"
+            className={`size-3.5 shrink-0 ${completedSummary.detailWarning ? "text-muted-foreground" : "text-destructive"}`}
           />
         ) : (
           <CheckIcon
@@ -864,11 +982,11 @@ export function AgentToolCallGroup({
             className="size-3.5 shrink-0 text-muted-foreground"
           />
         )}
-        <span className={styles.inlineTitle}>
+        <span className={styles.inlineTitle} aria-live="polite">
           {isRunning ? (
             <ArcTextShimmer>{runningSummary}</ArcTextShimmer>
           ) : (
-            completedSummary
+            completedSummary.text
           )}
         </span>
         {displayDurationMs !== undefined && (

@@ -32,6 +32,7 @@ import {
 import { AgentMarkdown, AgentMarkdownProvider } from "./agent-markdown"
 import { AgentCopyButton, AgentMessageActions } from "./agent-message-actions"
 import { AgentComposer } from "../composer/agent-composer"
+import { AppActionCard } from "./app-action-card"
 import { AgentApproval } from "./agent-approval"
 import { AgentDocumentAttachment } from "../preview/agent-document-attachment"
 import { AgentAttachments } from "../composer/agent-attachments"
@@ -48,11 +49,7 @@ import { workspaceApi } from "../../api/workspace-api"
 import { projectMessageReferences } from "../../model/resources"
 import { AgentTurnMinimap } from "./agent-turn-minimap"
 import { useAgentWorkspace } from "../../hooks/agent-provider"
-import {
-  AGENT_PAGES,
-  type AgentMessage,
-  type AgentReference,
-} from "../../model/agent-state"
+import { type AgentMessage, type AgentReference } from "../../model/agent-state"
 import styles from "../../styles/agent-composer.module.css"
 import chatStyles from "../../styles/agent-chat.module.css"
 
@@ -61,20 +58,20 @@ const STARTERS = [
     title: "从邮件提取待办",
     icon: MailIcon,
     prompt: "整理邮箱中需要跟进的事项，提取为待办清单，并保留邮件来源。",
-    pages: [AGENT_PAGES.mail, AGENT_PAGES.todos],
+    pages: ["mail", "todos"],
   },
   {
     title: "汇总笔记与资料",
     icon: NotebookPenIcon,
     prompt:
       "结合记事本和资产中的相关资料，整理一份摘要，标明来源和待确认的问题。",
-    pages: [AGENT_PAGES.notes, AGENT_PAGES.assets],
+    pages: ["notes", "assets"],
   },
   {
     title: "梳理待办优先级",
     icon: ListTodoIcon,
     prompt: "梳理当前待办，按紧急程度和依赖关系给出处理顺序。",
-    pages: [AGENT_PAGES.todos],
+    pages: ["todos"],
   },
   {
     title: "检查或解释代码",
@@ -86,13 +83,13 @@ const STARTERS = [
     title: "起草文档与方案",
     icon: FileTextIcon,
     prompt: "帮我起草一份清晰的结构化方案文档，包含背景、目标和执行步骤：",
-    pages: [AGENT_PAGES.notes],
+    pages: ["notes"],
   },
   {
     title: "整理数据与表格",
     icon: TableIcon,
     prompt: "帮我把下面的信息整理成对比表格，并给出关键结论：\n\n",
-    pages: [AGENT_PAGES.assets],
+    pages: ["assets"],
   },
 ]
 
@@ -132,41 +129,68 @@ export function AgentConversation({
   onOpenDocument: () => void
   compact?: boolean
 }) {
-  const { active, dispatch, live, resolvedWorkspaceId } = useAgentWorkspace()
+  const { active, apps, dispatch, live, resolvedWorkspaceId } =
+    useAgentWorkspace()
+  // 操作标识随工具回执持久化，显示名始终取当前应用目录。
+  const appLabels = useMemo(() => {
+    const labels = new Map<string, string>()
+    for (const app of apps) {
+      labels.set(app.id, app.name)
+      for (const action of app.actions) labels.set(action.appMode, action.title)
+    }
+    return labels
+  }, [apps])
+  const latest = live.messages.at(-1)
+  const approval = live.pendingApproval
+  const approvalLabel = approval?.appMode && appLabels.get(approval.appMode)
+  const approvalCount = approval?.targetCount
+    ? `（${approval.targetCount} 项）`
+    : ""
   const reduced = Boolean(useReducedMotion())
   const input = useRef<HTMLTextAreaElement>(null)
   const surface = useRef<HTMLDivElement>(null)
   const conversationRef = useRef<StickToBottomContext>(null)
   const isLiveSession = active?.saved && live.sessionId === active.id
-  const messages: (AgentMessage & {
-    status?: string
-    durationMs?: number
-    rawParts?: ChatMessagePart[]
-    isPlan?: boolean
-    errorCode?: string
-    usage?: ChatUsage
-  })[] =
-    isLiveSession
-      ? live.messages.map((message) => ({
-          id: message.id,
-          role: message.role,
-          text: message.parts
-            .filter((part) => part.type === "text")
-            .map((part) => part.text ?? "")
-            .join("\n"),
-          references: projectMessageReferences(
-            message.id,
-            message.parts,
-            resolvedWorkspaceId
-          ),
-          status: message.status,
-          durationMs: message.durationMs,
-          rawParts: message.parts,
-          isPlan: message.isPlan ?? (message.runId === live.pendingPlanRunId),
-          errorCode: message.errorCode,
-          usage: message.usage,
-        }))
-      : (active?.messages ?? [])
+  const messages = useMemo<
+    (AgentMessage & {
+      status?: string
+      durationMs?: number
+      rawParts?: ChatMessagePart[]
+      isPlan?: boolean
+      errorCode?: string
+      usage?: ChatUsage
+    })[]
+  >(
+    () =>
+      isLiveSession
+        ? live.messages.map((message) => ({
+            id: message.id,
+            role: message.role,
+            text: message.parts
+              .filter((part) => part.type === "text")
+              .map((part) => part.text ?? "")
+              .join("\n"),
+            references: projectMessageReferences(
+              message.id,
+              message.parts,
+              resolvedWorkspaceId
+            ),
+            status: message.status,
+            durationMs: message.durationMs,
+            rawParts: message.parts,
+            isPlan: message.isPlan ?? message.runId === live.pendingPlanRunId,
+            errorCode: message.errorCode,
+            usage: message.usage,
+          }))
+        : (active?.messages ?? []),
+    [
+      active?.messages,
+      isLiveSession,
+      live.messages,
+      live.pendingPlanRunId,
+      resolvedWorkspaceId,
+    ]
+  )
   const count = messages.length
   // 按消息时间顺序一次遍历，既为 write_file 还原准确的修改前快照，又为正文中文件链接提供零延迟预览缓存。
   const { timelinesByMessageId, knownFiles, filePaths } = useMemo(() => {
@@ -181,7 +205,12 @@ export function AgentConversation({
       if (active?.saved && message.rawParts) {
         timelines.set(
           message.id,
-          partitionMessageTimeline(message.rawParts, snapshots, paths)
+          partitionMessageTimeline(
+            message.rawParts,
+            snapshots,
+            paths,
+            appLabels
+          )
         )
       } else {
         timelines.set(message.id, {
@@ -195,7 +224,7 @@ export function AgentConversation({
       knownFiles: snapshots,
       filePaths: paths,
     }
-  }, [active?.saved, messages])
+  }, [active?.saved, messages, appLabels])
   const activeRunId = isLiveSession ? live.activeRun?.id : undefined
   const executionIndex = activeRunId
     ? live.messages.findIndex(
@@ -211,7 +240,8 @@ export function AgentConversation({
     getPlanToolActivity(
       activeExecution.parts,
       activeExecution.planSteps,
-      live.pendingApproval?.toolCallId
+      live.pendingApproval?.toolCallId,
+      appLabels
     )
   // 计划步骤与底部未归属工具活动使用同一个紧凑子行。
   const renderPlanTools = (step: number) => {
@@ -287,14 +317,16 @@ export function AgentConversation({
       </ConversationEmptyState>
     )
 
+  /** 示例只引用目录中当前可用的应用。 */
   const start = (starter: (typeof STARTERS)[number]) => {
     if (active.saved) {
       dispatch({ type: "draft", id: active.id, value: starter.prompt })
       input.current?.focus()
       return
     }
-    const missing = starter.pages.filter(
+    const missing = apps.filter(
       (page) =>
+        starter.pages.includes(page.id) &&
         !active.references.some(
           (reference) =>
             reference.kind === "page" && reference.href === page.href
@@ -308,7 +340,13 @@ export function AgentConversation({
       dispatch({
         type: "attach",
         id: active.id,
-        reference: { id: crypto.randomUUID(), kind: "page", ...page },
+        reference: {
+          id: crypto.randomUUID(),
+          kind: "page",
+          appId: page.id,
+          name: page.name,
+          href: page.href,
+        },
       })
     dispatch({ type: "draft", id: active.id, value: starter.prompt })
     input.current?.focus()
@@ -570,7 +608,7 @@ export function AgentConversation({
       </Conversation>
           {!compact && (
             <AgentTurnMinimap
-              key={active.id}
+              key={`minimap-${active.id}`}
               sessionId={active.id}
               messages={messages}
               conversationRef={conversationRef}
@@ -625,11 +663,25 @@ export function AgentConversation({
           </motion.h1>
         )}
         <div className="flex min-h-0 min-w-0 flex-col gap-2">
+          {isLiveSession &&
+            !approval &&
+            live.submittedRunId &&
+            latest?.role === "assistant" &&
+            latest.runId === live.submittedRunId &&
+            latest.status === "completed" && (
+              <AppActionCard
+                key={latest.id}
+                parts={latest.parts}
+                onDismiss={live.dismissAction}
+              />
+            )}
           <AgentApproval
             key={`approval-${active.id}`}
             pending={
               active.saved && live.sessionId === active.id
-                ? live.pendingApproval
+                ? approval && approvalLabel
+                  ? { ...approval, title: `确认${approvalLabel}${approvalCount}` }
+                  : approval
                 : null
             }
             disabled={live.resolvingApproval}

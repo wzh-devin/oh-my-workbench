@@ -5,7 +5,11 @@ import gemini from "../assets/provider-icons/gemini.svg"
 import openrouter from "../assets/provider-icons/openrouter.svg"
 import ollama from "../assets/provider-icons/ollama.svg"
 
-/** 官方 Base URL；图标来源见 docs/apps/web/src/features/agent-settings/provider-icons/README.md。 */
+/**
+ * 官方 Base URL；图标来源见 docs/apps/web/src/features/agent-settings/provider-icons/README.md。
+ * limits 是该厂商模型的默认 token 上限（2026-12-14 按官方文档核对），新建服务商时填入，用户可修改；
+ * 模型窗口差异大的服务（Codex、OpenRouter、Ollama、自定义）不给默认值。
+ */
 export const PROVIDER_PRESETS = [
   // https://developers.openai.com/api/reference/overview
   {
@@ -14,6 +18,8 @@ export const PROVIDER_PRESETS = [
     protocol: "openai",
     baseUrl: "https://api.openai.com/v1",
     icon: openai,
+    // https://developers.openai.com/api/docs/models/gpt-5.4
+    limits: { context: 1_050_000, output: 128_000 },
   },
   {
     id: "codex",
@@ -29,6 +35,8 @@ export const PROVIDER_PRESETS = [
     protocol: "openai",
     baseUrl: "https://api.deepseek.com",
     icon: deepseek,
+    // https://api-docs.deepseek.com/quick_start/pricing ("1M" taken as 1,000,000)
+    limits: { context: 1_000_000, output: 393_216 },
   },
   // https://platform.claude.com/docs/en/api/overview
   {
@@ -37,6 +45,8 @@ export const PROVIDER_PRESETS = [
     protocol: "anthropic",
     baseUrl: "https://api.anthropic.com",
     icon: anthropic,
+    // https://platform.claude.com/docs/en/models/overview
+    limits: { context: 1_000_000, output: 128_000 },
   },
   // https://ai.google.dev/gemini-api/docs/quickstart
   {
@@ -45,6 +55,8 @@ export const PROVIDER_PRESETS = [
     protocol: "gemini",
     baseUrl: "https://generativelanguage.googleapis.com/v1beta",
     icon: gemini,
+    // https://ai.google.dev/gemini-api/docs/models/gemini-2.5-flash
+    limits: { context: 1_048_576, output: 65_536 },
   },
   // https://openrouter.ai/docs/quickstart
   {

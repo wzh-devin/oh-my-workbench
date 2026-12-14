@@ -436,7 +436,8 @@
     color var(--arc-duration-fast) var(--arc-ease-standard);
 }
 
-.iconBtn:hover {
+.iconBtn:hover,
+.iconBtn[data-popup-open] {
   background: var(--arc-hover);
   color: var(--foreground);
 }

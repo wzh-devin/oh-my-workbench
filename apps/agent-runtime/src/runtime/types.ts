@@ -1,4 +1,7 @@
-import type { WorkspaceToolsConfig } from "@workbench/agent-tools"
+import type {
+  AppToolConnection,
+  WorkspaceToolsConfig,
+} from "@workbench/agent-tools"
 import type { ModelSnapshot } from "../providers/types.ts"
 
 export const RUN_EVENT_SCHEMA_VERSION = 1
@@ -92,10 +95,11 @@ export class RunTransportError extends Error {
   }
 }
 
-/** 上下文片段；tool* 字段仅在 type 为 tool_call 时有效，参数与输出已由 Go 截为有界摘录。 */
+/** 上下文片段；tool* 字段仅在 type 为 tool_call 时有效，参数与输出已由 Go 截为有界摘录；appId 标记用户消息中的应用引用。 */
 export type RunContextPart = {
   type: string
   text: string
+  appId?: string
   toolName?: string
   argsJson?: string
   output?: string
@@ -106,9 +110,18 @@ export type RunContextPart = {
 /** 上下文消息；status 为历史助手消息的终态，当前输入与旧版 Go 不提供时为空。 */
 export type RunContextMessage = {
   messageId: string
+  /** 会话消息序号，用于定位压缩检查点；旧版 Go 不提供时为 0。 */
+  seq: number
   role: string
   status?: string
   parts: RunContextPart[]
+}
+
+/** 会话压缩检查点：seq ≤ summarySeq 的消息由 summary 代替，seq ≤ maskSeq 的工具输出不再发给模型。两个边界只会前移。 */
+export type ContextCheckpoint = {
+  summarySeq: number
+  summary: string
+  maskSeq: number
 }
 
 export type RunInput = {
@@ -123,6 +136,15 @@ export type RunInput = {
   planSteps?: string[]
   deadlineUnixMs: number
   workspace?: WorkspaceToolsConfig
+  apps?: AppToolConnection
+  /** 会话当前的压缩检查点；Go 只发送 summarySeq 之后的历史。 */
+  checkpoint?: ContextCheckpoint
+  /** 会话上一次同模型调用的真实上下文 token（提示 + 输出）；0 表示未知。 */
+  lastContextTokens?: number
+  /** Go 的历史安全上限截掉了更早的消息，需要立即建立摘要检查点。 */
+  historyTruncated?: boolean
+  /** 持久化本次 Run 移动后的检查点。 */
+  saveCheckpoint?: (checkpoint: ContextCheckpoint) => Promise<void>
 }
 
 export type RunUsage = {
@@ -130,7 +152,7 @@ export type RunUsage = {
   outputTokens: number
   cacheReadTokens: number
   cacheWriteTokens: number
-  /** 本次模型调用使用的上下文窗口（token），与上下文裁剪预算同源。 */
+  /** 本次 Run 的压缩窗口（token）：上下文窗口扣除输出上限，并封顶在压缩上限内；0 表示配置未声明（未知）。 */
   contextWindow: number
 }
 

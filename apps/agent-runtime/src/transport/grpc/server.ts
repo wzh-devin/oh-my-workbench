@@ -18,13 +18,16 @@ const definition = loadSync(
 )
 const proto = grpc.loadPackageDefinition(definition) as unknown as ProtoGrpcType
 
+/** Matches the Go client limit; a run request carries the whole history after the compaction checkpoint. */
+const MAX_MESSAGE_BYTES = 8 << 20
+
 export function createGrpcServer(
   probes: ProviderProbeService,
   runtime?: AgentRuntime
 ): grpc.Server {
   const server = new grpc.Server({
-    "grpc.max_receive_message_length": 1 << 20,
-    "grpc.max_send_message_length": 1 << 20,
+    "grpc.max_receive_message_length": MAX_MESSAGE_BYTES,
+    "grpc.max_send_message_length": MAX_MESSAGE_BYTES,
   })
   server.addService(
     proto.workbench.agent.v1.ModelRuntime.service,

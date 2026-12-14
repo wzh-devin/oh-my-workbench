@@ -20,7 +20,7 @@ type ModelResponse struct {
 	Version        int                  `json:"version"`
 	ConfigRevision int                  `json:"configRevision"`
 	Reasoning      *ReasoningCapability `json:"reasoning,omitempty"`
-	// ContextWindow 是配置声明的上下文窗口（limits.context），0 表示未声明，Runtime 届时使用默认窗口。
+	// ContextWindow 是配置声明的上下文窗口（limits.context），0 表示未声明：Runtime 不按阈值压缩，只在供应商报告超窗时压缩。
 	ContextWindow int64     `json:"contextWindow,omitempty"`
 	CreatedAt     time.Time `json:"createdAt"`
 	UpdatedAt     time.Time `json:"updatedAt"`

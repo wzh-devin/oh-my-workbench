@@ -1,52 +1,75 @@
-import { AtSignIcon, CheckIcon, LinkIcon, UploadIcon } from "lucide-react"
+import { useLayoutEffect, useRef, useState } from "react"
+import { Popover } from "@base-ui/react/popover"
 import {
-  Popover,
-  PopoverContent,
-  PopoverTrigger,
-} from "@/components/ui/popover"
-import { Separator } from "@/components/ui/separator"
+  AtSignIcon,
+  CheckIcon,
+  CornerDownLeftIcon,
+  LinkIcon,
+  UploadIcon,
+} from "lucide-react"
+import { animate, motion, useMotionValue, useReducedMotion } from "motion/react"
+import pickerStyles from "@/components/arc/model-picker/model-picker.module.css"
+import { Button } from "@/components/ui/button"
+import { Skeleton } from "@/components/ui/skeleton"
 import {
   Tooltip,
   TooltipContent,
   TooltipTrigger,
 } from "@/components/ui/tooltip"
 import { cn } from "@/lib/utils"
-import { AGENT_PAGES, type AgentReference } from "../../model/agent-state"
+import type { WorkbenchApp } from "../../api/chat-api"
+import { useAgentWorkspace } from "../../hooks/agent-provider"
+import { type AgentReference } from "../../model/agent-state"
 import { AGENT_PAGE_ICONS } from "../../model/composer-options"
 import styles from "../../styles/agent-composer.module.css"
 
-export type MentionCandidate = {
-  id: string
-  name: string
-  href: string
+const HIGHLIGHT_SPRING = {
+  type: "spring" as const,
+  visualDuration: 0.25,
+  bounce: 0,
 }
 
-export const MENTION_PAGES: MentionCandidate[] = Object.entries(AGENT_PAGES).map(
-  ([key, page]) => ({
-    id: key,
-    name: page.name,
-    href: page.href,
-  })
-)
+export type MentionCandidate = WorkbenchApp
+
+/** 快捷入口与 @ 选择共用目录加载、重试和空态。 */
+export function AppDirectoryStatus() {
+  const { apps, appsLoading, appsError, retryApps } = useAgentWorkspace()
+  if (appsLoading)
+    return (
+      <Skeleton role="status" aria-label="正在加载应用" className="size-4" />
+    )
+  if (appsError || apps.length === 0)
+    return (
+      <Button type="button" size="xs" variant="ghost" onClick={retryApps}>
+        {appsError ? "加载失败，重试" : "暂无应用，刷新"}
+      </Button>
+    )
+  return null
+}
 
 /** 过滤可被 @ 引用的工作台页面候选列表。 */
-export function filterMentionPages(query: string): MentionCandidate[] {
+export function filterMentionPages(
+  query: string,
+  apps: WorkbenchApp[]
+): MentionCandidate[] {
   const keyword = query.trim().toLocaleLowerCase()
-  if (!keyword) return MENTION_PAGES
-  return MENTION_PAGES.filter(
+  if (!keyword) return apps
+  return apps.filter(
     (page) =>
       page.name.toLocaleLowerCase().includes(keyword) ||
       page.href.toLocaleLowerCase().includes(keyword) ||
-      page.id.includes(keyword)
+      page.id.includes(keyword) ||
+      page.keywords.toLocaleLowerCase().includes(keyword)
   )
 }
 
-/** 点击 @ 按钮或输入 @ 时打开的引用选择浮层，支持引用工作台页面或直接上传文件。 */
+/** 点击 @ 按钮或输入 @ 时打开的引用选择浮层，对齐 Arc 菜单视觉并提供单滑块高亮与键盘联动。 */
 export function AgentMentionPopover({
   open,
   onOpenChange,
   query,
   activeIndex,
+  onActiveIndexChange,
   references,
   disabled,
   onSelectPage,
@@ -56,12 +79,23 @@ export function AgentMentionPopover({
   onOpenChange: (open: boolean) => void
   query: string
   activeIndex: number
+  onActiveIndexChange?: (index: number) => void
   references: AgentReference[]
   disabled: boolean
   onSelectPage: (page: MentionCandidate) => void
   onUploadFile: () => void
 }) {
-  const candidates = filterMentionPages(query)
+  const { apps } = useAgentWorkspace()
+  const reduced = Boolean(useReducedMotion())
+  const listRef = useRef<HTMLDivElement>(null)
+  const hasMeasuredRef = useRef(false)
+  const highlightY = useMotionValue(0)
+  const highlightHeight = useMotionValue(0)
+  const highlightOpacity = useMotionValue(0)
+  const selectionEpoch = `${open ? 1 : 0}:${query}:${activeIndex}`
+  const [uploadHoverEpoch, setUploadHoverEpoch] = useState<string | null>(null)
+  const uploadHovered = uploadHoverEpoch === selectionEpoch
+  const candidates = filterMentionPages(query, apps)
   const attachedHrefs = new Set(
     references
       .filter(
@@ -71,12 +105,65 @@ export function AgentMentionPopover({
       .map((item) => item.href)
   )
 
+  const activeCandidateHref =
+    candidates[activeIndex]?.href ?? candidates[0]?.href ?? null
+  const highlightedKey = uploadHovered ? "upload" : activeCandidateHref
+
+  // 按目标行在列表内的布局坐标驱动单一滑块，避免 Popover 开合缩放干扰 layoutId 测量
+  useLayoutEffect(() => {
+    if (!open) {
+      hasMeasuredRef.current = false
+      highlightOpacity.set(0)
+      return
+    }
+    const container = listRef.current
+    if (!container) return
+    const activeEl = container.querySelector<HTMLElement>(
+      '[data-mention-highlighted="true"]'
+    )
+    if (!activeEl) {
+      highlightOpacity.set(0)
+      return
+    }
+    const top = activeEl.offsetTop
+    const height = activeEl.offsetHeight
+    if (!hasMeasuredRef.current || reduced) {
+      highlightY.set(top)
+      highlightHeight.set(height)
+      highlightOpacity.set(1)
+      hasMeasuredRef.current = true
+      return
+    }
+    const yAnim = animate(highlightY, top, HIGHLIGHT_SPRING)
+    const hAnim = animate(highlightHeight, height, HIGHLIGHT_SPRING)
+    const oAnim = animate(highlightOpacity, 1, { duration: 0.1 })
+    return () => {
+      yAnim.stop()
+      hAnim.stop()
+      oAnim.stop()
+    }
+  }, [
+    open,
+    highlightedKey,
+    candidates.length,
+    reduced,
+    highlightY,
+    highlightHeight,
+    highlightOpacity,
+  ])
+
   return (
-    <Popover open={open} onOpenChange={onOpenChange}>
+    <Popover.Root
+      open={open}
+      onOpenChange={(nextOpen) => {
+        if (!nextOpen) setUploadHoverEpoch(null)
+        onOpenChange(nextOpen)
+      }}
+    >
       <Tooltip>
         <TooltipTrigger
           render={
-            <PopoverTrigger
+            <Popover.Trigger
               render={
                 <button
                   type="button"
@@ -91,71 +178,166 @@ export function AgentMentionPopover({
         </TooltipTrigger>
         <TooltipContent side="top">引用视图或文件 (@)</TooltipContent>
       </Tooltip>
-      <PopoverContent side="top" align="start" sideOffset={8} className="w-60 gap-1 p-1.5">
-        <div className="px-2 py-1 text-xs font-medium text-muted-foreground">
-          {query ? `引用匹配“@${query}”` : "引用工作台视图"}
-        </div>
-        <div
-          role="listbox"
-          aria-label="可引用视图"
-          className="flex flex-col gap-0.5"
+
+      <Popover.Portal>
+        <Popover.Positioner
+          side="top"
+          align="start"
+          sideOffset={8}
+          className={pickerStyles.positioner}
         >
-          {candidates.length > 0 ? (
-            candidates.map((page, index) => {
-              const PageIcon = AGENT_PAGE_ICONS[page.href] ?? LinkIcon
-              const attached = attachedHrefs.has(page.href)
-              const highlighted = index === activeIndex
-              return (
-                <button
-                  key={page.href}
-                  type="button"
-                  role="option"
-                  aria-selected={highlighted}
-                  disabled={disabled && !attached}
-                  onMouseDown={(event) => event.preventDefault()}
-                  onClick={() => onSelectPage(page)}
+          <Popover.Popup
+            initialFocus={false}
+            finalFocus={false}
+            className={pickerStyles.menu}
+            style={{ width: 280, maxWidth: "min(280px, calc(100vw - 24px))" }}
+            onMouseLeave={() => setUploadHoverEpoch(null)}
+          >
+            <div className="flex items-center justify-between gap-2 px-2.5 pt-2 pb-1">
+              <span className="truncate text-xs font-medium text-muted-foreground">
+                {query ? (
+                  <>
+                    匹配{" "}
+                    <span className="text-foreground">@{query}</span>
+                  </>
+                ) : (
+                  "引用工作台应用"
+                )}
+              </span>
+              <span
+                aria-hidden="true"
+                className="hidden shrink-0 text-xs text-muted-foreground/70 sm:inline"
+              >
+                ↑↓ ↵
+              </span>
+            </div>
+
+            <div ref={listRef} className={pickerStyles.list}>
+              <motion.span
+                aria-hidden="true"
+                className={pickerStyles.highlight}
+                style={{
+                  y: highlightY,
+                  height: highlightHeight,
+                  opacity: highlightOpacity,
+                }}
+              />
+              <div
+                role="listbox"
+                aria-label="可引用视图"
+                className="flex flex-col"
+              >
+                {!apps.length ? (
+                  <div className="px-2 py-1.5">
+                    <AppDirectoryStatus />
+                  </div>
+                ) : candidates.length > 0 ? (
+                  candidates.map((page, index) => {
+                    const PageIcon = AGENT_PAGE_ICONS[page.href] ?? LinkIcon
+                    const attached = attachedHrefs.has(page.href)
+                    const highlighted = highlightedKey === page.href
+                    return (
+                      <button
+                        key={page.href}
+                        type="button"
+                        role="option"
+                        aria-selected={highlighted}
+                        data-mention-highlighted={highlighted || undefined}
+                        disabled={disabled && !attached}
+                        onMouseDown={(event) => event.preventDefault()}
+                        onPointerMove={() => {
+                          if (uploadHovered) setUploadHoverEpoch(null)
+                          if (activeIndex !== index)
+                            onActiveIndexChange?.(index)
+                        }}
+                        onClick={() => onSelectPage(page)}
+                        className={cn(
+                          pickerStyles.item,
+                          "w-full border-0 bg-transparent text-left disabled:pointer-events-none disabled:opacity-45"
+                        )}
+                      >
+                        <span
+                          aria-hidden="true"
+                          className={cn(
+                            "relative z-10 flex size-7 shrink-0 items-center justify-center rounded-md border border-border/70 bg-background/80 transition-colors",
+                            highlighted || attached
+                              ? "text-foreground"
+                              : "text-muted-foreground"
+                          )}
+                        >
+                          <PageIcon className="size-3.5" strokeWidth={1.75} />
+                        </span>
+                        <span className="relative z-10 flex min-w-0 flex-1 flex-col gap-0.5">
+                          <span className="truncate text-xs leading-snug font-medium text-foreground">
+                            {page.name}
+                          </span>
+                          <span className="truncate text-xs leading-snug text-muted-foreground">
+                            {page.summary}
+                          </span>
+                        </span>
+                        {attached ? (
+                          <CheckIcon
+                            aria-hidden="true"
+                            className="relative z-10 size-3.5 shrink-0 text-foreground"
+                          />
+                        ) : (
+                          <CornerDownLeftIcon
+                            aria-hidden="true"
+                            className={cn(
+                              "relative z-10 size-3 shrink-0 text-muted-foreground/70 transition-opacity",
+                              highlighted ? "opacity-100" : "opacity-0"
+                            )}
+                          />
+                        )}
+                      </button>
+                    )
+                  })
+                ) : (
+                  <p className={pickerStyles.emptySearch}>
+                    未找到匹配“@{query}”的应用
+                  </p>
+                )}
+              </div>
+
+              <div className={pickerStyles.separator} role="separator" />
+
+              <button
+                type="button"
+                disabled={disabled}
+                data-mention-highlighted={
+                  highlightedKey === "upload" || undefined
+                }
+                onMouseDown={(event) => event.preventDefault()}
+                onPointerMove={() => {
+                  if (!uploadHovered) setUploadHoverEpoch(selectionEpoch)
+                }}
+                onClick={() => {
+                  onOpenChange(false)
+                  onUploadFile()
+                }}
+                className={cn(
+                  pickerStyles.row,
+                  "w-full border-0 bg-transparent text-left disabled:pointer-events-none disabled:opacity-45"
+                )}
+              >
+                <UploadIcon
+                  aria-hidden="true"
+                  strokeWidth={1.75}
                   className={cn(
-                    "flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-left text-sm transition-colors",
-                    "hover:bg-accent hover:text-accent-foreground focus-visible:bg-accent focus-visible:text-accent-foreground",
-                    "disabled:pointer-events-none disabled:opacity-50",
-                    highlighted && "bg-accent text-accent-foreground"
+                    "relative z-10 size-3.5 shrink-0 transition-colors",
+                    highlightedKey === "upload"
+                      ? "text-foreground"
+                      : "text-muted-foreground"
                   )}
-                >
-                  <PageIcon
-                    aria-hidden="true"
-                    className="size-4 shrink-0 text-muted-foreground"
-                  />
-                  <span className="min-w-0 flex-1 truncate">{page.name}</span>
-                  {attached && (
-                    <CheckIcon
-                      aria-hidden="true"
-                      className="size-3.5 shrink-0 text-muted-foreground"
-                    />
-                  )}
-                </button>
-              )
-            })
-          ) : (
-            <p className="px-2 py-1.5 text-xs text-muted-foreground">
-              无匹配视图
-            </p>
-          )}
-        </div>
-        <Separator className="my-0.5" />
-        <button
-          type="button"
-          disabled={disabled}
-          onMouseDown={(event) => event.preventDefault()}
-          onClick={() => {
-            onOpenChange(false)
-            onUploadFile()
-          }}
-          className="flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-left text-sm text-muted-foreground transition-colors hover:bg-accent hover:text-accent-foreground focus-visible:bg-accent focus-visible:text-accent-foreground disabled:pointer-events-none disabled:opacity-50"
-        >
-          <UploadIcon aria-hidden="true" className="size-4 shrink-0" />
-          <span className="min-w-0 flex-1 truncate">上传本地文件…</span>
-        </button>
-      </PopoverContent>
-    </Popover>
+                />
+                <span className="relative z-10 min-w-0 flex-1 truncate text-xs font-medium text-foreground">
+                  上传本地文件…
+                </span>
+              </button>
+            </div>
+          </Popover.Popup>
+        </Popover.Positioner>
+      </Popover.Portal>
+    </Popover.Root>
   )
 }

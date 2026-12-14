@@ -1,6 +1,8 @@
 package agent
 
 import (
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"io"
@@ -309,6 +311,7 @@ func sanitizeUploadFilename(raw string) string {
 	return base
 }
 
+// uploadFile 保存文件并返回摘要，后续转存时可确认仍是本次选择的内容。
 func (h *WorkspaceRouter) uploadFile(c *gin.Context) {
 	id, ok := parseWorkspaceID(c, c.Param("id"))
 	if !ok {
@@ -351,7 +354,9 @@ func (h *WorkspaceRouter) uploadFile(c *gin.Context) {
 	if mediaType == "" || mediaType == "application/octet-stream" {
 		mediaType = http.DetectContentType(data)
 	}
+	digest := sha256.Sum256(data)
 	response.Success(c, gin.H{
+		"sha256":    hex.EncodeToString(digest[:]),
 		"path":      relPath,
 		"name":      safeName,
 		"size":      len(data),

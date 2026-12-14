@@ -46,10 +46,10 @@ func (r *AgentMessageRepository) ListPage(ctx context.Context, sessionID int64, 
 	)
 }
 
-// ListRecent 按消息序号倒序读取会话中处于指定状态的最近 limit 条消息。
-func (r *AgentMessageRepository) ListRecent(ctx context.Context, sessionID int64, statuses []string, limit int) ([]AgentMessage, error) {
+// ListRecent 按消息序号倒序读取 afterSeq 之后、处于指定状态的最近 limit 条消息。
+func (r *AgentMessageRepository) ListRecent(ctx context.Context, sessionID, afterSeq int64, statuses []string, limit int) ([]AgentMessage, error) {
 	records := make([]AgentMessage, 0)
-	err := r.db.WithContext(ctx).Where("session_id = ? AND status IN ?", sessionID, statuses).
+	err := r.db.WithContext(ctx).Where("session_id = ? AND message_seq > ? AND status IN ?", sessionID, afterSeq, statuses).
 		Order("message_seq DESC").Limit(limit).Find(&records).Error
 	return records, agentStorageError(err)
 }

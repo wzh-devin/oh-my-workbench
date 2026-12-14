@@ -28,6 +28,7 @@ type runSlot struct {
 	job             runJob
 	queued          bool
 	cancelRequested bool
+	stopApp         context.CancelFunc
 }
 
 // submit 将已提交数据库的 Run 放入 FIFO 队列，并在并发未满时立即启动。
@@ -52,6 +53,21 @@ func (e *runExecutor) dispatchLocked() {
 		slot.queued = false
 		e.running++
 		e.wg.Add(1)
+		// 取消工具等待不能关闭 Run 流，后者还需要接收 Runtime 终态。
+		if invoke := slot.job.input.InvokeApp; invoke != nil {
+			pending, stop := context.WithCancel(e.ctx)
+			slot.stopApp = stop
+			slot.job.input.InvokeApp = func(ctx context.Context, callID, appMode, args string) (string, string, error) {
+				call, cancel := context.WithCancel(ctx)
+				defer cancel()
+				unlink := context.AfterFunc(pending, cancel)
+				defer unlink()
+				if err := pending.Err(); err != nil {
+					return "", "", err
+				}
+				return invoke(call, callID, appMode, args)
+			}
+		}
 		go func(job runJob) {
 			defer e.release(job.runID)
 			e.execute(e.ctx, job)
@@ -59,9 +75,12 @@ func (e *runExecutor) dispatchLocked() {
 	}
 }
 
-// release 在 Run 收敛后释放并发名额并继续调度排队任务。
+// release 在 Run 收敛后释放工具上下文和并发名额并调度后续任务。
 func (e *runExecutor) release(runID int64) {
 	e.mu.Lock()
+	if stop := e.slots[runID].stopApp; stop != nil {
+		stop()
+	}
 	delete(e.slots, runID)
 	e.running--
 	e.dispatchLocked()
@@ -78,7 +97,7 @@ func (e *runExecutor) isRunning(runID int64) bool {
 }
 
 // requestCancel 处理本进程接管的 Run 的停止请求。排队中的 Run 直接出队并以 cancelled 收敛，
-// 返回 handled=true；执行中的 Run 只登记取消意图，由调用方转发 Runtime，
+// 返回 handled=true；执行中的 Run 停止当前应用回调并登记取消意图，由调用方转发 Runtime，
 // 并在 Runtime 晚于本次请求才注册时由 started 事件补发取消。
 func (e *runExecutor) requestCancel(ctx context.Context, sessionID, runID int64) (handled bool, err error) {
 	e.mu.Lock()
@@ -89,6 +108,9 @@ func (e *runExecutor) requestCancel(ctx context.Context, sessionID, runID int64)
 	}
 	if !slot.queued {
 		slot.cancelRequested = true
+		if slot.stopApp != nil {
+			slot.stopApp()
+		}
 		e.mu.Unlock()
 		return false, nil
 	}

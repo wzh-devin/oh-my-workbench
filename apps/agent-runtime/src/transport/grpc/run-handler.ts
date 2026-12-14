@@ -43,6 +43,7 @@ function toRunInput(request: ExecuteRunRequest__Output): RunInput {
     },
     context: request.context.map((message) => ({
       messageId: message.messageId,
+      seq: Number(message.seq),
       role: message.role,
       status: message.status,
       parts: message.parts.map((part) => ({
@@ -53,8 +54,16 @@ function toRunInput(request: ExecuteRunRequest__Output): RunInput {
         output: part.output,
         isError: part.isError,
         toolStatus: part.toolStatus,
+        appId: part.appId,
       })),
     })),
+    checkpoint: {
+      summarySeq: Number(request.checkpoint?.summarySeq ?? 0),
+      summary: request.checkpoint?.summary ?? "",
+      maskSeq: Number(request.checkpoint?.maskSeq ?? 0),
+    },
+    lastContextTokens: Number(request.lastContextTokens),
+    historyTruncated: request.historyTruncated,
     promptVersion: request.promptVersion,
     planSteps: request.planSteps,
     deadlineUnixMs: Number(request.deadlineUnixMs),
@@ -189,9 +198,14 @@ function parseApprovalMode(raw: string): ApprovalMode {
   return APPROVAL_MODE.ASK
 }
 
+/** 将每条双向流的控制帧绑定到本次 Run，断开时清理所有等待者。 */
 export function createRunHandlers(runtime: AgentRuntime): RunRuntimeHandlers {
   const handlers = {
-    execute(call: Parameters<RunRuntimeHandlers["ExecuteRun"]>[0], planMode: boolean) {
+    /** 区分规划与执行，共享请求关联和传输清理。 */
+    execute(
+      call: Parameters<RunRuntimeHandlers["ExecuteRun"]>[0],
+      planMode: boolean
+    ) {
       const { signal, cleanup } = bindCallAbort(call)
       let started = false
       const pendingLeases = new Map<
@@ -209,7 +223,17 @@ export function createRunHandlers(runtime: AgentRuntime): RunRuntimeHandlers {
         }
       >()
 
+      const pendingApps = new Map<
+        string,
+        {
+          resolve: (value: { modelData: string; receipt: string }) => void
+          reject: (error: Error) => void
+        }
+      >()
+      /** 关闭流时拒绝所有未响应的控制请求。 */
       const rejectAllPending = (err: Error) => {
+        for (const pending of pendingApps.values()) pending.reject(err)
+        pendingApps.clear()
         for (const pending of pendingLeases.values()) pending.reject(err)
         pendingLeases.clear()
         for (const pending of pendingApprovals.values()) pending.reject(err)
@@ -222,6 +246,15 @@ export function createRunHandlers(runtime: AgentRuntime): RunRuntimeHandlers {
       )
 
       call.on("data", (msg: RunClientMessage__Output) => {
+        if (msg.payload === "appToolResponse" && msg.appToolResponse) {
+          const result = msg.appToolResponse
+          const pending = pendingApps.get(result.toolCallId)
+          if (!pending) return
+          pendingApps.delete(result.toolCallId)
+          if (result.error) pending.reject(new Error(result.error))
+          else pending.resolve(result)
+          return
+        }
         // 1. 收到 Go 控制面回传的沙箱租约结果
         if (msg.payload === "sandboxLease" && msg.sandboxLease) {
           const lease = msg.sandboxLease
@@ -258,6 +291,57 @@ export function createRunHandlers(runtime: AgentRuntime): RunRuntimeHandlers {
           .then(() => {
             const input = toRunInput(startReq)
             input.planMode = planMode
+            /** 单向控制帧：Go 在会话锁内校验并持久化，不回复。 */
+            input.saveCheckpoint = (checkpoint) =>
+              writeEvent(
+                call,
+                {
+                  schemaVersion: RUN_EVENT_SCHEMA_VERSION,
+                  runId: input.runId,
+                  runtimeSeq: "0",
+                  checkpoint: {
+                    summarySeq: String(checkpoint.summarySeq),
+                    summary: checkpoint.summary,
+                    maskSeq: String(checkpoint.maskSeq),
+                  },
+                },
+                signal
+              )
+            if (startReq.apps.length) {
+              input.apps = {
+                manifests: startReq.apps,
+                /** 业务调用独立于工作区，不申请沙箱和工作区授权。 */
+                async invoke(toolCallId, appMode, argsJson, reqSignal) {
+                  signal.throwIfAborted()
+                  reqSignal?.throwIfAborted()
+                  const aborted = () =>
+                    pendingApps
+                      .get(toolCallId)
+                      ?.reject(new Error("app tool cancelled"))
+                  try {
+                    return await new Promise((resolve, reject) => {
+                      pendingApps.set(toolCallId, { resolve, reject })
+                      reqSignal?.addEventListener("abort", aborted, {
+                        once: true,
+                      })
+                      void writeEvent(
+                        call,
+                        {
+                          schemaVersion: RUN_EVENT_SCHEMA_VERSION,
+                          runId: input.runId,
+                          runtimeSeq: "0",
+                          appToolRequest: { toolCallId, appMode, argsJson },
+                        },
+                        signal
+                      ).catch(reject)
+                    })
+                  } finally {
+                    reqSignal?.removeEventListener("abort", aborted)
+                    pendingApps.delete(toolCallId)
+                  }
+                },
+              }
+            }
             if (input.workspace && !planMode) {
               input.workspace.approvalMode = parseApprovalMode(
                 startReq.approvalMode
@@ -304,7 +388,11 @@ export function createRunHandlers(runtime: AgentRuntime): RunRuntimeHandlers {
                   })
                 })
             }
-            if (input.workspace && !planMode && !input.workspace.sandboxBaseUrl) {
+            if (
+              input.workspace &&
+              !planMode &&
+              !input.workspace.sandboxBaseUrl
+            ) {
               const wsId = input.workspace.workspaceId
               const rootKey = input.workspace.rootKey
               input.workspace.acquireSandbox = (acqSignal) =>

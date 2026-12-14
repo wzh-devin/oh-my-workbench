@@ -1,10 +1,15 @@
 import type * as grpc from '@grpc/grpc-js';
 import type { MessageTypeDefinition } from '@grpc/proto-loader';
 
+import type { AppManifest as _workbench_agent_v1_AppManifest, AppManifest__Output as _workbench_agent_v1_AppManifest__Output } from './workbench/agent/v1/AppManifest.ts';
+import type { AppTool as _workbench_agent_v1_AppTool, AppTool__Output as _workbench_agent_v1_AppTool__Output } from './workbench/agent/v1/AppTool.ts';
+import type { AppToolRequest as _workbench_agent_v1_AppToolRequest, AppToolRequest__Output as _workbench_agent_v1_AppToolRequest__Output } from './workbench/agent/v1/AppToolRequest.ts';
+import type { AppToolResponse as _workbench_agent_v1_AppToolResponse, AppToolResponse__Output as _workbench_agent_v1_AppToolResponse__Output } from './workbench/agent/v1/AppToolResponse.ts';
 import type { CancelRunRequest as _workbench_agent_v1_CancelRunRequest, CancelRunRequest__Output as _workbench_agent_v1_CancelRunRequest__Output } from './workbench/agent/v1/CancelRunRequest.ts';
 import type { CancelRunResponse as _workbench_agent_v1_CancelRunResponse, CancelRunResponse__Output as _workbench_agent_v1_CancelRunResponse__Output } from './workbench/agent/v1/CancelRunResponse.ts';
 import type { CatalogModel as _workbench_agent_v1_CatalogModel, CatalogModel__Output as _workbench_agent_v1_CatalogModel__Output } from './workbench/agent/v1/CatalogModel.ts';
 import type { CatalogResponse as _workbench_agent_v1_CatalogResponse, CatalogResponse__Output as _workbench_agent_v1_CatalogResponse__Output } from './workbench/agent/v1/CatalogResponse.ts';
+import type { ContextCheckpoint as _workbench_agent_v1_ContextCheckpoint, ContextCheckpoint__Output as _workbench_agent_v1_ContextCheckpoint__Output } from './workbench/agent/v1/ContextCheckpoint.ts';
 import type { ContextMessage as _workbench_agent_v1_ContextMessage, ContextMessage__Output as _workbench_agent_v1_ContextMessage__Output } from './workbench/agent/v1/ContextMessage.ts';
 import type { ContextPart as _workbench_agent_v1_ContextPart, ContextPart__Output as _workbench_agent_v1_ContextPart__Output } from './workbench/agent/v1/ContextPart.ts';
 import type { ExecuteRunRequest as _workbench_agent_v1_ExecuteRunRequest, ExecuteRunRequest__Output as _workbench_agent_v1_ExecuteRunRequest__Output } from './workbench/agent/v1/ExecuteRunRequest.ts';
@@ -43,10 +48,15 @@ export interface ProtoGrpcType {
   workbench: {
     agent: {
       v1: {
+        AppManifest: MessageTypeDefinition<_workbench_agent_v1_AppManifest, _workbench_agent_v1_AppManifest__Output>
+        AppTool: MessageTypeDefinition<_workbench_agent_v1_AppTool, _workbench_agent_v1_AppTool__Output>
+        AppToolRequest: MessageTypeDefinition<_workbench_agent_v1_AppToolRequest, _workbench_agent_v1_AppToolRequest__Output>
+        AppToolResponse: MessageTypeDefinition<_workbench_agent_v1_AppToolResponse, _workbench_agent_v1_AppToolResponse__Output>
         CancelRunRequest: MessageTypeDefinition<_workbench_agent_v1_CancelRunRequest, _workbench_agent_v1_CancelRunRequest__Output>
         CancelRunResponse: MessageTypeDefinition<_workbench_agent_v1_CancelRunResponse, _workbench_agent_v1_CancelRunResponse__Output>
         CatalogModel: MessageTypeDefinition<_workbench_agent_v1_CatalogModel, _workbench_agent_v1_CatalogModel__Output>
         CatalogResponse: MessageTypeDefinition<_workbench_agent_v1_CatalogResponse, _workbench_agent_v1_CatalogResponse__Output>
+        ContextCheckpoint: MessageTypeDefinition<_workbench_agent_v1_ContextCheckpoint, _workbench_agent_v1_ContextCheckpoint__Output>
         ContextMessage: MessageTypeDefinition<_workbench_agent_v1_ContextMessage, _workbench_agent_v1_ContextMessage__Output>
         ContextPart: MessageTypeDefinition<_workbench_agent_v1_ContextPart, _workbench_agent_v1_ContextPart__Output>
         ExecuteRunRequest: MessageTypeDefinition<_workbench_agent_v1_ExecuteRunRequest, _workbench_agent_v1_ExecuteRunRequest__Output>

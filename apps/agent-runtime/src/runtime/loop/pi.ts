@@ -1,5 +1,9 @@
+import { isDeepStrictEqual } from "node:util"
 import {
+  completeSimple,
+  isContextOverflow,
   streamSimple,
+  Type,
   type Api,
   type AssistantMessage,
   type ImageContent,
@@ -7,12 +11,12 @@ import {
 } from "@mariozechner/pi-ai"
 import { parseConnection, validObject } from "../../providers/connection.ts"
 import { CODEX_PROTOCOL } from "../../providers/codex.ts"
-import {
-  resolveOutputLimit,
-  resolveParameters,
-} from "../../providers/protocol-utils.ts"
+import { resolveParameters } from "../../providers/protocol-utils.ts"
 import { getProviderAdapter } from "../../providers/registry.ts"
 import {
+  RUN_CONTEXT_PART_TYPE,
+  RUN_CONTEXT_ROLE,
+  RUN_CONTEXT_STATUS,
   RUN_EVENT_TYPE,
   RUN_FAILURE_CODE,
   RUN_RESULT_STATUS,
@@ -23,13 +27,25 @@ import {
   buildPiContext,
   ContextTooLargeError,
   estimateTokens,
+  summaryBlock,
+  summaryMessages,
 } from "../context.ts"
+import {
+  compactionWindow,
+  ContextCompactor,
+  summaryMaxTokens,
+} from "../compaction.ts"
 import {
   appendApprovedPlanSteps,
   buildSystemPrompt,
+  COMPACTION_PROMPT,
+  SYSTEM_PROMPT,
 } from "../../prompt/templates.ts"
 import { Agent, type ThinkingLevel } from "@mariozechner/pi-agent-core"
+import { APP_FAILURE, APP_RECEIPT_STATUS } from "@workbench/agent-tools/enums"
 import {
+  APP_TOOL,
+  createAppTools,
   createWorkspaceTools,
   PLAN_TOOL_NAME,
   updatePlan,
@@ -162,7 +178,6 @@ function resolvePiModel(input: RunInput) {
   const protocol = String(config.protocol ?? snapshot.provider.protocol)
   const adapter = getProviderAdapter(protocol)
   const connection = parseConnection(snapshot.provider)
-  const limit = resolveOutputLimit({ config })
   const options = resolveParameters(config, adapter.parameterMap)
   adapter.normalizeOptions?.(options)
 
@@ -172,21 +187,29 @@ function resolvePiModel(input: RunInput) {
     !Array.isArray(config.limits)
       ? (config.limits as Record<string, unknown>)
       : {}
-  const contextWindow =
-    typeof limits.context === "number" && Number.isSafeInteger(limits.context)
-      ? Math.max(limits.context, limit + 1)
-      : Math.max(32_768, limit + 1)
-
-  const baseUrl = adapter.resolvePiBaseUrl
-    ? adapter.resolvePiBaseUrl(connection.baseUrl)
-    : connection.baseUrl.href.replace(/\/$/, "")
-
   const defaults =
     config.defaults &&
     typeof config.defaults === "object" &&
     !Array.isArray(config.defaults)
       ? (config.defaults as Record<string, unknown>)
       : {}
+  // Go ValidateModel guarantees positive integers. Probes cap output at 1024; real runs use the configured limit.
+  const outputLimit = defaults.maxOutputTokens ?? limits.output
+  // Anthropic Messages requires max_tokens. Without a configured limit, use Pi's own 32000 ceiling; other protocols omit it.
+  const maxTokens =
+    typeof outputLimit === "number"
+      ? outputLimit
+      : adapter.piApi === "anthropic-messages"
+        ? 32_000
+        : 0
+  // An undeclared window is unknown (0). Never trim history or report usage against a guessed window.
+  const contextWindow =
+    typeof limits.context === "number" ? limits.context : 0
+
+  const baseUrl = adapter.resolvePiBaseUrl
+    ? adapter.resolvePiBaseUrl(connection.baseUrl)
+    : connection.baseUrl.href.replace(/\/$/, "")
+
   const rawEffort =
     typeof defaults.reasoningEffort === "string"
       ? defaults.reasoningEffort
@@ -251,7 +274,7 @@ function resolvePiModel(input: RunInput) {
     input: supportsImage ? ["text", "image"] : ["text"],
     cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
     contextWindow,
-    maxTokens: limit,
+    maxTokens,
   }
   const headers = Object.fromEntries(connection.headers)
 
@@ -297,7 +320,11 @@ export const executePiLoop: RunLoopExecutor = async (input, signal, emit) => {
         input.planMode
       )
     : []
+  // A tools-capable conversation always has exactly the same two app schemas, even before its first mention.
+  const supportsTools = input.model.checks.includes("tools")
+  const apps = supportsTools ? createAppTools(input.apps) : undefined
   const approvedSteps = input.planMode ? [] : (input.planSteps ?? [])
+  const workspaceNames = new Set(tools.map((tool) => tool.name))
   if (approvedSteps.length > 0) {
     tools.push(
       updatePlan(approvedSteps, async ({ step, status }) => {
@@ -310,23 +337,94 @@ export const executePiLoop: RunLoopExecutor = async (input, signal, emit) => {
     )
   }
   const systemPrompt = buildSystemPrompt({
+    workspaceReady: workspaceNames.size > 0,
     planMode: input.planMode,
     hasPlanProgressTool: approvedSteps.length > 0,
   })
-  // 系统提示与工具定义每次请求都会发送，先从窗口中扣除，剩余预算再分给历史轮次。
-  const reservedTokens =
-    estimateTokens(systemPrompt) +
-    tools.reduce(
-      (sum, tool) =>
-        sum +
-        estimateTokens(
-          tool.name + tool.description + JSON.stringify(tool.parameters)
-        ),
-      0
+  // App definitions are tool results, so reserve only the fixed interfaces in the provider prefix.
+  let reservedTokens = estimateTokens(systemPrompt)
+  for (const tool of [...tools, ...(apps ? [apps.load, apps.call] : [])]) {
+    reservedTokens += estimateTokens(
+      tool.name + tool.description + JSON.stringify(tool.parameters)
     )
-  let context: ReturnType<typeof buildPiContext>
+  }
+
+  // Requests for the conversation and for its compaction summaries share one connection setup.
+  const requestOptions = {
+    apiKey:
+      connection.apiKey ??
+      (model.api === "openai-completions" ? "ollama" : undefined),
+    headers,
+    timeoutMs: connection.timeoutMs,
+    maxRetries: 0,
+    ...(model.api === CODEX_PROTOCOL ? { transport: "sse" as const } : {}),
+    onPayload,
+  }
+  /** 每次模型调用的用量都计入本次 Run，窗口按压缩窗口上报，界面占用率与压缩阈值同源。 */
+  const emitUsage = (message: AssistantMessage) =>
+    emit({
+      type: RUN_EVENT_TYPE.USAGE,
+      usage: {
+        inputTokens: message.usage.input,
+        outputTokens: message.usage.output,
+        cacheReadTokens: message.usage.cacheRead,
+        cacheWriteTokens: message.usage.cacheWrite,
+        contextWindow: compactionWindow(model),
+      },
+    })
+  /** 用当前模型把较早的对话写成交接摘要；供应商失败时返回 undefined，本次不建立摘要检查点。 */
+  const summarize = async (transcript: string, summarySignal: AbortSignal) => {
+    const reply = await completeSimple(
+      model,
+      {
+        systemPrompt: COMPACTION_PROMPT,
+        messages: [{ role: "user", content: transcript, timestamp: Date.now() }],
+      },
+      {
+        ...requestOptions,
+        signal: summarySignal,
+        maxTokens: summaryMaxTokens(model),
+      }
+    )
+    await emitUsage(reply)
+    const text = reply.content
+      .flatMap((block) => (block.type === "text" ? [block.text] : []))
+      .join("")
+      .trim()
+    if (reply.stopReason === "error" || reply.stopReason === "aborted" || !text) {
+      console.warn("[agent-runtime] context summary failed", {
+        modelId: model.id,
+        stopReason: reply.stopReason,
+        error: reply.errorMessage,
+      })
+      return undefined
+    }
+    return text
+  }
+  /** 摘要轮固定预加载会话引用过的全部应用：它们首次被提及的消息可能已被摘要替代。 */
+  const decorateSummary = (summary: string) =>
+    [
+      summaryBlock(summary),
+      ...(apps && input.apps
+        ? input.apps.manifests.flatMap((manifest) => apps.preload(manifest.appId) ?? [])
+        : []),
+    ].join("\n")
+
+  const current = input.context.at(-1)
+  const compactor = new ContextCompactor({
+    model,
+    reservedTokens,
+    checkpoint: input.checkpoint ?? { summarySeq: 0, summary: "", maskSeq: 0 },
+    history: input.context.slice(0, -1),
+    prompt: current?.parts.map((part) => part.text).join("\n") ?? "",
+    lastContextTokens: input.lastContextTokens ?? 0,
+    historyTruncated: input.historyTruncated ?? false,
+    summarize,
+    save: input.saveCheckpoint,
+    renderSummary: (summary) => summaryMessages(decorateSummary(summary), model),
+  })
   try {
-    context = buildPiContext(input, model, reservedTokens)
+    await compactor.prepare(signal)
   } catch (error) {
     if (error instanceof ContextTooLargeError) {
       return {
@@ -337,34 +435,140 @@ export const executePiLoop: RunLoopExecutor = async (input, signal, emit) => {
     }
     throw error
   }
-  const { messages, prompt, stats } = context
-  if (stats.briefTurns > 0 || stats.omittedTurns > 0) {
-    console.info("[agent-runtime] context trimmed to fit model window", {
-      modelId: model.id,
-      contextWindow: model.contextWindow,
-      ...stats,
-    })
+  // Everything below renders only the history after the checkpoint, exactly as the next run will.
+  input = {
+    ...input,
+    checkpoint: compactor.checkpoint,
+    context: current ? [...compactor.history, current] : compactor.history,
   }
-  if (supportsImage && input.workspace) {
-    for (const msg of messages) {
-      if (msg.role === "user" && typeof msg.content === "string") {
-        const histImages = await loadPromptImages(
-          msg.content,
-          input.workspace,
-          signal
-        )
-        if (histImages.length > 0) {
-          msg.content = [{ type: "text", text: msg.content }, ...histImages]
+  const summaryText = compactor.checkpoint.summary
+    ? decorateSummary(compactor.checkpoint.summary)
+    : undefined
+  if (apps && input.apps) {
+    // Restore load results and read-only hints in the transcript. Leave stored receipts and SSE untouched.
+    // One chronological pass also preloads each app at its first visible mention, before any later load restores it.
+    const mentioned = new Set<string>(
+      summaryText ? input.apps.manifests.map((manifest) => manifest.appId) : []
+    )
+    input = {
+      ...input,
+      context: input.context.map((message) => {
+        if (message.role !== RUN_CONTEXT_ROLE.ASSISTANT) {
+          const parts = message.parts.map((part) => {
+            if (!part.appId || mentioned.has(part.appId)) return part
+            mentioned.add(part.appId)
+            const block = apps.preload(part.appId, message === current)
+            return block ? { ...part, text: `${part.text}\n${block}` } : part
+          })
+          return { ...message, parts }
         }
+        const parts = message.parts.map((part) => {
+          // A blocked call can disclose a schema but is never replayed as a successful execution.
+          if (part.toolName === APP_TOOL.CALL && part.isError && part.output) {
+            const hint = apps.restore(part.output, true)
+            return hint ? { ...part, output: hint.output } : part
+          }
+          if (
+            part.toolName !== APP_TOOL.LOAD ||
+            part.isError ||
+            part.toolStatus !== RUN_CONTEXT_STATUS.COMPLETED ||
+            !part.output
+          )
+            return part
+          const restored = apps.restore(part.output)
+          return {
+            ...part,
+            argsJson: restored?.argsJson,
+            output: restored?.output,
+          }
+        })
+        return { ...message, parts }
+      }),
+    }
+    // An earlier mention keeps its stable prefix. Append any still-missing attachment schemas here.
+    const attachments = apps.attachmentActions()
+    const last = input.context.at(-1)
+    if (attachments && last?.role === RUN_CONTEXT_ROLE.USER) {
+      input = {
+        ...input,
+        context: [
+          ...input.context.slice(0, -1),
+          {
+            ...last,
+            parts: [
+              ...last.parts,
+              { type: RUN_CONTEXT_PART_TYPE.TEXT, text: attachments },
+            ],
+          },
+        ],
       }
     }
   }
+  // Workspace discovery is independent of @mentions. Keep existing project threads and plans ready.
+  let workspaceReady =
+    !supportsTools ||
+    input.planMode ||
+    approvedSteps.length > 0 ||
+    input.context.some((message) =>
+      message.parts.some(
+        (part) =>
+          part.toolName &&
+          (part.toolName === WORKSPACE_TOOL_NAME.DISCOVER ||
+            workspaceNames.has(part.toolName))
+      )
+    )
+  if (workspaceNames.size && !workspaceReady) {
+    tools.unshift({
+      name: WORKSPACE_TOOL_NAME.DISCOVER,
+      label: WORKSPACE_TOOL_NAME.DISCOVER,
+      description:
+        "Make project file, code editing and command tools available on the next turn. No app data access.",
+      parameters: Type.Object({}, { additionalProperties: false }),
+      executionMode: "sequential",
+      /** 仅影响下一次模型请求，不启动沙箱。 */
+      async execute() {
+        workspaceReady = true
+        return {
+          content: [
+            {
+              type: "text",
+              text: JSON.stringify({
+                availableNext: [...workspaceNames],
+              }),
+            },
+          ],
+          details: {},
+        }
+      },
+    })
+  }
+  if (apps) tools.unshift(apps.load, apps.call)
+  let offered = new Set<string>()
+  const { messages, prompt } = buildPiContext(input, model, summaryText)
+  // Pi wraps a new prompt in a content array. Keep that representation when replaying it on later turns.
+  for (const msg of messages) {
+    if (msg.role !== RUN_CONTEXT_ROLE.USER || typeof msg.content !== "string")
+      continue
+    const histImages =
+      supportsImage && input.workspace
+        ? await loadPromptImages(msg.content, input.workspace, signal)
+        : []
+    msg.content = [{ type: "text", text: msg.content }, ...histImages]
+  }
+  compactor.begin(messages)
   let final: AssistantMessage | undefined
   let streamTimedOut = false
   const canWriteFile = tools.some(
     (tool) => tool.name === WORKSPACE_TOOL_NAME.WRITE_FILE
   )
   const preparingWrites = new Set<string>()
+  // Compare attempts only in memory. Persist the earlier call ID, never the business arguments.
+  const appCalls = new Map<
+    string,
+    { name: string; mode: string; input: unknown }
+  >()
+  const blocked = new Map<string, { id: string; input: unknown }>()
+  let modelRequestIndex = 0
 
   const agent = new Agent({
     initialState: {
@@ -375,8 +579,34 @@ export const executePiLoop: RunLoopExecutor = async (input, signal, emit) => {
       ...(thinkingLevel ? { thinkingLevel } : {}),
     },
     sessionId: input.sessionId,
-    // 禁用底层自动重试，防止可能已触达供应商的请求重复计费；流式请求改用空闲超时看门狗，避免正常长生成被总时长误杀。
+    /** 每次模型请求前按检查点与真实用量压缩上下文；Pi 保留未压缩的完整记录。 */
+    transformContext: (piMessages, transformSignal) =>
+      compactor.transform(piMessages, transformSignal ?? signal),
+    /** Pi 在整个循环内保存全部工具，只允许调用本次模型实际收到的定义。 */
+    beforeToolCall: async ({ toolCall }) => {
+      if (!offered.has(toolCall.name))
+        return {
+          block: true,
+          reason: "Load this tool first and use it in the next response.",
+        }
+      return undefined
+    },
+    /** 过滤工具后发起模型请求，禁用底层自动重试并监控空闲超时。 */
     streamFn: (selected, context, options) => {
+      modelRequestIndex++
+      apps?.beginRequest()
+      const visible = context.tools?.filter(({ name }) => {
+        if (name === WORKSPACE_TOOL_NAME.DISCOVER) return !workspaceReady
+        return !workspaceNames.has(name) || workspaceReady
+      })
+      // Snapshot before the request so a second call in one response cannot guess a just-loaded tool.
+      offered = new Set(visible?.map((tool) => tool.name))
+      // Switch to the project guide with the tools, so the next run starts with exactly the same prefix.
+      context = {
+        ...context,
+        tools: visible,
+        systemPrompt: workspaceReady ? systemPrompt : SYSTEM_PROMPT,
+      }
       streamTimedOut = false
       const watchdog = createStreamIdleWatchdog(
         connection.timeoutMs,
@@ -389,15 +619,8 @@ export const executePiLoop: RunLoopExecutor = async (input, signal, emit) => {
         return watchdog.wrap(
           streamSimple(selected, context, {
             ...options,
-            apiKey:
-              connection.apiKey ??
-              (model.api === "openai-completions" ? "ollama" : undefined),
-            headers,
-            timeoutMs: connection.timeoutMs,
-            maxRetries: 0,
+            ...requestOptions,
             signal: watchdog.signal,
-            ...(model.api === CODEX_PROTOCOL ? { transport: "sse" } : {}),
-            onPayload,
           })
         )
       } catch (error) {
@@ -442,26 +665,52 @@ export const executePiLoop: RunLoopExecutor = async (input, signal, emit) => {
     }
     if (event.type === "message_end" && event.message.role === "assistant") {
       final = event.message
+      compactor.observe(final)
       await emit({ type: RUN_EVENT_TYPE.MESSAGE_END })
-      await emit({
-        type: RUN_EVENT_TYPE.USAGE,
-        usage: {
-          inputTokens: final.usage.input,
-          outputTokens: final.usage.output,
-          cacheReadTokens: final.usage.cacheRead,
-          cacheWriteTokens: final.usage.cacheWrite,
-          contextWindow: model.contextWindow,
-        },
-      })
+      await emitUsage(final)
     }
     if ("toolName" in event && event.toolName === PLAN_TOOL_NAME.UPDATE_PLAN)
       return
+    const appTool =
+      "toolName" in event &&
+      (event.toolName === APP_TOOL.LOAD ||
+        event.toolName === APP_TOOL.CALL ||
+        event.toolName.startsWith(APP_TOOL.PREFIX))
     if (event.type === "tool_execution_start") {
+      // Pi publishes start before validation. Only known identifiers may enter SSE, never raw business arguments.
+      let toolName = event.toolName
+      let argsJson: string
+      if (toolName === APP_TOOL.LOAD) {
+        argsJson = JSON.stringify({
+          appMode: APP_TOOL.LOAD_MODE,
+          ...apps?.loadArgs(event.args),
+        })
+      } else if (toolName === APP_TOOL.CALL) {
+        const mode = event.args?.appMode
+        const action = apps?.catalog.get(mode)
+        if (action) {
+          // A known mode can be named in the timeline without granting permission to run it.
+          const args = event.args.arguments
+          const previous = blocked.get(mode)
+          const ready = apps?.disclosed.has(mode)
+          if (ready) toolName = action.definition.name
+          const retryOf =
+            ready && previous && isDeepStrictEqual(previous.input, args)
+              ? previous.id
+              : undefined
+          appCalls.set(event.toolCallId, { name: toolName, mode, input: args })
+          argsJson = JSON.stringify({ appMode: mode, retryOf })
+        } else {
+          argsJson = "{}"
+        }
+      } else {
+        argsJson = appTool ? "{}" : JSON.stringify(event.args ?? {})
+      }
       await emit({
         type: RUN_EVENT_TYPE.TOOL_START,
         toolCallId: event.toolCallId,
-        toolName: event.toolName,
-        argsJson: JSON.stringify(event.args ?? {}),
+        toolName,
+        argsJson,
       })
     }
     if (event.type === "tool_execution_update") {
@@ -479,6 +728,20 @@ export const executePiLoop: RunLoopExecutor = async (input, signal, emit) => {
       }
     }
     if (event.type === "tool_execution_end") {
+      const call = appCalls.get(event.toolCallId)
+      appCalls.delete(event.toolCallId)
+      const reason =
+        appTool && event.isError
+          ? apps?.failureReason(event.toolCallId)
+          : undefined
+      if (call) {
+        if (reason === APP_FAILURE.NOT_LOADED) {
+          blocked.set(call.mode, { id: event.toolCallId, input: call.input })
+        } else {
+          // A different operation or a real execution failure must not be hidden by a later success.
+          blocked.delete(call.mode)
+        }
+      }
       const textParts = Array.isArray(event.result?.content)
         ? event.result.content
             .filter(
@@ -491,11 +754,20 @@ export const executePiLoop: RunLoopExecutor = async (input, signal, emit) => {
       await emit({
         type: RUN_EVENT_TYPE.TOOL_END,
         toolCallId: event.toolCallId,
-        toolName: event.toolName,
+        toolName: call?.name ?? event.toolName,
         // Persist terminal text for the UI; Pi receives the bounded job receipt and replay cursor.
-        output:
-          event.toolName === WORKSPACE_TOOL_NAME.RUN_COMMAND &&
-          typeof event.result?.details?.displayOutput === "string"
+        // Keep diagnostics independent of the model-facing error, which may contain a schema or input.
+        output: appTool
+          ? event.isError
+            ? JSON.stringify({
+                status: APP_RECEIPT_STATUS.FAILED,
+                reason,
+                modelRequestIndex,
+                hint: apps?.hints.get(event.toolCallId),
+              })
+            : (event.result?.details?.receipt ?? "")
+          : event.toolName === WORKSPACE_TOOL_NAME.RUN_COMMAND &&
+              typeof event.result?.details?.displayOutput === "string"
             ? event.result.details.displayOutput
             : textParts,
         isError: Boolean(event.isError),
@@ -528,6 +800,18 @@ export const executePiLoop: RunLoopExecutor = async (input, signal, emit) => {
       appendApprovedPlanSteps(prompt, approvedSteps),
       promptImages.length > 0 ? promptImages : undefined
     )
+    // The provider rejected the request as too large: compact once, drop the failed reply and continue from there.
+    if (
+      final?.stopReason === "error" &&
+      isContextOverflow(final, model.contextWindow || undefined) &&
+      agent.state.messages.at(-1)?.role === RUN_CONTEXT_ROLE.ASSISTANT &&
+      !signal.aborted &&
+      (await compactor.recover(agent.state.messages, signal))
+    ) {
+      agent.state.messages = agent.state.messages.slice(0, -1)
+      final = undefined
+      await agent.continue()
+    }
 
     if (signal.aborted) {
       return { status: RUN_RESULT_STATUS.CANCELLED }
@@ -537,6 +821,16 @@ export const executePiLoop: RunLoopExecutor = async (input, signal, emit) => {
         status: RUN_RESULT_STATUS.FAILED,
         code: RUN_FAILURE_CODE.TIMEOUT,
         message: "模型响应超时",
+      }
+    }
+    if (
+      final?.stopReason === "error" &&
+      isContextOverflow(final, model.contextWindow || undefined)
+    ) {
+      return {
+        status: RUN_RESULT_STATUS.FAILED,
+        code: RUN_FAILURE_CODE.CONTEXT_TOO_LARGE,
+        message: "上下文超出模型窗口",
       }
     }
     if (
