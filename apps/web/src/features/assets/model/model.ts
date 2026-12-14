@@ -23,6 +23,8 @@ export const entrySchema = z.object({
   createdAt: z.string(),
   updatedAt: z.string(),
   starred: z.boolean(),
+  locked: z.boolean(),
+  inheritedLocked: z.boolean(),
   trashedAt: z.string().nullable(),
   lastOpenedAt: z.string().nullable(),
   legacyId: z.string().nullable().optional(),

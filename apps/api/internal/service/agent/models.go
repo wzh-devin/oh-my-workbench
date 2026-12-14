@@ -26,7 +26,10 @@ func modelSummary(provider repository.AgentModelProvider, record repository.Agen
 	result := mapping.Model(record)
 	result.Status = modelStatus(provider, record)
 	result.Reasoning = extractReasoningCapability(provider, record)
-	result.ContextWindow = agent_domain.ContextLimit(record.Config)
+	// 已保存的模型与服务商配置都经过校验；ContextLimit 对无法解析的配置同样视为窗口未知。
+	if config, err := agent_domain.InheritLimits(record.Config, provider.Config); err == nil {
+		result.ContextWindow = agent_domain.ContextLimit(config)
+	}
 	return result
 }
 

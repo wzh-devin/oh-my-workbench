@@ -1,6 +1,6 @@
 import { ListFilterIcon } from "lucide-react"
+import { AnimatePresence, motion } from "motion/react"
 import { Filters, type FiltersProps } from "@/components/reui/filters/filters"
-import { FiltersAdvancedPanel } from "@/components/reui/filters/filters-advanced"
 import {
   useFilterActions,
   useFilterState,
@@ -12,38 +12,17 @@ import {
   PopoverContent,
   PopoverTrigger,
 } from "@/components/ui/popover"
-import {
-  RuleFilterActions,
-  renderRuleFilterGroupActions,
-} from "./rule-filter-actions"
+import { RuleFilterBuilder } from "./rule-filter-builder"
 import { RULE_FILTER_LABELS } from "./rule-filter-labels"
 import { cn } from "@/lib/utils"
+
+const REVEAL_EASE = [0.22, 1, 0.36, 1] as const
+const COUNT_TRANSITION = { duration: 0.15, ease: REVEAL_EASE }
 
 type RuleFiltersProps<V, O> = Pick<
   FiltersProps<V, O>,
   "fields" | "query" | "onQueryChange" | "labels" | "disabled" | "readOnly"
 > & { mode?: "inline" | "popover" }
-
-/** 规则区独立横向滚动，底部操作与焦点交接在两种容器中保持一致。 */
-function RuleFilterPanel() {
-  const { query } = useFilterState()
-  return (
-    <FiltersAdvancedPanel
-      mode="inline"
-      reorderable
-      renderEmpty={() => null}
-      renderBody={(body) => (
-        <div data-slot="rule-filter-scroll" className="min-w-0 overflow-x-auto">
-          <div className={query.rules.length ? "min-w-2xl" : undefined}>
-            {body}
-          </div>
-        </div>
-      )}
-      footer={RuleFilterActions}
-      renderGroupFooter={renderRuleFilterGroupActions}
-    />
-  )
-}
 
 /** 触发器读取 Filters 自身状态，避免重复维护条件数量与禁用状态。 */
 function RuleFilterPopover() {
@@ -56,7 +35,7 @@ function RuleFilterPopover() {
         render={
           <Button
             type="button"
-            variant="outline"
+            variant={ruleCount > 0 ? "secondary" : "outline"}
             size="sm"
             aria-label={
               ruleCount
@@ -66,14 +45,21 @@ function RuleFilterPopover() {
           >
             <ListFilterIcon aria-hidden="true" />
             {labels.advancedFilter}
-            {ruleCount > 0 && (
-              <span
-                aria-hidden="true"
-                className="text-xs text-muted-foreground tabular-nums"
-              >
-                {ruleCount}
-              </span>
-            )}
+            <AnimatePresence initial={false}>
+              {ruleCount > 0 && (
+                <motion.span
+                  key="count"
+                  aria-hidden="true"
+                  initial={{ opacity: 0, scale: 0.9 }}
+                  animate={{ opacity: 1, scale: 1 }}
+                  exit={{ opacity: 0, scale: 0.9 }}
+                  transition={COUNT_TRANSITION}
+                  className="text-xs text-muted-foreground tabular-nums"
+                >
+                  {ruleCount}
+                </motion.span>
+              )}
+            </AnimatePresence>
           </Button>
         }
       />
@@ -81,11 +67,11 @@ function RuleFilterPopover() {
         align="end"
         aria-label={labels.advancedFilter}
         className={cn(
-          "max-w-[calc(100vw-2rem)]",
-          query.rules.length ? "w-3xl" : "w-80"
+          "max-w-[calc(100vw-2rem)] p-3",
+          query.rules.length ? "w-[min(38rem,calc(100vw-2rem))]" : "w-96"
         )}
       >
-        <RuleFilterPanel />
+        <RuleFilterBuilder />
       </PopoverContent>
     </Popover>
   )
@@ -101,9 +87,9 @@ export function RuleFilters<V = unknown, O = unknown>({
     <Filters {...props} size="sm" labels={{ ...RULE_FILTER_LABELS, ...labels }}>
       {mode === "inline" ? (
         <div className="min-w-0 p-px">
-          <Card size="sm" className="w-full">
+          <Card size="sm" className="w-full bg-muted/20">
             <CardContent className="min-w-0">
-              <RuleFilterPanel />
+              <RuleFilterBuilder />
             </CardContent>
           </Card>
         </div>

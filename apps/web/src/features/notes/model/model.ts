@@ -5,6 +5,7 @@ const id = z.string().regex(/^[1-9]\d*$/)
 export const notebookSchema = z.object({
   id,
   name: z.string(),
+  requiresUnlock: z.boolean(),
   version: z.number().int().positive(),
 })
 export const noteSchema = z.object({
@@ -13,6 +14,7 @@ export const noteSchema = z.object({
   title: z.string(),
   tags: z.array(z.string()),
   requiresUnlock: z.boolean(),
+  notebookLocked: z.boolean(),
   favorite: z.boolean(),
   diaryDate: z.string().nullable(),
   version: z.number().int().positive(),
@@ -42,6 +44,11 @@ export type NoteContent = {
   diaryDate: string | null
 }
 export type Draft = NoteContent & { requestId: string }
+
+/** 笔记自身加锁或所在笔记本加锁时都需要验证后才能读取正文。 */
+export const isNoteLocked = (
+  note: Pick<Note, "requiresUnlock" | "notebookLocked">
+) => note.requiresUnlock || note.notebookLocked
 export type Target = { id: string; version: number }
 
 /** 服务端会修剪标题和去重标签；比较采用同一规则，保留 Markdown 原文。 */

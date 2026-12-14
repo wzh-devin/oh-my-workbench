@@ -1,5 +1,6 @@
 /** 工作区文件与沙箱命令工具名。 */
 export const WORKSPACE_TOOL_NAME = {
+  DISCOVER: "workspace_tools",
   READ: "read",
   READ_IMAGE: "read_image",
   SEARCH: "search",
@@ -164,3 +165,43 @@ export const SERVICE_ACTION = {
   RESTART: "restart",
   KILL: "kill",
 } as const
+
+/** 工作台工具公共协议，业务动作名由 Go 目录生成。 */
+export const APP_TOOL = {
+  LOAD: "load_app",
+  CALL: "call_app",
+  LOAD_MODE: "app.load",
+  PREFIX: "app_",
+  ASSET_UPLOAD: "asset_upload",
+  ASSET_UPLOAD_MODE: "asset.upload",
+  ASSET_DETAIL_MODE: "asset.detail",
+  LINK: "app_link",
+} as const
+
+/** 应用操作的终态，上传选择器和处理中回执不属于已完成。 */
+export const APP_RECEIPT_STATUS = {
+  COMPLETED: "completed",
+  FAILED: "failed",
+} as const
+export type AppReceiptStatus =
+  (typeof APP_RECEIPT_STATUS)[keyof typeof APP_RECEIPT_STATUS]
+
+/**
+ * 应用工具失败原因，只记类别不记业务参数，写入失败回执供排查与界面展示。
+ * 参数在执行前被 Pi 的 Schema 校验拒绝时没有执行记录，按 INVALID_ARGUMENTS 归类。
+ */
+export const APP_FAILURE = {
+  /** 参数不符合工具或操作的 Schema。 */
+  INVALID_ARGUMENTS: "invalid_arguments",
+  /** 请求了当前会话未引用的应用。 */
+  UNKNOWN_APP: "unknown_app",
+  /** 操作不在本轮策略允许的应用目录中。 */
+  UNKNOWN_MODE: "unknown_mode",
+  /** 调用了尚未加载参数的操作。 */
+  NOT_LOADED: "not_loaded",
+  /** 应用拒绝或执行失败（校验、权限、数据错误）。 */
+  APP_ERROR: "app_error",
+  /** 调用被取消。 */
+  CANCELLED: "cancelled",
+} as const
+export type AppFailure = (typeof APP_FAILURE)[keyof typeof APP_FAILURE]

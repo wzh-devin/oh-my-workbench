@@ -21,8 +21,8 @@ import (
 )
 
 // Office 仅送入工作台私有转换器，产物按不可变内容和渲染版本复用。
-func (s *Service) Preview(ctx context.Context, userID, id int64, create bool) (repository.AssetPreview, error) {
-	e, b, _, err := s.repo.AssetEntry.Content(ctx, userID, id)
+func (s *Service) Preview(ctx context.Context, userID, id int64, session string, create bool) (repository.AssetPreview, error) {
+	e, b, _, err := s.content(ctx, userID, id, session)
 	if err != nil {
 		return repository.AssetPreview{}, err
 	}

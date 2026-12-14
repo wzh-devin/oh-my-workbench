@@ -124,9 +124,9 @@ export function WorkbenchActivity({
           </PopoverContent>
         </Popover>
       </SectionHeader>
-      <CardContent className="py-4">
+      <CardContent className="flex flex-1 flex-col justify-center py-4">
         <div
-          className="flex min-h-64 flex-col justify-center gap-3"
+          className="flex h-64 flex-col justify-center gap-3"
           aria-live="polite"
         >
           {status === "loading" ? (

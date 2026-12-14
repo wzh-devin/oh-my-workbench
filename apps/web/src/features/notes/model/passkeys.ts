@@ -1,5 +1,11 @@
 import type { NoteApi } from "../api/api"
 
+/** 解锁只需要读取绑定状态并完成一次登录挑战；资产页以同样的接口复用笔记绑定的通行密钥。 */
+export type PasskeyLoginApi = Pick<
+  NoteApi,
+  "passkeyStatus" | "beginPasskeyLogin" | "finishPasskeyLogin"
+>
+
 export const supportsPlatformPasskey = async () =>
   window.isSecureContext &&
   typeof PublicKeyCredential !== "undefined" &&
@@ -78,7 +84,7 @@ export const registerPasskey = async (api: NoteApi, password: string) => {
   await api.finishPasskeyRegistration(serialize(credential))
 }
 /** 只在用户点击后启动系统验证，取消后仍可使用登录密码。 */
-export const verifyPasskey = async (api: NoteApi) => {
+export const verifyPasskey = async (api: PasskeyLoginApi) => {
   const { publicKey } = await api.beginPasskeyLogin()
   const credential = await navigator.credentials.get({
     publicKey: {

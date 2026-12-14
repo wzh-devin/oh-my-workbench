@@ -6,7 +6,7 @@ import { motionTokens } from "@/components/arc/lib/motion-tokens"
 import type { AgentApprovalRequest } from "../../model/agent-state"
 import styles from "../../styles/agent-chat.module.css"
 
-/** Arc Agent Checkpoint 确认卡片：位于输入区上方，支持平滑展开操作清单与原地批准/取消。 */
+/** Show the approval scope in a scrollable list while keeping both decisions visible. */
 export function AgentApproval({
   pending,
   disabled = false,
@@ -57,7 +57,7 @@ export function AgentApproval({
                 strokeWidth={1.75}
                 aria-hidden="true"
               />
-              <span className="min-w-0 truncate">{pending.title}</span>
+              <span className="min-w-0 text-balance [overflow-wrap:anywhere]">{pending.title}</span>
               <ChevronDownIcon
                 aria-hidden="true"
                 className={styles.chevron}
@@ -109,7 +109,7 @@ export function AgentApproval({
                 <ul
                   aria-label="操作清单"
                   tabIndex={0}
-                  className="flex min-h-0 flex-col gap-1 overflow-y-auto text-sm"
+                  className={`${styles.checkpointBody} flex max-h-64 min-h-0 flex-col gap-1 overflow-y-auto text-sm`}
                 >
                   {pending.items.map((item, index) => (
                     <li key={`${index}-${item}`} className="flex gap-2">

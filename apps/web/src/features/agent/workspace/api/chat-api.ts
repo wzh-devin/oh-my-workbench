@@ -176,8 +176,22 @@ export type SessionDetail = z.infer<typeof detail>
 export type ChatModel = z.infer<typeof model>
 export type ChatProvider = z.infer<typeof providerSummary>
 export type ChatStreamEvent = z.infer<typeof streamEvent>
+const appSchema = z.object({
+  id: z.string().regex(/^[a-z][a-z0-9_]*$/),
+  name: z.string().min(1),
+  href: z.string().regex(/^\/[a-z][a-z0-9_/-]*$/),
+  summary: z.string(),
+  keywords: z.string(),
+  actions: z.array(
+    z.object({ appMode: z.string().min(1), title: z.string().min(1) })
+  ),
+})
+export type WorkbenchApp = z.infer<typeof appSchema>
+
 export type ChatMessageAttachment = {
-  kind: "file" | "page"
+  kind: "file" | "page" | "app"
+  appId?: string
+  sha256?: string
   name: string
   path?: string
   href?: string
@@ -232,6 +246,9 @@ async function request<T>(
 }
 
 export const chatApi = {
+  /** 加载登录用户可引用的工作台应用目录。 */
+  apps: (signal: AbortSignal) =>
+    request("/chat/apps", z.array(appSchema), signal),
   create: (
     clientRequestId: string,
     signal: AbortSignal,

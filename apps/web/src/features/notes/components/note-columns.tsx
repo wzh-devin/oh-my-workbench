@@ -5,7 +5,7 @@ import {
   RecordHint,
   type RecordColumn,
 } from "@/features/workbench/components/records-grid"
-import type { Note, Notebook } from "../model/model"
+import { isNoteLocked, type Note, type Notebook } from "../model/model"
 
 /** 列定义复用工作台表格的宽度、时间和提示约定；列表只使用笔记元数据。 */
 export const useNoteColumns = (
@@ -49,7 +49,7 @@ export const useNoteColumns = (
           >
             {note.title}
           </Link>
-          {note.requiresUnlock && (
+          {isNoteLocked(note) && (
             <LockIcon
               aria-label="加锁"
               className="size-4 shrink-0 text-muted-foreground"

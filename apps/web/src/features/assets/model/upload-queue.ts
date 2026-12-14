@@ -98,6 +98,15 @@ export const clearFinishedUploads = () => {
   )
   notify()
 }
+/** 从浏览器列表移除单条已结束记录；进行中的任务不受影响。 */
+export const dismissUpload = (id: string) => {
+  tasks = tasks.filter(
+    (task) =>
+      task.id !== id ||
+      (task.status !== "completed" && task.status !== "cancelled")
+  )
+  notify()
+}
 const update = (id: string, changes: Partial<UploadTask>) => {
   const task = tasks.find((record) => record.id === id)
   if (!task || !owner) return

@@ -15,7 +15,11 @@ func (s *Service) Connections(ctx context.Context, userID int64) ([]repository.A
 }
 
 func (s *Service) Directories(ctx context.Context, userID int64) ([]repository.AssetEntry, error) {
-	return s.repo.AssetEntry.Directories(ctx, userID)
+	folders, err := s.repo.AssetEntry.Directories(ctx, userID)
+	if err != nil {
+		return nil, err
+	}
+	return folders, s.repo.AssetEntry.AttachLocks(ctx, userID, folders)
 }
 
 func (s *Service) Statistics(ctx context.Context, userID int64) (asset_dto.Statistics, error) {

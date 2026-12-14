@@ -22,6 +22,8 @@ import {
   Grid2X2Icon,
   HardDriveIcon,
   ListIcon,
+  LockIcon,
+  LockOpenIcon,
   MoreHorizontalIcon,
   PencilIcon,
   PlusIcon,
@@ -60,7 +62,13 @@ import {
   WorkbenchScreen,
 } from "@/features/workbench/components/components"
 import { ConnectionDialog } from "@/features/workbench/components/dialogs"
-import { formatSize, type StorageConnection } from "@/features/workbench/model/model"
+import {
+  formatSize,
+  type Asset,
+  type StorageConnection,
+} from "@/features/workbench/model/model"
+import { UnlockDialog } from "@/features/notes/components/note-dialogs"
+import { verifyPasskey } from "@/features/notes/model/passkeys"
 import {
   RecordsGrid,
   type RecordColumn,
@@ -75,12 +83,23 @@ import {
   assetHref,
   assetKind,
   folderTrail,
+  isEntryLocked,
   trashedEntryIds,
   type AssetEntry,
 } from "../model/asset-rules"
-import { recordOpened, starEntries, retryAssetThumbnail } from "../model/store"
+import {
+  acceptAssetLease,
+  lockConnection,
+  lockEntry,
+  relockAssets,
+  unlockAssets,
+  recordOpened,
+  starEntries,
+  retryAssetThumbnail,
+} from "../model/store"
 import { useAssetOperations } from "../hooks/use-asset-operations"
 import { droppedFiles } from "../model/file-drop"
+import { enqueueAssetFiles } from "../model/upload-enqueue"
 import type { DataGridFeatures } from "@/components/reui/data-grid/data-grid"
 import { fileNameParts } from "../model/file-name"
 import { InlineRename, type RenameDraft } from "./inline-rename"
@@ -108,7 +127,7 @@ import { VirtualAssetGrid } from "./virtual-asset-grid"
 import { assetRuleFields, assetQueryToRule } from "../model/view-rules"
 import { AssetImportDialog } from "./import-dialog"
 import { AssetViewDialog } from "./view-dialog"
-import { assetApi } from "../api/api"
+import { assetApi, assetUnlockApi } from "../api/api"
 import type { AssetView } from "../model/model"
 import { DeleteConfirm } from "@/features/workbench/components/dialogs"
 
@@ -133,6 +152,11 @@ function AssetActionsCell({ row }: CellContext<DataGridFeatures, AssetEntry>) {
   return useContext(AssetCellContext)?.actions(row.original)
 }
 
+type LockTarget = { kind: "entry" | "connection"; id: string; name: string }
+/** 验证通过后继续用户原本的操作：预览、下载或解除锁定。 */
+type UnlockPurpose =
+  { kind: "download"; asset: Asset } | { kind: "unlock"; target: LockTarget }
+
 const SORT_OPTIONS = [
   { value: "name", label: "名称升序", column: "name", desc: false },
   { value: "name-desc", label: "名称降序", column: "name", desc: true },
@@ -149,6 +173,19 @@ const EntryIcon = ({
   entry: AssetEntry
   large?: boolean
 }) => {
+  if (isEntryLocked(entry))
+    return (
+      <LockIcon
+        aria-label="已加锁"
+        className={cn(
+          "shrink-0",
+          entry.kind === "folder"
+            ? "text-amber-500 dark:text-amber-400"
+            : "text-muted-foreground",
+          large ? "size-14" : "size-4"
+        )}
+      />
+    )
   if (entry.kind === "file")
     return <AssetThumbnail entry={entry} large={large} />
   return (
@@ -170,6 +207,7 @@ export function Assets() {
     overview,
     userId,
     revision,
+    unlocked,
     entries: cachedEntries,
   } = useAssets()
   const data = {
@@ -194,7 +232,10 @@ export function Assets() {
   useEffect(() => {
     const release = activateResource("assets")
     if (userId) void loadAssets()
-    return release
+    return () => {
+      release()
+      relockAssets()
+    }
   }, [userId])
   const [params, setParams] = useSearchParams()
   const connectionId = params.get("connection") ?? "all"
@@ -221,6 +262,7 @@ export function Assets() {
   const [search, setSearch] = useState("")
   const [query, setQuery] = useState(() => createFilterQuery())
   const [selectedIds, setSelectedIds] = useState<string[]>([])
+  const [unlockPurpose, setUnlockPurpose] = useState<UnlockPurpose | null>(null)
   const [configuring, setConfiguring] = useState<
     StorageConnection | "new" | null
   >(null)
@@ -356,6 +398,31 @@ export function Assets() {
       !("hidden" in asset && asset.hidden)
   )
   const detail = entries.find((entry) => entry.id === detailId)
+  // 打开（含深链）加锁文件或租约到期时，预览让位给解锁弹窗，验证后回到同一文件。
+  const lockedPreview = !!previewFile && isEntryLocked(previewFile) && !unlocked
+  // 当前位置的锁：在目录中切换目录锁，在存储根目录切换存储锁。
+  const locationLock =
+    view === "files" && connection && !invalidLocation
+      ? folder
+        ? {
+            target: {
+              kind: "entry" as const,
+              id: folder.id,
+              name: folder.name,
+            },
+            locked: !!folder.locked,
+            inherited: !!folder.inheritedLocked,
+          }
+        : {
+            target: {
+              kind: "connection" as const,
+              id: connection.id,
+              name: connection.name,
+            },
+            locked: !!connection.locked,
+            inherited: false,
+          }
+      : null
   const title =
     folder?.name ??
     connection?.name ??
@@ -369,6 +436,14 @@ export function Assets() {
   const uploadTarget =
     connection ??
     data.connections.find((source) => source.status === "connected")
+  const directUploadTarget =
+    view === "files" && connection?.status === "connected" && !invalidLocation
+      ? {
+          connectionId: connection.id,
+          parentId,
+          label: folder?.name ?? connection.name,
+        }
+      : null
 
   const navigate = (
     sourceId: string,
@@ -399,16 +474,48 @@ export function Assets() {
     if (canUpload) setUpload({ files })
     else setConfiguring("new")
   }
+  const directDropUpload = directUploadTarget
+    ? async (files: File[]) => {
+        await enqueueAssetFiles(
+          data,
+          directUploadTarget.connectionId,
+          directUploadTarget.parentId,
+          files
+        )
+        setTransfersOpen(true)
+      }
+    : undefined
   const openEntry = (entry: AssetEntry) => {
     if (view === "trash") setDetailId(entry.id)
     else if (entry.kind === "folder") {
       navigate(entry.connectionId, entry.id)
       void run(() => recordOpened(entry.id))
     } else {
+      // 加锁文件同样写入URL，未验证时由下方派生的解锁弹窗接管，验证后直接进入预览。
       const next = new URLSearchParams(params)
       next.set("file", entry.id)
       setParams(next)
     }
+  }
+  /** 加锁直接提交；解除锁定沿用笔记的验证方式，当前会话未验证时先弹出密码或通行密钥验证。 */
+  const toggleLock = (target: LockTarget, locked: boolean) => {
+    if (!locked && !unlocked) setUnlockPurpose({ kind: "unlock", target })
+    else applyLock(target, locked)
+  }
+  const applyLock = (target: LockTarget, locked: boolean) => {
+    void run(
+      () =>
+        target.kind === "connection"
+          ? lockConnection(target.id, locked)
+          : lockEntry(target.id, locked),
+      locked ? "已加锁" : "已解除锁定"
+    )
+  }
+  /** 加锁文件下载前同样需要验证。 */
+  const downloadEntry = (asset: Asset) => {
+    if (isEntryLocked(asset) && !unlocked)
+      setUnlockPurpose({ kind: "download", asset })
+    else download(asset)
   }
   const entryHref = (entry: AssetEntry) => {
     const href =
@@ -463,7 +570,7 @@ export function Assets() {
           error: "",
         })
       }
-      onDownload={download}
+      onDownload={downloadEntry}
       onStar={(record) => {
         void run(() => starEntries([record.id], !record.starred))
       }}
@@ -475,6 +582,9 @@ export function Assets() {
       onThumbnailRetry={(record) => {
         void run(() => retryAssetThumbnail(record.id), "已加入生成队列")
       }}
+      onLock={(record, locked) =>
+        toggleLock({ kind: "entry", id: record.id, name: record.name }, locked)
+      }
     />
   )
   const nameFor = (entry: AssetEntry, preview = false) => (
@@ -920,6 +1030,48 @@ export function Assets() {
           </Button>
         ))}
       </div>
+      {locationLock && (
+        <Button
+          type="button"
+          size="sm"
+          variant={locationLock.locked ? "secondary" : "outline"}
+          disabled={
+            status !== "ready" ||
+            busy ||
+            (locationLock.inherited && !locationLock.locked)
+          }
+          aria-pressed={locationLock.locked}
+          title={
+            locationLock.locked
+              ? locationLock.target.kind === "connection"
+                ? "点击解除存储锁"
+                : "点击解除文件夹锁"
+              : locationLock.inherited
+                ? "当前位置受上级加锁保护"
+                : locationLock.target.kind === "connection"
+                  ? "加锁此存储下的全部文件"
+                  : "加锁此文件夹下的全部文件"
+          }
+          onClick={() =>
+            toggleLock(locationLock.target, !locationLock.locked)
+          }
+        >
+          {locationLock.locked || locationLock.inherited ? (
+            <LockIcon className="size-3.5" aria-hidden="true" />
+          ) : (
+            <LockOpenIcon className="size-3.5" aria-hidden="true" />
+          )}
+          <span>
+            {locationLock.locked
+              ? "已加锁"
+              : locationLock.inherited
+                ? "上级已加锁"
+                : locationLock.target.kind === "connection"
+                  ? "加锁存储"
+                  : "加锁目录"}
+          </span>
+        </Button>
+      )}
     </>
   )
   return (
@@ -976,10 +1128,9 @@ export function Assets() {
             <UploadTransfers
               open={transfersOpen}
               onOpenChange={setTransfersOpen}
-              onUpload={() => {
-                setTransfersOpen(false)
-                openUpload()
-              }}
+              directDropLabel={directUploadTarget?.label}
+              onDirectDrop={directDropUpload}
+              onUpload={(files) => openUpload(files)}
             />
             <Button
               type="button"
@@ -1072,6 +1223,12 @@ export function Assets() {
               if ("endpoint" in source) setConfiguring(source)
             }}
             onAdd={() => setConfiguring("new")}
+            onToggleLock={(connection, locked) =>
+              toggleLock(
+                { kind: "connection", id: connection.id, name: connection.name },
+                locked
+              )
+            }
           />
         ) : (
           <div
@@ -1089,7 +1246,9 @@ export function Assets() {
                 const transfer = event.dataTransfer
                 void run(async () => {
                   const files = await droppedFiles(transfer)
-                  if (files.length) openUpload(files)
+                  if (!files.length) return
+                  if (directDropUpload) await directDropUpload(files)
+                  else openUpload(files)
                 })
               }
             }}
@@ -1361,15 +1520,46 @@ export function Assets() {
           data={data}
           onClose={() => setDetailId(null)}
           onLocate={locate}
-          onDownload={download}
+          onDownload={downloadEntry}
         />
       )}
-      {previewFile && (
+      {(unlockPurpose || lockedPreview) && (
+        <UnlockDialog
+          api={assetUnlockApi}
+          title={
+            unlockPurpose?.kind === "unlock"
+              ? `解除锁定：${unlockPurpose.target.name}`
+              : "解锁文件"
+          }
+          onUnlock={unlockAssets}
+          onPasskey={async () =>
+            acceptAssetLease(await verifyPasskey(assetUnlockApi))
+          }
+          onClose={() => {
+            const purpose = unlockPurpose
+            setUnlockPurpose(null)
+            if (purpose?.kind === "download") download(purpose.asset)
+            if (purpose?.kind === "unlock") applyLock(purpose.target, false)
+          }}
+          onCancel={() => {
+            setUnlockPurpose(null)
+            if (lockedPreview) {
+              const next = new URLSearchParams(params)
+              next.delete("file")
+              setParams(next, { replace: true })
+            }
+          }}
+        />
+      )}
+      {previewFile && !lockedPreview && (
         <AssetPreview
           key={`${previewFile.id}:${previewFile.name}:${previewFile.type}`}
           asset={previewFile}
           files={records.filter(
-            (entry) => entry.kind === "file" && view !== "trash"
+            (entry) =>
+              entry.kind === "file" &&
+              view !== "trash" &&
+              (unlocked || !isEntryLocked(entry))
           )}
           onChange={(id) => {
             const next = new URLSearchParams(params)
@@ -1381,7 +1571,7 @@ export function Assets() {
             next.delete("file")
             setParams(next, { replace: true })
           }}
-          onDownload={download}
+          onDownload={downloadEntry}
         />
       )}
     </AssetCellContext>

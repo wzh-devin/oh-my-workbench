@@ -22,6 +22,7 @@ const workspaceFileEntrySchema = z.object({
 })
 
 const workspaceUploadResultSchema = z.object({
+  sha256: z.string().regex(/^[a-f0-9]{64}$/),
   path: z.string(),
   name: z.string(),
   size: z.number(),

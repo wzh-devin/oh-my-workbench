@@ -30,13 +30,17 @@ func SocketPath() string {
 	return filepath.Join("/tmp", "oh-my-workbench-"+strconv.Itoa(os.Getuid()), "runtime.sock")
 }
 
+// maxMessageBytes bounds one gRPC message. The run request carries the history after the compaction checkpoint,
+// which the chat service caps below this size.
+const maxMessageBytes = 8 << 20
+
 func NewClient(socket string) (*Client, error) {
 	if !filepath.IsAbs(socket) {
 		return nil, agent_domain.ErrInvalid
 	}
 	conn, err := grpc.NewClient("unix://"+socket,
 		grpc.WithTransportCredentials(insecure.NewCredentials()),
-		grpc.WithDefaultCallOptions(grpc.MaxCallRecvMsgSize(1<<20), grpc.MaxCallSendMsgSize(1<<20)),
+		grpc.WithDefaultCallOptions(grpc.MaxCallRecvMsgSize(maxMessageBytes), grpc.MaxCallSendMsgSize(maxMessageBytes)),
 	)
 	if err != nil {
 		return nil, err

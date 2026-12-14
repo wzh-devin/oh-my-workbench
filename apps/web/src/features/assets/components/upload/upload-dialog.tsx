@@ -17,9 +17,12 @@ import { Choice } from "@/features/workbench/components/components"
 import { formatSize } from "@/features/workbench/model/model"
 import { useWorkbench } from "@/features/workbench/model/store"
 import { droppedFiles } from "../../model/file-drop"
-import { assetName, folderTrail, trashedEntryIds } from "../../model/asset-rules"
-import { createFolder, getAssets } from "../../model/store"
-import { enqueueUploads } from "../../model/upload-queue"
+import { trashedEntryIds } from "../../model/asset-rules"
+import {
+  enqueueAssetFiles,
+  MAX_UPLOAD_FILE_SIZE,
+  MAX_UPLOAD_FILES,
+} from "../../model/upload-enqueue"
 import { FolderPicker } from "../folder-picker"
 
 /** 文件选择与持久化队列分开，关闭弹窗保留传输和恢复入口。 */
@@ -51,8 +54,8 @@ export function UploadDialog({
   const initialized = useRef(false)
   const [upload, actions] = useFileUpload({
     multiple: true,
-    maxFiles: 200,
-    maxSize: 10 * 1024 ** 3,
+    maxFiles: MAX_UPLOAD_FILES,
+    maxSize: MAX_UPLOAD_FILE_SIZE,
     onError: () => toast.error("每批最多 200 个文件，单文件最大 10 GiB"),
   })
   useEffect(() => {
@@ -75,44 +78,15 @@ export function UploadDialog({
     if (busy || !upload.files.length) return
     setBusy(true)
     try {
-      const directoryMap = new Map<string, string>()
-      // 先校验整批路径，再逐级建立逻辑目录，避免非法路径导致部分上传。
       const selected = upload.files.flatMap((record) =>
         record.file instanceof File ? [record.file] : []
       )
-      for (const file of selected) {
-        const segments = (file.webkitRelativePath || file.name).split("/")
-        if (
-          segments.length +
-            folderTrail(data, destinationId === "root" ? null : destinationId)
-              .length >
-          64
-        )
-          throw new Error("目录最多 64 层")
-        segments.forEach(assetName)
-      }
-      for (const file of selected) {
-        let parent = destinationId === "root" ? null : destinationId,
-          path = ""
-        for (const name of (file.webkitRelativePath || file.name)
-          .split("/")
-          .slice(0, -1)) {
-          path += `/${name}`
-          let id = directoryMap.get(path)
-          if (!id) {
-            id =
-              getAssets().overview.folders.find(
-                (folder) =>
-                  folder.connectionId === targetId &&
-                  folder.parentId === parent &&
-                  folder.name.toLocaleLowerCase() === name.toLocaleLowerCase()
-              )?.id ?? (await createFolder(targetId, parent, name))
-            directoryMap.set(path, id)
-          }
-          parent = id
-        }
-        await enqueueUploads(targetId, parent, [file])
-      }
+      await enqueueAssetFiles(
+        data,
+        targetId,
+        destinationId === "root" ? null : destinationId,
+        selected
+      )
       actions.clearFiles()
       onClose()
       onQueued?.()

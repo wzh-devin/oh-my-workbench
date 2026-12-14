@@ -50,6 +50,8 @@ type AssetEntry struct {
 	TrashedAt        *time.Time           `json:"trashedAt"`
 	Status           string               `json:"-"`
 	Version          int                  `json:"version"`
+	Locked           bool                 `json:"locked"`
+	InheritedLocked  bool                 `json:"inheritedLocked" gorm:"-"`
 	LegacyID         *string              `json:"legacyId,omitempty"`
 	LegacyRestoredAt *time.Time           `json:"-"`
 	Size             int64                `json:"size" gorm:"->;-:migration"`
@@ -349,6 +351,11 @@ func (r *AssetEntryRepository) Batch(ctx context.Context, userID int64, input as
 		}
 		now := time.Now().UTC()
 		removed := []int64{}
+		// 移动、恢复或复制离开加锁目录时，把继承的锁落到子树根上，内容不会因换位置而解除保护。
+		inherited := map[int64]bool{}
+		for _, root := range roots {
+			inherited[root.ID] = AssetLockedByAncestor(root, entries)
+		}
 		for _, root := range roots {
 			hidden := AssetHiddenEntry(root, entries)
 			if input.Action == "delete" || input.Action == "restore" {
@@ -390,6 +397,9 @@ func (r *AssetEntryRepository) Batch(ctx context.Context, userID int64, input as
 			case "copy":
 				continue
 			}
+			if inherited[root.ID] && !AssetLockedByAncestor(root, entries) {
+				root.Locked = true
+			}
 			root.NormalizedName = asset_domain.NormalizeName(root.Name)
 			root.Version++
 			root.UpdatedAt = now
@@ -400,6 +410,16 @@ func (r *AssetEntryRepository) Batch(ctx context.Context, userID int64, input as
 		}
 		// 批量校验共享对象并批量写入，复制大目录不产生逐文件 SQL。
 		if input.Action == "copy" {
+			var destination AssetEntry
+			if parent != nil {
+				destination = entries[*parent]
+			}
+			destinationLocked := destination.Locked || AssetLockedByAncestor(destination, entries)
+			for i := range roots {
+				if inherited[roots[i].ID] && !destinationLocked {
+					roots[i].Locked = true
+				}
+			}
 			copied, ids := AssetCloneSubtrees(userID, all, roots, parent)
 			for offset := 0; offset < len(ids); offset += 1000 {
 				batch := ids[offset:min(offset+1000, len(ids))]

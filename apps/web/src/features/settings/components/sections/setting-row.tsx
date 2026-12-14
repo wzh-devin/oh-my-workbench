@@ -3,10 +3,11 @@ import {
   Field,
   FieldContent,
   FieldLabel,
-  FieldSeparator,
   FieldTitle,
 } from "@/components/ui/field"
+import { cn } from "@/lib/utils"
 
+/** macOS 设置风格行：左侧简洁文字标签，右侧控件对齐，行间以细线分隔。 */
 export function SettingRow({
   title,
   labelFor,
@@ -14,28 +15,33 @@ export function SettingRow({
   last,
 }: {
   title: string
+  icon?: ReactNode
   labelFor?: string
   children: ReactNode
   last?: boolean
 }) {
   return (
-    <>
-      <Field
-        orientation="responsive"
-        className="gap-3 py-4 first:pt-0 last:pb-0 @md/field-group:grid @md/field-group:grid-cols-[12rem_minmax(0,1fr)] @md/field-group:gap-6 @md/field-group:has-[>[data-slot=field-content]]:items-center"
-      >
-        <div className="min-w-0">
-          {labelFor ? (
-            <FieldLabel htmlFor={labelFor}>{title}</FieldLabel>
-          ) : (
-            <FieldTitle>{title}</FieldTitle>
-          )}
+    <Field
+      orientation="responsive"
+      className={cn(
+        "gap-2.5 px-4 py-3 transition-colors hover:bg-muted/25 @sm/field-group:grid @sm/field-group:grid-cols-[10rem_minmax(0,1fr)] @sm/field-group:items-center @sm/field-group:gap-4",
+        !last && "border-b border-border/60"
+      )}
+    >
+      <div className="min-w-0">
+        {labelFor ? (
+          <FieldLabel htmlFor={labelFor} className="truncate font-normal">
+            {title}
+          </FieldLabel>
+        ) : (
+          <FieldTitle className="truncate font-normal">{title}</FieldTitle>
+        )}
+      </div>
+      <FieldContent className="min-w-0">
+        <div className="flex w-full min-w-0 items-center justify-end">
+          {children}
         </div>
-        <FieldContent className="min-w-0">
-          <div className="flex w-full min-w-0 items-center">{children}</div>
-        </FieldContent>
-      </Field>
-      {!last && <FieldSeparator />}
-    </>
+      </FieldContent>
+    </Field>
   )
 }

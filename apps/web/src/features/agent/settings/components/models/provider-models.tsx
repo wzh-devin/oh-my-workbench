@@ -32,6 +32,11 @@ const labels: Record<string, string> = {
   needs_retest: "需重新测试",
   unverified: "未测试",
 }
+/** Token limits stored in the model config; an empty field inherits the provider default at chat time. */
+const limitFields = [
+  { key: "context", label: "上下文窗口（token）" },
+  { key: "output", label: "最大输出（token）" },
+] as const
 
 export function ProviderModels({
   workspace,
@@ -48,6 +53,9 @@ export function ProviderModels({
     [picker, setPicker] = useState(false),
     [pickerSession, setPickerSession] = useState(0)
   const busy = workspace.saveAction.pending
+  const inherited = workspace.provider.config.modelLimits as
+    | Record<string, number | null>
+    | undefined
   return (
     <section aria-label="模型配置" className="flex flex-col gap-3">
       <div className="flex flex-wrap items-center justify-between gap-3">
@@ -233,6 +241,48 @@ export function ProviderModels({
                           }
                         />
                       </Field>
+                      {limitFields.map(({ key, label }) => {
+                        const limits = row.input.config?.limits as
+                          | Record<string, unknown>
+                          | undefined
+                        const value = limits?.[key]
+                        return (
+                          <Field key={key}>
+                            <FieldLabel htmlFor={`${id}-${row.key}-${key}`}>
+                              {label}
+                            </FieldLabel>
+                            <Input
+                              id={`${id}-${row.key}-${key}`}
+                              type="number"
+                              inputMode="numeric"
+                              min={1}
+                              step={1}
+                              placeholder={
+                                inherited?.[key]
+                                  ? `默认 ${inherited[key].toLocaleString()}`
+                                  : "未设置"
+                              }
+                              className="tabular-nums"
+                              value={typeof value === "number" ? value : ""}
+                              disabled={busy}
+                              onChange={(event) =>
+                                workspace.update(row.key, {
+                                  // null removes the key in the backend's JSON merge.
+                                  config: {
+                                    ...row.input.config,
+                                    limits: {
+                                      ...limits,
+                                      [key]: event.target.value
+                                        ? Number(event.target.value)
+                                        : null,
+                                    },
+                                  },
+                                })
+                              }
+                            />
+                          </Field>
+                        )
+                      })}
                     </div>
                     <ModelTestFields
                       id={`${id}-${row.key}`}

@@ -15,6 +15,8 @@ import {
 import { TOOL_TITLES, type AgentApprovalRequest } from "../model/agent-state"
 
 type PendingApprovalState = AgentApprovalRequest & {
+  appMode?: string
+  targetCount?: number
   runId: string
   toolCallId: string
 }
@@ -24,6 +26,7 @@ type LiveState = {
   workspaceId: string
   title: string
   messages: ChatMessage[]
+  // Use epoch milliseconds for durations that can span a disconnect and a server snapshot.
   runStartedAtByMessage: Record<string, number>
   durationMsByMessage: Record<string, number>
   pendingApproval: PendingApprovalState | null
@@ -171,7 +174,43 @@ const STREAM_EVENT_TYPES = [
   "run.interrupted",
 ] as const
 
-/** 快照与实时事件共用待审批项的展示映射。 */
+/** 业务字段只在审批卡中本地化，未知字段保留协议名。 */
+const approvalFields: Record<string, string> = {
+  attachment: "附件序号",
+  attachments: "上传附件",
+  id: "记录",
+  version: "版本",
+  title: "标题",
+  dueDate: "截止日期",
+  done: "完成",
+  sourceMailId: "来源邮件",
+  listId: "清单",
+  read: "已读",
+  starred: "星标",
+  archived: "归档",
+  name: "名称",
+  notebookId: "笔记本",
+  markdownLength: "正文字数",
+  selectedItems: "已选记录",
+  items: "目标",
+  targets: "目标",
+  action: "操作",
+  priority: "优先级",
+  plannedFor: "计划日期",
+  tags: "标签",
+  noteLength: "备注字数",
+  accountId: "账号",
+  enabled: "启用",
+  favorite: "收藏",
+  locked: "加锁",
+  revisionId: "历史版本",
+  scope: "范围",
+  ids: "记录",
+  parentId: "父目录",
+  connectionId: "存储",
+}
+
+/** 按结构化参数生成审批文案，展示名称仅用于渲染。 */
 function formatApproval(
   runId: string,
   approval: {
@@ -184,6 +223,8 @@ function formatApproval(
   const toolName = approval.toolName ?? "tool"
   const label = TOOL_TITLES[toolName] ?? toolName
   let items = [label]
+  let appMode: string | undefined
+  let targetCount: number | undefined
   try {
     const args = JSON.parse(approval.argsJson ?? "{}") as Record<
       string,
@@ -209,6 +250,37 @@ function formatApproval(
         `替换为：${args.newText}`,
         `版本：${args.version}`,
       ]
+    } else if (
+      typeof args.appMode === "string" &&
+      args.appPreview &&
+      typeof args.appPreview === "object"
+    ) {
+      appMode = args.appMode
+      items = Object.entries(args.appPreview).flatMap(([field, value]) => {
+        if (Array.isArray(value)) {
+          if (["items", "selectedItems", "targets", "ids"].includes(field)) {
+            targetCount = value.length
+          }
+          return [
+            `${approvalFields[field] ?? field}（${value.length}）`,
+            ...value.map((item) =>
+              typeof item === "string" ? item : JSON.stringify(item)
+            ),
+          ]
+        }
+        const display =
+          field === "dueDate" && value === "today"
+            ? "今天"
+            : field === "dueDate" && value === "tomorrow"
+              ? "明天"
+              : typeof value === "boolean"
+                ? value
+                  ? "是"
+                  : "否"
+                : String(value)
+        return `${approvalFields[field] ?? field}：${display}`
+      })
+      if (args.sensitive === true) items.unshift("正文将发送给当前模型")
     } else if (typeof args.command === "string") {
       items = [args.command]
     } else if (typeof args.path === "string") {
@@ -220,6 +292,8 @@ function formatApproval(
   }
   return {
     id: approval.id,
+    appMode,
+    targetCount,
     runId,
     toolCallId: approval.toolCallId,
     title: `确认${label}`,
@@ -517,8 +591,11 @@ function addSessionUsage(
   }
 }
 
+/** Synchronize session events and limit transient interactions to locally submitted runs. */
 export function useLiveChat(sessionId: string | null) {
   const [view, setView] = useState<LiveState>(empty)
+  // 交互卡只属于本地刚发起的请求，不从历史消息恢复。
+  const [submittedRunId, setSubmittedRunId] = useState<string>()
   const [reload, setReload] = useState(0)
   const [modelReload, setModelReload] = useState(0)
   const [models, setModels] = useState<ChatModel[]>([])
@@ -550,6 +627,7 @@ export function useLiveChat(sessionId: string | null) {
   }
 
   useEffect(() => {
+    setSubmittedRunId(undefined)
     if (!sessionId) {
       setView(empty)
       return
@@ -682,6 +760,7 @@ export function useLiveChat(sessionId: string | null) {
     []
   )
 
+  /** 显示乐观消息并发送本次会话的文本和结构化引用。 */
   async function send(
     modelId: string,
     text: string,
@@ -704,7 +783,7 @@ export function useLiveChat(sessionId: string | null) {
     const optimisticParts: ChatMessagePart[] = []
     if (text) optimisticParts.push({ type: "text", text })
     for (const att of options.attachments ?? []) {
-      if (att.kind === "page") {
+      if (att.kind === "page" || att.kind === "app") {
         optimisticParts.push({
           type: "page_reference",
           name: att.name,
@@ -770,6 +849,7 @@ export function useLiveChat(sessionId: string | null) {
         controller.signal
       )
       apply(targetId, data)
+      setSubmittedRunId(data.messages.items.at(-1)?.runId)
       if (attempts.current.get(targetId)?.id === id)
         attempts.current.delete(targetId)
       return true
@@ -907,6 +987,9 @@ export function useLiveChat(sessionId: string | null) {
 
   return {
     ...view,
+    submittedRunId,
+    /** 取消或入队后收起本次交互。 */
+    dismissAction: () => setSubmittedRunId(undefined),
     resolvingApproval,
     resolveApproval,
     models,

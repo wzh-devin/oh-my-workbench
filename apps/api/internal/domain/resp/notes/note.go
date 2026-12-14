@@ -8,6 +8,7 @@ type NoteResponse struct {
 	Title          string     `json:"title"`
 	Tags           []string   `json:"tags"`
 	RequiresUnlock bool       `json:"requiresUnlock"`
+	NotebookLocked bool       `json:"notebookLocked"`
 	Favorite       bool       `json:"favorite"`
 	DiaryDate      *string    `json:"diaryDate"`
 	Version        int        `json:"version"`

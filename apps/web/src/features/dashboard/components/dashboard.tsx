@@ -99,6 +99,8 @@ export function Dashboard() {
     pending = issueQuery.data.pending,
     issues = issueQuery.data.connections,
     healthy = stats.healthy
+  const visibleIssues = issues.slice(0, 3)
+  const visiblePending = pending.slice(0, Math.max(0, 3 - visibleIssues.length))
   const unread = stats.mail.unread,
     mailTotal = stats.mail.total,
     recent = recentQuery.data.records
@@ -357,10 +359,10 @@ export function Dashboard() {
               description={`${stats.todos.pending} 项待办 · ${issues.length} 个异常连接`}
             />
             <CardContent className="flex flex-col gap-3 py-4">
-              {issues.map((connection) => (
+              {visibleIssues.map((connection) => (
                 <div
                   key={connection.id}
-                  className="flex min-w-0 items-center gap-3 border-b pb-3"
+                  className="flex min-w-0 items-center gap-3 border-b pb-3 last:border-b-0 last:pb-0"
                 >
                   <div className="flex min-w-0 flex-1 flex-col gap-2">
                     <Link
@@ -385,10 +387,10 @@ export function Dashboard() {
                   </Button>
                 </div>
               ))}
-              {pending.slice(0, 3).map((todo) => (
+              {visiblePending.map((todo) => (
                 <div
                   key={todo.id}
-                  className="flex min-w-0 flex-col gap-2 border-b pb-3 last:border-b-0"
+                  className="flex min-w-0 flex-col gap-2 border-b pb-3 last:border-b-0 last:pb-0"
                 >
                   <Link
                     to={`/todos?list=${encodeURIComponent(todo.listId ?? "list-inbox")}&task=${encodeURIComponent(todo.id)}`}
@@ -402,7 +404,7 @@ export function Dashboard() {
                   </span>
                 </div>
               ))}
-              {!issues.length && !pending.length && (
+              {!visibleIssues.length && !visiblePending.length && (
                 <EmptyState
                   title="暂时没有待处理事项"
                   action="新增待办"

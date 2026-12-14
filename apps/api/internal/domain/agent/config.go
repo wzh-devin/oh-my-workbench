@@ -78,6 +78,22 @@ func ValidateProvider(raw json.RawMessage, hasCredential bool) error {
 	default:
 		return ErrInvalid
 	}
+	// modelLimits 是该服务商下模型的默认 token 上限，模型未填写时继承。
+	modelLimits, err := optionalObject(value, "modelLimits")
+	if err != nil {
+		return err
+	}
+	contextLimit, err := positiveInt(modelLimits, "context")
+	if err != nil {
+		return err
+	}
+	outputLimit, err := positiveInt(modelLimits, "output")
+	if err != nil {
+		return err
+	}
+	if contextLimit > 0 && outputLimit > contextLimit {
+		return ErrInvalid
+	}
 	var timeout int64
 	if json.Unmarshal(value["timeoutMs"], &timeout) != nil || timeout <= 0 || timeout > 300000 {
 		return ErrInvalid
@@ -128,6 +144,39 @@ func positiveInt(value Config, key string) (int64, error) {
 		return 0, ErrInvalid
 	}
 	return number, nil
+}
+
+// InheritLimits 返回补齐 token 上限的模型配置：模型 limits 未声明的 context、output 取服务商 modelLimits 的同名值。
+// 继承只发生在读取时，不写回模型配置，因此修改服务商默认值会立即作用于所有未填写上限的模型。
+func InheritLimits(modelConfig, providerConfig json.RawMessage) (json.RawMessage, error) {
+	provider, err := jsonconfig.Parse(providerConfig)
+	if err != nil {
+		return nil, err
+	}
+	defaults, err := optionalObject(provider, "modelLimits")
+	if err != nil {
+		return nil, err
+	}
+	model, err := jsonconfig.Parse(modelConfig)
+	if err != nil {
+		return nil, err
+	}
+	limits, err := optionalObject(model, "limits")
+	if err != nil {
+		return nil, err
+	}
+	for _, key := range []string{"context", "output"} {
+		if raw, ok := limits[key]; ok && !jsonconfig.IsNull(raw) {
+			continue
+		}
+		if raw, ok := defaults[key]; ok && !jsonconfig.IsNull(raw) {
+			limits[key] = raw
+		}
+	}
+	if model["limits"], err = jsonconfig.Marshal(limits); err != nil {
+		return nil, err
+	}
+	return jsonconfig.Marshal(model)
 }
 
 // ContextLimit 返回模型配置声明的 limits.context；未声明或配置无法解析时返回 0（窗口未知）。

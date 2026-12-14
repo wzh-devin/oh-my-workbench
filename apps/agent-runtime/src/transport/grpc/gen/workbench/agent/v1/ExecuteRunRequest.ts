@@ -3,6 +3,8 @@
 import type { ModelSnapshot as _workbench_agent_v1_ModelSnapshot, ModelSnapshot__Output as _workbench_agent_v1_ModelSnapshot__Output } from '../../../workbench/agent/v1/ModelSnapshot.ts';
 import type { ContextMessage as _workbench_agent_v1_ContextMessage, ContextMessage__Output as _workbench_agent_v1_ContextMessage__Output } from '../../../workbench/agent/v1/ContextMessage.ts';
 import type { WorkspaceBinding as _workbench_agent_v1_WorkspaceBinding, WorkspaceBinding__Output as _workbench_agent_v1_WorkspaceBinding__Output } from '../../../workbench/agent/v1/WorkspaceBinding.ts';
+import type { AppManifest as _workbench_agent_v1_AppManifest, AppManifest__Output as _workbench_agent_v1_AppManifest__Output } from '../../../workbench/agent/v1/AppManifest.ts';
+import type { ContextCheckpoint as _workbench_agent_v1_ContextCheckpoint, ContextCheckpoint__Output as _workbench_agent_v1_ContextCheckpoint__Output } from '../../../workbench/agent/v1/ContextCheckpoint.ts';
 import type { Long } from '@grpc/proto-loader';
 
 export interface ExecuteRunRequest {
@@ -17,6 +19,10 @@ export interface ExecuteRunRequest {
   'workspace'?: (_workbench_agent_v1_WorkspaceBinding | null);
   'approvalMode'?: (string);
   'planSteps'?: (string)[];
+  'apps'?: (_workbench_agent_v1_AppManifest)[];
+  'checkpoint'?: (_workbench_agent_v1_ContextCheckpoint | null);
+  'lastContextTokens'?: (number | string | Long);
+  'historyTruncated'?: (boolean);
 }
 
 export interface ExecuteRunRequest__Output {
@@ -31,4 +37,8 @@ export interface ExecuteRunRequest__Output {
   'workspace': (_workbench_agent_v1_WorkspaceBinding__Output | null);
   'approvalMode': (string);
   'planSteps': (string)[];
+  'apps': (_workbench_agent_v1_AppManifest__Output)[];
+  'checkpoint': (_workbench_agent_v1_ContextCheckpoint__Output | null);
+  'lastContextTokens': (string);
+  'historyTruncated': (boolean);
 }

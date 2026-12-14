@@ -16,6 +16,8 @@ import (
 
 // StoredPart 表示持久化在消息 JSONB 中的单个有序片段（文本、附件、页面引用或工具调用）。
 type StoredPart struct {
+	SHA256     string  `json:"sha256,omitempty"`
+	AppID      string  `json:"appId,omitempty"`
 	Type       string  `json:"type"`
 	Text       *string `json:"text,omitempty"`
 	Name       string  `json:"name,omitempty"`
@@ -46,7 +48,7 @@ func TextContent(text string) (json.RawMessage, error) {
 	})
 }
 
-// UserContent 将用户正文与结构化附件/页面引用分别写入独立 parts，不把附件拼进纯文本正文。
+// UserContent stores structured references and the upload digest so a follow-up can verify the same file.
 func UserContent(text string, attachments []agent_req.MessageAttachmentRequest) (json.RawMessage, error) {
 	parts := make([]StoredPart, 0, 1+len(attachments))
 	trimmed := strings.TrimSpace(text)
@@ -56,11 +58,12 @@ func UserContent(text string, attachments []agent_req.MessageAttachmentRequest) 
 	}
 	for _, att := range attachments {
 		switch att.Kind {
-		case agent_domain.AttachmentKindPage:
+		case agent_domain.AttachmentKindPage, agent_domain.AttachmentKindApp:
 			parts = append(parts, StoredPart{
-				Type: agent_domain.PartTypePageReference,
-				Name: att.Name,
-				Href: att.Href,
+				Type:  agent_domain.PartTypePageReference,
+				Name:  att.Name,
+				Href:  att.Href,
+				AppID: att.AppID,
 			})
 		case agent_domain.AttachmentKindFile:
 			var inlineText *string
@@ -70,6 +73,7 @@ func UserContent(text string, attachments []agent_req.MessageAttachmentRequest) 
 			}
 			parts = append(parts, StoredPart{
 				Type:      agent_domain.PartTypeFile,
+				SHA256:    att.SHA256,
 				Name:      att.Name,
 				Path:      att.Path,
 				MediaType: att.MediaType,
@@ -211,7 +215,7 @@ func excerpt(value string, head, tail int) string {
 	return fmt.Sprintf("%s\n…[%d bytes omitted]…\n%s", start, len(value)-len(start)-len(end), end)
 }
 
-// ContextParts 将持久化消息内容转换为发送给 Node Runtime 的上下文片段，工具调用保留为结构化摘录。
+// ContextParts preserves app and file references independently of the untrusted model-facing text.
 func ContextParts(raw json.RawMessage) ([]agent_dto.ContextPart, error) {
 	content, err := parseContent(raw)
 	if err != nil {
@@ -228,11 +232,18 @@ func ContextParts(raw json.RawMessage) ([]agent_dto.ContextPart, error) {
 		case agent_domain.PartTypeText:
 			result = append(result, agent_dto.ContextPart{Type: agent_domain.PartTypeText, Text: text})
 		case agent_domain.PartTypeFile:
-			result = append(result, agent_dto.ContextPart{Type: agent_domain.PartTypeText, Text: formatFileContextPrompt(part)})
+			result = append(result, agent_dto.ContextPart{
+				Type: agent_domain.PartTypeText, Text: formatFileContextPrompt(part),
+				File: &agent_dto.ContextFile{Name: part.Name, Path: part.Path, MediaType: part.MediaType, Size: part.Size, SHA256: part.SHA256, Content: text},
+			})
 		case agent_domain.PartTypeTextFile:
 			result = append(result, agent_dto.ContextPart{Type: agent_domain.PartTypeText, Text: "File " + part.Name + ":\n" + text})
 		case agent_domain.PartTypePageReference:
-			result = append(result, agent_dto.ContextPart{Type: agent_domain.PartTypeText, Text: "Page reference " + part.Name + ": " + part.Href})
+			if part.AppID != "" {
+				result = append(result, agent_dto.ContextPart{Type: agent_domain.PartTypeText, AppID: part.AppID, Text: fmt.Sprintf("@%s (appId=%s)", part.Name, part.AppID)})
+			} else {
+				result = append(result, agent_dto.ContextPart{Type: agent_domain.PartTypeText, Text: "Page reference " + part.Name + ": " + part.Href})
+			}
 		case agent_domain.PartTypeToolCall:
 			// 历史工具轨迹让后续轮次知道读过、改过和运行过什么；参数与输出只取有界摘录，
 			// 完整内容仍只用于界面回放，送入模型多少由 Runtime 按上下文预算决定。

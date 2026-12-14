@@ -10,7 +10,8 @@
 }
 
 /* Arc (uiarc.dev) Agent 对话流组件样式：克制无框时间线轨道，避免多层卡片嵌套拥挤 */
-.thread {
+.thread,
+.checkpointCard {
   --chat-surface: var(--card);
   --chat-muted: color-mix(in oklab, var(--muted) 75%, var(--background));
   --chat-border: var(--border);
@@ -18,7 +19,9 @@
   --chat-hover: color-mix(in oklab, var(--foreground) 5%, transparent);
   --chat-fast: 160ms;
   --chat-ease: cubic-bezier(0.2, 0, 0, 1);
+}
 
+.thread {
   display: flex;
   flex-direction: column;
   gap: 24px;
@@ -435,6 +438,10 @@
   border: 1px solid color-mix(in oklab, var(--warning) 45%, var(--chat-border));
   border-radius: 14px;
   background: var(--chat-surface);
+}
+
+.uploadCard {
+  border-color: var(--chat-border);
 }
 
 .checkpointHead {

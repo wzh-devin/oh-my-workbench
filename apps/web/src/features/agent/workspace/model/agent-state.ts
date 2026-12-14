@@ -1,9 +1,16 @@
 import { z } from "zod"
-import { JOB_STATUS, WORKSPACE_TOOL_NAME } from "@workbench/agent-tools/enums"
+import {
+  APP_TOOL,
+  JOB_STATUS,
+  WORKSPACE_TOOL_NAME,
+} from "@workbench/agent-tools/enums"
 import type { ToolPart } from "@/components/ai-elements/tool"
 
 /** 工具过程与审批卡共用显示名称。 */
 export const TOOL_TITLES: Record<string, string> = {
+  [APP_TOOL.LOAD]: "加载应用",
+  [APP_TOOL.CALL]: "调用应用操作",
+  [WORKSPACE_TOOL_NAME.DISCOVER]: "加载工作区工具",
   [WORKSPACE_TOOL_NAME.READ]: "读取",
   [WORKSPACE_TOOL_NAME.READ_IMAGE]: "读取图片",
   [WORKSPACE_TOOL_NAME.SEARCH]: "搜索工作区",
@@ -35,11 +42,12 @@ const referenceSchema = z.discriminatedUnion("kind", [
   z.object({
     id: z.string().max(100),
     kind: z.literal("page"),
+    appId: z.string().optional(),
     name: z.string().max(200),
     href: z
       .string()
       .max(2000)
-      .regex(/^\/(todos|mail|notes|assets|workflows)(?:[/?]|$)/),
+      .regex(/^\/[a-z][a-z0-9_-]*(?:[/?]|$)/),
   }),
   z.object({
     id: z.string().max(100),
@@ -49,6 +57,7 @@ const referenceSchema = z.discriminatedUnion("kind", [
     mediaType: z.string().max(120).optional(),
     previewUrl: z.string().optional(),
     workspacePath: z.string().max(500).optional(),
+    sha256: z.string().regex(/^[a-f0-9]{64}$/).optional(),
     size: z.number().int().nonnegative().optional(),
   }),
 ])
@@ -153,6 +162,11 @@ export type AgentToolCall = {
   command?: string
   jobStatus?: JobStatus
   state: ToolPart["state"]
+  appMode?: string
+  uploadCompleted?: boolean
+  corrected?: boolean
+  /** 失败原因说明；为空时界面使用通用失败文案。 */
+  error?: string
   output?: AgentToolOutput
   readFile?: { name: string; content: string; partial?: boolean }
   fileChange?: {
@@ -166,13 +180,6 @@ export const localSessionLimitReached = (state: AgentState) =>
 
 /** 保留统一运行态判断入口，后续接入流式工具与审批状态时在此收敛。 */
 export const isAgentMessageRunning = (_message: AgentMessage) => false
-
-export const AGENT_PAGES = {
-  todos: { name: "待办", href: "/todos" },
-  mail: { name: "邮箱", href: "/mail" },
-  assets: { name: "资产", href: "/assets" },
-  notes: { name: "记事本", href: "/notes" },
-} as const
 
 /** 新会话只携带用户显式选择的来源，不继承其他会话上下文。 */
 export const createSession = (id: string): AgentSession => ({

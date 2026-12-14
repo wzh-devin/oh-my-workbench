@@ -1,5 +1,31 @@
 import { useId, useState, type FormEvent } from "react"
+import {
+  CheckIcon,
+  ChevronDownIcon,
+  CloudIcon,
+  DatabaseIcon,
+  EyeIcon,
+  EyeOffIcon,
+  FolderTreeIcon,
+  GlobeIcon,
+  HardDriveIcon,
+  KeyRoundIcon,
+  Link2Icon,
+  LockIcon,
+  RefreshCwIcon,
+  ServerIcon,
+  TagIcon,
+} from "lucide-react"
+import { AnimatePresence, motion } from "motion/react"
 import { toast } from "sonner"
+import { Badge } from "@/components/reui/badge"
+import {
+  detectStorageProvider,
+  STORAGE_ADDRESSING_STYLE,
+  STORAGE_PROVIDER_PRESETS,
+  type StorageAddressingStyle,
+  type StorageProviderPreset,
+} from "./storage-provider"
 import {
   AlertDialog,
   AlertDialogAction,
@@ -19,16 +45,71 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog"
 import { Field, FieldLabel } from "@/components/ui/field"
-import { Input } from "@/components/ui/input"
-import { Choice } from "./components"
+import {
+  InputGroup,
+  InputGroupAddon,
+  InputGroupButton,
+  InputGroupInput,
+} from "@/components/ui/input-group"
+import { Spinner } from "@/components/ui/spinner"
+import { Switch } from "@/components/ui/switch"
 import { storageInputSchema, type StorageConnection } from "../model/model"
 import {
+  getAssets,
+  loadAssets,
   saveAssetConnection,
   testAssetConnection,
 } from "@/features/assets/model/store"
-import { Checkbox } from "@/components/ui/checkbox"
 import { AssetApiError } from "@/features/assets/api/api"
-import { getAssets, loadAssets } from "@/features/assets/model/store"
+import { cn } from "@/lib/utils"
+
+const ADDRESSING_OPTIONS = [
+  {
+    value: STORAGE_ADDRESSING_STYLE.PATH,
+    label: "路径寻址",
+    example: "endpoint/bucket",
+  },
+  {
+    value: STORAGE_ADDRESSING_STYLE.VIRTUAL,
+    label: "虚拟主机",
+    example: "bucket.endpoint",
+  },
+] as const
+
+const REVEAL_EASE = [0.22, 1, 0.36, 1] as const
+const MICRO_SWAP = { duration: 0.15, ease: REVEAL_EASE }
+const PILL_SPRING = {
+  type: "spring" as const,
+  visualDuration: 0.25,
+  bounce: 0,
+}
+
+/** 预览当前 Endpoint、Bucket、前缀与寻址方式组合后的实际请求地址。 */
+function formatEndpointPreview(
+  endpoint: string,
+  bucket: string,
+  prefix: string,
+  style: StorageAddressingStyle
+): string {
+  const cleanEndpoint = endpoint.trim().replace(/\/+$/, "")
+  const cleanBucket = bucket.trim() || "<bucket>"
+  const cleanPrefix = prefix.trim().replace(/^\/+|\/+$/g, "")
+  const suffix = cleanPrefix ? `/${cleanPrefix}/` : "/"
+  if (!cleanEndpoint) {
+    return style === STORAGE_ADDRESSING_STYLE.VIRTUAL
+      ? `https://${cleanBucket}.<endpoint>${suffix}`
+      : `https://<endpoint>/${cleanBucket}${suffix}`
+  }
+  if (style === STORAGE_ADDRESSING_STYLE.VIRTUAL) {
+    try {
+      const parsed = new URL(cleanEndpoint)
+      return `${parsed.protocol}//${cleanBucket}.${parsed.host}${suffix}`
+    } catch {
+      return `${cleanEndpoint} (${cleanBucket})${suffix}`
+    }
+  }
+  return `${cleanEndpoint}/${cleanBucket}${suffix}`
+}
 
 /** false表示调用方已反馈失败；异常兜底通知，删除成功后才关闭。 */
 export function DeleteConfirm({
@@ -118,7 +199,8 @@ export function ConnectionDialog({
     name: source?.name ?? "",
     endpoint: source?.endpoint ?? "",
     publicEndpoint: source?.publicEndpoint ?? "",
-    addressingStyle: source?.addressingStyle ?? "path",
+    addressingStyle: (source?.addressingStyle ??
+      STORAGE_ADDRESSING_STYLE.PATH) as StorageAddressingStyle,
     bucket: source?.bucket ?? "",
     region: source?.region ?? "us-east-1",
     prefix: source?.prefix ?? "workbench",
@@ -129,6 +211,31 @@ export function ConnectionDialog({
   const [busy, setBusy] = useState(false)
   const [version, setVersion] = useState(source?.version)
   const [conflict, setConflict] = useState(false)
+  const [showSecret, setShowSecret] = useState(false)
+  const [showPublicEndpoint, setShowPublicEndpoint] = useState(
+    Boolean(source?.publicEndpoint)
+  )
+
+  const locked = Boolean(source)
+  const activeProvider = detectStorageProvider(form.endpoint)
+  const HeaderBrandIcon = activeProvider?.icon ?? null
+  const previewUrl = formatEndpointPreview(
+    form.endpoint,
+    form.bucket,
+    form.prefix,
+    form.addressingStyle
+  )
+
+  const applyPreset = (preset: StorageProviderPreset) => {
+    if (locked || busy) return
+    setForm((current) => ({
+      ...current,
+      endpoint: preset.endpoint,
+      region: preset.region,
+      addressingStyle: preset.addressingStyle,
+    }))
+  }
+
   const submit = async (event: FormEvent) => {
     event.preventDefault()
     if (busy) return
@@ -160,6 +267,7 @@ export function ConnectionDialog({
       setBusy(false)
     }
   }
+
   return (
     <Dialog
       open
@@ -169,101 +277,447 @@ export function ConnectionDialog({
     >
       <DialogContent
         aria-describedby={undefined}
-        className="max-h-[calc(100dvh-2rem)] overflow-auto"
+        className="max-h-[calc(100dvh-2rem)] overflow-y-auto sm:max-w-xl"
       >
         <DialogHeader>
-          <DialogTitle>{source ? "管理" : "添加"}存储连接</DialogTitle>
+          <div className="flex items-center gap-2 pr-6">
+            <AnimatePresence mode="wait" initial={false}>
+              <motion.span
+                key={activeProvider?.id ?? (source ? "db" : "cloud")}
+                initial={{ opacity: 0, scale: 0.95 }}
+                animate={{ opacity: 1, scale: 1 }}
+                exit={{ opacity: 0, scale: 0.95 }}
+                transition={MICRO_SWAP}
+                className="inline-flex shrink-0 items-center justify-center"
+              >
+                {HeaderBrandIcon ? (
+                  <HeaderBrandIcon className="size-4" aria-hidden="true" />
+                ) : source ? (
+                  <DatabaseIcon
+                    className="size-4 text-muted-foreground"
+                    aria-hidden="true"
+                  />
+                ) : (
+                  <CloudIcon
+                    className="size-4 text-muted-foreground"
+                    aria-hidden="true"
+                  />
+                )}
+              </motion.span>
+            </AnimatePresence>
+            <DialogTitle>{source ? "管理存储连接" : "添加存储连接"}</DialogTitle>
+            <AnimatePresence mode="wait" initial={false}>
+              <motion.span
+                key={form.enabled ? "enabled" : "disabled"}
+                initial={{ opacity: 0, scale: 0.95 }}
+                animate={{ opacity: 1, scale: 1 }}
+                exit={{ opacity: 0, scale: 0.95 }}
+                transition={MICRO_SWAP}
+                className="inline-flex"
+              >
+                <Badge
+                  variant={form.enabled ? "success-light" : "warning-light"}
+                >
+                  {form.enabled ? "已启用" : "已停用"}
+                </Badge>
+              </motion.span>
+            </AnimatePresence>
+          </div>
         </DialogHeader>
+
         <form
           onSubmit={(event) => void submit(event)}
           noValidate
-          className="flex flex-col gap-4"
+          className="flex min-w-0 flex-col gap-4"
         >
-          {(
-            [
-              ["name", "显示名称", "MinIO 工作资料"],
-              ["endpoint", "S3 Endpoint", "http://localhost:9000"],
-              [
-                "publicEndpoint",
-                "公开访问端点（可选）",
-                "留空由工作台传输，如 https://files.example.com",
-              ],
-              ["bucket", "Bucket", "workbench"],
-              ["region", "Region", "us-east-1"],
-              ["prefix", "管理前缀", "workbench"],
-              [
-                "accessKey",
-                "Access Key",
-                source ? "留空保留现有凭证" : "输入 Access Key",
-              ],
-              [
-                "secretKey",
-                "Secret Key",
-                source ? "留空保留现有凭证" : "输入 Secret Key",
-              ],
-            ] as const
-          ).map(([key, label, placeholder]) => (
-            <Field key={key}>
-              <FieldLabel htmlFor={`${id}-${key}`}>{label}</FieldLabel>
-              <Input
-                id={`${id}-${key}`}
-                type={
-                  key === "secretKey"
-                    ? "password"
-                    : key === "endpoint" || key === "publicEndpoint"
-                      ? "url"
-                      : "text"
-                }
-                value={form[key]}
+          {/* 新建模式：带官方品牌图标的服务商快捷卡片 */}
+          {!locked && (
+            <div
+              role="radiogroup"
+              aria-label="选择存储服务商模板"
+              className="grid grid-cols-2 gap-2 sm:grid-cols-4"
+            >
+              {STORAGE_PROVIDER_PRESETS.map((preset) => {
+                const active = activeProvider?.id === preset.id
+                const BrandIcon = preset.icon
+                return (
+                  <button
+                    key={preset.id}
+                    type="button"
+                    role="radio"
+                    aria-checked={active}
+                    disabled={busy}
+                    onClick={() => applyPreset(preset)}
+                    className={cn(
+                      "group relative flex items-center justify-between gap-2 rounded-lg border px-2.5 py-2 text-left transition-[color,background-color,border-color,scale] outline-none active:scale-[0.98] focus-visible:ring-2 focus-visible:ring-ring motion-reduce:transition-none",
+                      active
+                        ? "border-foreground/30 bg-muted/50"
+                        : "border-border bg-card hover:border-foreground/20 hover:bg-muted/30"
+                    )}
+                  >
+                    {active && (
+                      <motion.span
+                        layoutId="conn-provider-ring"
+                        transition={PILL_SPRING}
+                        aria-hidden="true"
+                        className="pointer-events-none absolute inset-0 rounded-lg ring-1 ring-foreground/20"
+                      />
+                    )}
+                    <span className="flex min-w-0 items-center gap-2">
+                      <BrandIcon className="size-4 shrink-0" aria-hidden="true" />
+                      <span className="truncate text-xs font-medium text-foreground">
+                        {preset.label}
+                      </span>
+                    </span>
+                    <span
+                      aria-hidden="true"
+                      className={cn(
+                        "inline-flex size-4 shrink-0 items-center justify-center rounded-full border transition-colors",
+                        active
+                          ? "border-primary bg-primary text-primary-foreground"
+                          : "border-border/80 bg-transparent group-hover:border-foreground/30"
+                      )}
+                    >
+                      {active && <CheckIcon className="size-2.5" />}
+                    </span>
+                  </button>
+                )
+              })}
+            </div>
+          )}
+
+          {/* 基础信息与存储桶 */}
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+            <Field>
+              <FieldLabel htmlFor={`${id}-name`}>显示名称</FieldLabel>
+              <InputGroup>
+                <InputGroupAddon align="inline-start">
+                  <TagIcon className="size-3.5" aria-hidden="true" />
+                </InputGroupAddon>
+                <InputGroupInput
+                  id={`${id}-name`}
+                  type="text"
+                  value={form.name}
+                  placeholder="输入连接名称"
+                  disabled={busy}
+                  onChange={(event) =>
+                    setForm((current) => ({
+                      ...current,
+                      name: event.target.value,
+                    }))
+                  }
+                />
+              </InputGroup>
+            </Field>
+
+            <Field>
+              <FieldLabel htmlFor={`${id}-bucket`}>Bucket</FieldLabel>
+              <InputGroup>
+                <InputGroupAddon align="inline-start">
+                  <HardDriveIcon className="size-3.5" aria-hidden="true" />
+                </InputGroupAddon>
+                <InputGroupInput
+                  id={`${id}-bucket`}
+                  type="text"
+                  value={form.bucket}
+                  placeholder="输入 Bucket 名称"
+                  disabled={busy}
+                  readOnly={locked}
+                  onChange={(event) =>
+                    setForm((current) => ({
+                      ...current,
+                      bucket: event.target.value,
+                    }))
+                  }
+                />
+                {locked && (
+                  <InputGroupAddon align="inline-end">
+                    <LockIcon
+                      className="size-3 text-muted-foreground/70"
+                      aria-hidden="true"
+                    />
+                  </InputGroupAddon>
+                )}
+              </InputGroup>
+            </Field>
+          </div>
+
+          <Field>
+            <FieldLabel htmlFor={`${id}-endpoint`}>S3 Endpoint</FieldLabel>
+            <InputGroup>
+              <InputGroupAddon align="inline-start">
+                <ServerIcon className="size-3.5" aria-hidden="true" />
+              </InputGroupAddon>
+              <InputGroupInput
+                id={`${id}-endpoint`}
+                type="url"
+                value={form.endpoint}
+                placeholder="输入 S3 Endpoint 地址"
+                disabled={busy}
+                readOnly={locked}
                 onChange={(event) =>
                   setForm((current) => ({
                     ...current,
-                    [key]: event.target.value,
+                    endpoint: event.target.value,
                   }))
                 }
-                placeholder={placeholder}
-                autoComplete={
-                  key === "accessKey" || key === "secretKey" ? "off" : undefined
-                }
-                disabled={busy}
-                readOnly={
-                  !!source &&
-                  ["endpoint", "bucket", "prefix", "region"].includes(key)
-                }
               />
+              {locked && (
+                <InputGroupAddon align="inline-end">
+                  <LockIcon
+                    className="size-3 text-muted-foreground/70"
+                    aria-hidden="true"
+                  />
+                </InputGroupAddon>
+              )}
+            </InputGroup>
+          </Field>
+
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+            <Field>
+              <FieldLabel htmlFor={`${id}-region`}>Region</FieldLabel>
+              <InputGroup>
+                <InputGroupAddon align="inline-start">
+                  <GlobeIcon className="size-3.5" aria-hidden="true" />
+                </InputGroupAddon>
+                <InputGroupInput
+                  id={`${id}-region`}
+                  type="text"
+                  value={form.region}
+                  placeholder="输入区域标识"
+                  disabled={busy}
+                  readOnly={locked}
+                  onChange={(event) =>
+                    setForm((current) => ({
+                      ...current,
+                      region: event.target.value,
+                    }))
+                  }
+                />
+              </InputGroup>
             </Field>
-          ))}
-          <Field>
-            <FieldLabel>寻址方式</FieldLabel>
-            <Choice
-              value={form.addressingStyle}
-              onChange={(value) =>
-                setForm((current) => ({
-                  ...current,
-                  addressingStyle: value as "path" | "virtual",
-                }))
-              }
-              label="寻址方式"
-              disabled={busy}
-              options={[
-                { value: "path", label: "路径（endpoint/bucket）" },
-                { value: "virtual", label: "虚拟主机（bucket.endpoint）" },
-              ]}
-            />
-          </Field>
-          <Field>
-            <div className="flex items-center gap-2">
-              <Checkbox
-                id={`${id}-enabled`}
-                checked={form.enabled}
-                disabled={busy}
-                onCheckedChange={(enabled) =>
-                  setForm((current) => ({ ...current, enabled: !!enabled }))
-                }
-              />
-              <FieldLabel htmlFor={`${id}-enabled`}>启用连接</FieldLabel>
+
+            <Field>
+              <FieldLabel htmlFor={`${id}-prefix`}>管理前缀</FieldLabel>
+              <InputGroup>
+                <InputGroupAddon align="inline-start">
+                  <FolderTreeIcon className="size-3.5" aria-hidden="true" />
+                </InputGroupAddon>
+                <InputGroupInput
+                  id={`${id}-prefix`}
+                  type="text"
+                  value={form.prefix}
+                  placeholder="输入管理前缀"
+                  disabled={busy}
+                  readOnly={locked}
+                  onChange={(event) =>
+                    setForm((current) => ({
+                      ...current,
+                      prefix: event.target.value,
+                    }))
+                  }
+                />
+              </InputGroup>
+            </Field>
+          </div>
+
+          {/* 寻址方式滑动胶囊 + 实时地址预览 */}
+          <div className="flex flex-col gap-2">
+            <Field>
+              <FieldLabel>寻址方式</FieldLabel>
+              <div
+                role="radiogroup"
+                aria-label="寻址方式"
+                className="grid grid-cols-2 gap-1 rounded-lg bg-muted/75 p-1"
+              >
+                {ADDRESSING_OPTIONS.map(({ value, label, example }) => {
+                  const active = form.addressingStyle === value
+                  return (
+                    <button
+                      key={value}
+                      type="button"
+                      role="radio"
+                      aria-checked={active}
+                      disabled={busy}
+                      onClick={() =>
+                        setForm((current) => ({
+                          ...current,
+                          addressingStyle: value,
+                        }))
+                      }
+                      className={cn(
+                        "relative flex items-center justify-center gap-1.5 rounded-md px-2.5 py-1.5 text-xs transition-colors outline-none focus-visible:ring-2 focus-visible:ring-ring",
+                        active
+                          ? "font-medium text-foreground"
+                          : "text-muted-foreground hover:text-foreground"
+                      )}
+                    >
+                      {active && (
+                        <motion.span
+                          layoutId="conn-addressing-pill"
+                          transition={PILL_SPRING}
+                          aria-hidden="true"
+                          className="pointer-events-none absolute inset-0 rounded-md bg-background shadow-xs ring-1 ring-border/60"
+                        />
+                      )}
+                      <span className="relative z-10">{label}</span>
+                      <span className="relative z-10 hidden font-mono text-muted-foreground sm:inline">
+                        {example}
+                      </span>
+                    </button>
+                  )
+                })}
+              </div>
+            </Field>
+
+            <div className="flex min-w-0 items-center gap-2 rounded-md bg-muted/45 px-2.5 py-1.5 text-xs">
+              <span className="shrink-0 text-muted-foreground">请求预览</span>
+              <AnimatePresence mode="wait" initial={false}>
+                <motion.span
+                  key={previewUrl}
+                  initial={{ opacity: 0.6 }}
+                  animate={{ opacity: 1 }}
+                  exit={{ opacity: 0.6 }}
+                  transition={MICRO_SWAP}
+                  className="min-w-0 flex-1 truncate font-mono text-foreground/85"
+                >
+                  {previewUrl}
+                </motion.span>
+              </AnimatePresence>
             </div>
-          </Field>
+          </div>
+
+          {/* 访问凭证 */}
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+            <Field>
+              <FieldLabel htmlFor={`${id}-accessKey`}>Access Key</FieldLabel>
+              <InputGroup>
+                <InputGroupAddon align="inline-start">
+                  <KeyRoundIcon className="size-3.5" aria-hidden="true" />
+                </InputGroupAddon>
+                <InputGroupInput
+                  id={`${id}-accessKey`}
+                  type="text"
+                  value={form.accessKey}
+                  placeholder={source ? "留空保留现有凭证" : "输入 Access Key"}
+                  autoComplete="off"
+                  disabled={busy}
+                  onChange={(event) =>
+                    setForm((current) => ({
+                      ...current,
+                      accessKey: event.target.value,
+                    }))
+                  }
+                />
+              </InputGroup>
+            </Field>
+
+            <Field>
+              <FieldLabel htmlFor={`${id}-secretKey`}>Secret Key</FieldLabel>
+              <InputGroup>
+                <InputGroupAddon align="inline-start">
+                  <LockIcon className="size-3.5" aria-hidden="true" />
+                </InputGroupAddon>
+                <InputGroupInput
+                  id={`${id}-secretKey`}
+                  type={showSecret ? "text" : "password"}
+                  value={form.secretKey}
+                  placeholder={source ? "留空保留现有凭证" : "输入 Secret Key"}
+                  autoComplete="off"
+                  disabled={busy}
+                  onChange={(event) =>
+                    setForm((current) => ({
+                      ...current,
+                      secretKey: event.target.value,
+                    }))
+                  }
+                />
+                <InputGroupAddon align="inline-end">
+                  <InputGroupButton
+                    size="icon-xs"
+                    aria-label={showSecret ? "隐藏 Secret Key" : "显示 Secret Key"}
+                    onClick={() => setShowSecret((prev) => !prev)}
+                  >
+                    {showSecret ? (
+                      <EyeOffIcon className="size-3.5" aria-hidden="true" />
+                    ) : (
+                      <EyeIcon className="size-3.5" aria-hidden="true" />
+                    )}
+                  </InputGroupButton>
+                </InputGroupAddon>
+              </InputGroup>
+            </Field>
+          </div>
+
+          {/* 高级选项：可平滑展开的公开访问端点 */}
+          <div className="flex flex-col gap-2">
+            <button
+              type="button"
+              aria-expanded={showPublicEndpoint}
+              onClick={() => setShowPublicEndpoint((prev) => !prev)}
+              className="flex w-fit items-center gap-1.5 text-xs font-medium text-muted-foreground transition-colors hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
+            >
+              <ChevronDownIcon
+                className={cn(
+                  "size-3.5 transition-transform duration-200 ease-[cubic-bezier(0.22,1,0.36,1)] motion-reduce:transition-none",
+                  showPublicEndpoint && "rotate-180"
+                )}
+                aria-hidden="true"
+              />
+              <span>公开访问端点（可选）</span>
+              {form.publicEndpoint && !showPublicEndpoint && (
+                <Badge variant="outline">已填写</Badge>
+              )}
+            </button>
+
+            <div
+              className={cn(
+                "grid transition-[grid-template-rows,opacity] duration-200 ease-[cubic-bezier(0.22,1,0.36,1)] motion-reduce:transition-none",
+                showPublicEndpoint
+                  ? "grid-rows-[1fr] opacity-100"
+                  : "pointer-events-none grid-rows-[0fr] opacity-0"
+              )}
+            >
+              <div className="overflow-hidden">
+                <Field className="pt-0.5">
+                  <InputGroup>
+                    <InputGroupAddon align="inline-start">
+                      <Link2Icon className="size-3.5" aria-hidden="true" />
+                    </InputGroupAddon>
+                    <InputGroupInput
+                      id={`${id}-publicEndpoint`}
+                      type="url"
+                      value={form.publicEndpoint}
+                      placeholder="留空则由工作台代理传输"
+                      disabled={busy || !showPublicEndpoint}
+                      onChange={(event) =>
+                        setForm((current) => ({
+                          ...current,
+                          publicEndpoint: event.target.value,
+                        }))
+                      }
+                    />
+                  </InputGroup>
+                </Field>
+              </div>
+            </div>
+          </div>
+
+          {/* 启用开关行 */}
+          <div className="flex items-center justify-between gap-3 rounded-lg border border-border/80 bg-muted/30 px-3 py-2">
+            <FieldLabel htmlFor={`${id}-enabled`} className="cursor-pointer">
+              启用连接
+            </FieldLabel>
+            <Switch
+              id={`${id}-enabled`}
+              checked={form.enabled}
+              disabled={busy}
+              onCheckedChange={(enabled) =>
+                setForm((current) => ({ ...current, enabled: Boolean(enabled) }))
+              }
+            />
+          </div>
+
           <DialogFooter>
             {conflict && source && (
               <Button
@@ -271,6 +725,7 @@ export function ConnectionDialog({
                 size="sm"
                 variant="outline"
                 disabled={busy}
+                className="mr-auto"
                 onClick={async () => {
                   await loadAssets()
                   setVersion(
@@ -281,6 +736,7 @@ export function ConnectionDialog({
                   setConflict(false)
                 }}
               >
+                <RefreshCwIcon className="size-3.5" aria-hidden="true" />
                 重载版本
               </Button>
             )}
@@ -294,7 +750,8 @@ export function ConnectionDialog({
               取消
             </Button>
             <Button type="submit" size="sm" disabled={busy}>
-              保存
+              {busy && <Spinner className="size-3.5" />}
+              {busy ? "保存中…" : "保存连接"}
             </Button>
           </DialogFooter>
         </form>

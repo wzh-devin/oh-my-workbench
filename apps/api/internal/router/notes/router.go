@@ -27,8 +27,11 @@ func fail(c *gin.Context, err error) {
 	status := http.StatusServiceUnavailable
 	message := "记事本暂不可用，请重试"
 	switch {
-	case errors.Is(err, note_domain.ErrVerification), errors.Is(err, note_domain.ErrInvalid), errors.Is(err, note_domain.ErrLastView), errors.Is(err, note_domain.ErrViewName):
+	case errors.Is(err, note_domain.ErrVerification), errors.Is(err, note_domain.ErrInvalid), errors.Is(err, note_domain.ErrLastView), errors.Is(err, note_domain.ErrViewName), errors.Is(err, note_domain.ErrStorageInvalid):
 		status = 400
+		message = err.Error()
+	case errors.Is(err, note_domain.ErrStorageNotConfigured):
+		status = http.StatusPreconditionFailed
 		message = err.Error()
 	case errors.Is(err, note_domain.ErrNotFound):
 		status = 404
@@ -102,6 +105,15 @@ func result(c *gin.Context, value any, err error) {
 func (h *Router) RegisterRoutes(r *gin.RouterGroup) {
 	r.Use(logging.SensitiveBody)
 	h.passkeys(r)
+	h.attachments(r)
+	r.POST("/link-preview", func(c *gin.Context) {
+		var input note_service.LinkPreviewInput
+		if !bind(c, &input) {
+			return
+		}
+		out, err := h.service.LinkPreview(c.Request.Context(), input.URL)
+		result(c, out, err)
+	})
 	r.GET("/views", func(c *gin.Context) {
 		out, err := h.service.Views(c.Request.Context(), auth_router.CurrentUserID(c))
 		result(c, out, err)
@@ -145,6 +157,14 @@ func (h *Router) RegisterRoutes(r *gin.RouterGroup) {
 			result(c, out, err)
 		})
 	}
+	r.POST("/notebooks/lock", func(c *gin.Context) {
+		var input note_req.LockNotebookRequest
+		if !bind(c, &input) {
+			return
+		}
+		out, err := h.service.LockNotebook(c.Request.Context(), auth_router.CurrentUserID(c), accessSession(c), input)
+		result(c, out, err)
+	})
 	r.POST("/notebooks/deleteBatch", func(c *gin.Context) {
 		var input note_req.BatchRequest
 		if !bind(c, &input) {

@@ -1,8 +1,8 @@
 import type { CatalogModel } from "../api/model-api"
 
-/** 项目维护的起始目录（2026-11-16 核对）；仅供选入草稿，保存前仍须实际验证。 */
+/** 项目维护的起始目录（2026-11-16 核对模型 ID）；仅供选入草稿，保存前仍须实际验证。token 上限继承服务商默认值。 */
 const models: Record<string, string[]> = {
-  // https://api-docs.deepseek.com/api/create-chat-completion/
+  // https://api-docs.deepseek.com/quick_start/pricing
   deepseek: ["deepseek-flash", "deepseek-v4-pro"],
   // https://developers.openai.com/api/docs/models/gpt-5.4
   openai: ["gpt-5.4"],

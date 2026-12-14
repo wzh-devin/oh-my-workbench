@@ -5,8 +5,16 @@ import (
 	"time"
 )
 
-// ContextPart 是发送给 Runtime 的一个历史片段；Tool* 字段仅在 Type 为 tool_call 时有效，且为有界摘录。
+// ContextFile retains the original attachment metadata in the API, never a path supplied by a tool.
+type ContextFile struct {
+	Name, Path, MediaType, SHA256, Content string
+	Size                                   int64
+}
+
+// ContextPart keeps file references private to Go. The Runtime receives text, tool excerpts and the referenced app ID.
 type ContextPart struct {
+	AppID      string
+	File       *ContextFile
 	Type       string
 	Text       string
 	ToolName   string
@@ -19,9 +27,18 @@ type ContextPart struct {
 // ContextMessage 是一条历史或当前消息；Status 记录历史助手消息的终态，供 Runtime 标注未正常完成的轮次。
 type ContextMessage struct {
 	ID     string
+	Seq    int64
 	Role   string
 	Status string
 	Parts  []ContextPart
+}
+
+// ContextCheckpoint is a session's compaction boundary: messages up to SummarySeq are replaced by Summary,
+// and tool outputs up to MaskSeq are omitted. Both sequences only move forward.
+type ContextCheckpoint struct {
+	SummarySeq int64  `json:"summarySeq"`
+	Summary    string `json:"summary,omitempty"`
+	MaskSeq    int64  `json:"maskSeq"`
 }
 
 // WorkspaceBinding 携带单次 Run 绑定的工作区文件面与可选直连沙箱信息。
@@ -34,19 +51,40 @@ type WorkspaceBinding struct {
 	SandboxToken   string
 }
 
+// AppTool 是仅在当前 Run 有效的模型工具定义。
+type AppTool struct {
+	Name, AppMode, Description, ParametersJSON string
+	OnLoad, Preload, ReadOnly                  bool
+}
+
+// AppManifest groups the instructions and actions permitted by one reference.
+type AppManifest struct {
+	AppID, Instructions string
+	Tools               []AppTool
+}
+
 type RunInput struct {
+	Apps               []AppManifest
+	InvokeApp          func(ctx context.Context, callID, appMode, args string) (modelData, receipt string, err error)
 	RunID              string
 	SessionID          string
 	UserMessageID      string
 	AssistantMessageID string
 	Model              ModelSnapshot
 	Context            []ContextMessage
-	PromptVersion      string
-	Deadline           time.Time
-	ApprovalMode       string
-	PlanMode           bool
-	PlanSteps          []string
-	Workspace          *WorkspaceBinding
+	Checkpoint         ContextCheckpoint
+	// LastContextTokens is the real size of the session's last model call with this model config; 0 when unknown.
+	LastContextTokens int64
+	// HistoryTruncated reports that the history limits dropped messages after the checkpoint.
+	HistoryTruncated bool
+	// SaveCheckpoint persists a checkpoint the Runtime moved during the run.
+	SaveCheckpoint func(ctx context.Context, checkpoint ContextCheckpoint) error
+	PromptVersion  string
+	Deadline       time.Time
+	ApprovalMode   string
+	PlanMode       bool
+	PlanSteps      []string
+	Workspace      *WorkspaceBinding
 	// AcquireSandbox 在 Node Runtime 首次执行命令工具时通过双向 gRPC 控制帧按需调用。
 	AcquireSandbox func(ctx context.Context, workspaceID, rootKey string) (baseURL, token string, err error)
 	// RequestApproval 在 Node Runtime 执行高危工具前通过双向 gRPC 控制帧挂起等待用户审批。

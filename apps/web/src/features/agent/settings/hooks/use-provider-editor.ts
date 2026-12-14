@@ -25,8 +25,28 @@ type ProviderDraft = {
   apiKey: string
   credentialConfigured: boolean
   enabled: boolean
+  /** 服务商下模型的默认 token 上限，空串表示不设置。 */
+  contextLimit: string
+  outputLimit: string
 }
 const defaultPreset = PROVIDER_PRESETS[0]
+/** 默认上限草稿：记录从未保存过该键时取预设值；用户清空后保存为空对象，重新打开不再回填。 */
+const limitDraft = (presetId: string, saved?: unknown) => {
+  const preset = PROVIDER_PRESETS.find((entry) => entry.id === presetId)
+  const limits = (
+    saved && typeof saved === "object"
+      ? saved
+      : preset && "limits" in preset
+        ? preset.limits
+        : undefined
+  ) as Record<string, unknown> | undefined
+  const text = (value: unknown) =>
+    typeof value === "number" ? String(value) : ""
+  return {
+    contextLimit: text(limits?.context),
+    outputLimit: text(limits?.output),
+  }
+}
 const blankProvider = (): ProviderDraft => ({
   id: "",
   presetId: defaultPreset.id,
@@ -37,6 +57,7 @@ const blankProvider = (): ProviderDraft => ({
   apiKey: "",
   credentialConfigured: false,
   enabled: true,
+  ...limitDraft(defaultPreset.id),
 })
 const stringField = (config: Config, key: string) =>
   typeof config[key] === "string" ? config[key] : ""
@@ -54,6 +75,7 @@ const fromRecord = (record: ProviderDetail): ProviderDraft => ({
   apiKey: "",
   credentialConfigured: record.credentialConfigured,
   enabled: record.enabled,
+  ...limitDraft(record.presetId, record.config.modelLimits),
 })
 const validUrl = (value: string) => {
   try {
@@ -137,6 +159,7 @@ export function useProviderEditor(state: ReturnType<typeof useModelServices>) {
       name: presetId === "custom" ? "我的模型服务" : preset.name,
       protocol: preset.protocol,
       baseUrl: preset.baseUrl,
+      ...limitDraft(presetId),
       apiKey: "",
       authType:
         presetId === "codex"
@@ -172,7 +195,13 @@ export function useProviderEditor(state: ReturnType<typeof useModelServices>) {
     field: K,
     value: ProviderDraft[K]
   ) => {
-    if (field !== "name" && field !== "enabled") formAction.cancel()
+    // Only connection fields invalidate a running connection test.
+    if (
+      !["name", "enabled", "contextLimit", "outputLimit"].includes(
+        field as string
+      )
+    )
+      formAction.cancel()
     setProviderDraft((current) => ({
       ...current,
       [field]: value,

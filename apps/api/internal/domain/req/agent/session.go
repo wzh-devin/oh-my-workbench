@@ -30,8 +30,10 @@ type CancelRunRequest struct {
 }
 
 type MessageAttachmentRequest struct {
-	Kind      string `json:"kind" binding:"required,oneof=file page"`
-	Name      string `json:"name" binding:"required,max=200"`
+	SHA256    string `json:"sha256,omitempty" binding:"omitempty,len=64,hexadecimal"`
+	Kind      string `json:"kind" binding:"required,oneof=file page app"`
+	AppID     string `json:"appId,omitempty" binding:"required_if=Kind app,excluded_unless=Kind app,max=60"`
+	Name      string `json:"name" binding:"required_unless=Kind app,max=200"`
 	Path      string `json:"path,omitempty" binding:"omitempty,max=500"`
 	Href      string `json:"href,omitempty" binding:"omitempty,max=2000"`
 	MediaType string `json:"mediaType,omitempty" binding:"omitempty,max=120"`
@@ -40,6 +42,10 @@ type MessageAttachmentRequest struct {
 }
 
 type SendMessageRequest struct {
+	// 登录身份只由受保护的 Router 写入，不属于模型参数或持久化请求。
+	LoginUserID     int64                      `json:"-"`
+	LoginKey        string                     `json:"-"`
+	LoginExpiry     int64                      `json:"-"`
 	ClientRequestID string                     `json:"clientRequestId" binding:"required,max=100"`
 	ModelConfigID   int64                      `json:"modelConfigId,string" binding:"required,gt=0"`
 	Text            string                     `json:"text" binding:"omitempty,max=8000"`

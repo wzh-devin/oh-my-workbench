@@ -63,7 +63,41 @@ message RunClientMessage {
     ExecuteRunRequest start = 1;
     SandboxLeaseResponse sandbox_lease = 2;
     ToolApprovalDecision tool_approval = 3;
+    AppToolResponse app_tool_response = 4;
   }
+}
+
+// Only the filtered definitions cross the stream. Execution stays in the Go API.
+message AppTool {
+  string name = 1;
+  string app_mode = 2;
+  string description = 3;
+  string parameters_json = 4;
+  bool on_load = 5;
+  // Disclosed inline where the conversation first references the app, independent of transient state.
+  bool preload = 6;
+  // Only these modes may supply a missing schema on an early call. Execution still requires a new request.
+  bool read_only = 7;
+}
+
+// Scoped to applications referenced in this conversation, never sent verbatim to the model.
+message AppManifest {
+  string app_id = 1;
+  string instructions = 2;
+  repeated AppTool tools = 3;
+}
+
+message AppToolRequest {
+  string tool_call_id = 1;
+  string app_mode = 2;
+  string args_json = 3;
+}
+
+message AppToolResponse {
+  string tool_call_id = 1;
+  string model_data = 2;
+  string receipt = 3;
+  string error = 4;
 }
 
 message SandboxLeaseRequest {
@@ -91,6 +125,22 @@ message ExecuteRunRequest {
   WorkspaceBinding workspace = 9;
   string approval_mode = 10; // "ask" | "auto" | "full"
   repeated string plan_steps = 11;
+  repeated AppManifest apps = 12;
+  // Compaction state of the session. History at or before checkpoint.summary_seq is not sent.
+  ContextCheckpoint checkpoint = 13;
+  // Prompt plus output tokens of the session's last model call with this model config; 0 when unknown.
+  int64 last_context_tokens = 14;
+  // Set when the history limits dropped older messages, so the Runtime installs a summary checkpoint.
+  bool history_truncated = 15;
+}
+
+// ContextCheckpoint is a session's persisted compaction boundary. Sequences are message_seq values.
+message ContextCheckpoint {
+  // Messages with seq <= summary_seq are replaced by summary.
+  int64 summary_seq = 1;
+  string summary = 2;
+  // Tool outputs of messages with seq <= mask_seq are omitted from the model context.
+  int64 mask_seq = 3;
 }
 
 message ContextMessage {
@@ -99,6 +149,8 @@ message ContextMessage {
   repeated ContextPart parts = 3;
   // Terminal status of a historical assistant message: completed, failed, cancelled or interrupted.
   string status = 4;
+  // Session message sequence, used to place compaction checkpoints.
+  int64 seq = 5;
 }
 
 message ContextPart {
@@ -113,6 +165,8 @@ message ContextPart {
   string output = 7;
   bool is_error = 8;
   string tool_status = 9;
+  // Set on a user message's app reference; the Runtime discloses that app's preload modes there.
+  string app_id = 10;
 }
 
 message RuntimeEvent {
@@ -134,6 +188,9 @@ message RuntimeEvent {
       SandboxLeaseRequest sandbox_lease_request = 14;
       ToolApprovalRequest tool_approval_request = 15;
       RunPlanStepUpdate plan_step_update = 16;
+      AppToolRequest app_tool_request = 17;
+      // Control frame (runtime_seq 0): the Runtime moved the session's compaction checkpoint.
+      ContextCheckpoint checkpoint = 18;
   }
 }
 

@@ -9,6 +9,7 @@ import (
 
 	"github.com/gin-gonic/gin"
 
+	"github.com/devin/oh-my-workbench/api/internal/domain/appaction"
 	"github.com/devin/oh-my-workbench/api/internal/platform/logging"
 	"github.com/devin/oh-my-workbench/api/internal/repository"
 	agent_router "github.com/devin/oh-my-workbench/api/internal/router/agent"
@@ -32,6 +33,7 @@ import (
 	"github.com/devin/oh-my-workbench/api/internal/shared/response"
 )
 
+// newRouter 复用同一组业务服务，装配受登录保护的 HTTP 和 Agent 入口。
 func newRouter(repos *repository.Store, mailService *mail_service.Service, proxySettings *settings_service.ProxyService, systemSettings *settings_service.SystemService, signingKey string, agentService *agent_service.Service, chatService *agent_chat.Service, workspaceService *workspace_service.Service, assetServices ...*asset_service.Service) (*gin.Engine, error) {
 	accountService := auth_service.NewService(repos, signingKey)
 	accountRouter := auth_router.NewRouter(accountService)
@@ -70,6 +72,10 @@ func newRouter(repos *repository.Store, mailService *mail_service.Service, proxy
 	if err != nil {
 		return nil, err
 	}
+	if len(assetServices) > 0 && assetServices[0] != nil {
+		noteService.SetAttachmentStore(assetServices[0])
+		assetServices[0].SetVerifiers(accountService, noteService)
+	}
 	api.GET("/notes/health", func(c *gin.Context) {
 		if !noteService.Ready() {
 			c.Status(http.StatusServiceUnavailable)
@@ -78,7 +84,16 @@ func newRouter(repos *repository.Store, mailService *mail_service.Service, proxy
 		c.Status(http.StatusNoContent)
 	})
 	note_router.NewRouter(noteService).RegisterRoutes(api.Group("/notes", accountRouter.RequireSession))
-	todoRouter := todo_router.NewRouter(todo_service.NewService(repos))
+	todos := todo_service.NewService(repos)
+	apps := []appaction.App{todos.AgentApp(), mailService.AgentApp()}
+	if len(assetServices) > 0 && assetServices[0] != nil {
+		apps = append(apps, assetServices[0].AgentApp())
+	}
+	apps = append(apps, noteService.AgentApp())
+	if err := chatService.RegisterApps(apps...); err != nil {
+		return nil, err
+	}
+	todoRouter := todo_router.NewRouter(todos)
 	todoRouter.RegisterRoutes(api.Group("/todos", accountRouter.RequireSession))
 	workbench_router.NewRouter(workbench_service.NewService(repos)).RegisterRoutes(api.Group("/workbench", accountRouter.RequireSession))
 	mail_router.NewRouter(mailService).RegisterRoutes(api.Group("/mail", accountRouter.RequireSession))

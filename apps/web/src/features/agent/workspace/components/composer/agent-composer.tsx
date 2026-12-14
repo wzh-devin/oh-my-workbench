@@ -69,14 +69,17 @@ function toMessageAttachments(
   return references.map((ref) =>
     ref.kind === "page"
       ? {
-          kind: "page",
+          kind: ref.appId ? "app" : "page",
+          appId: ref.appId,
           name: ref.name,
           href: ref.href,
         }
       : {
           kind: "file",
           name: ref.name,
-          ...(ref.workspacePath ? { path: ref.workspacePath } : {}),
+          ...(ref.workspacePath
+            ? { path: ref.workspacePath, sha256: ref.sha256 }
+            : {}),
           ...(ref.mediaType ? { mediaType: ref.mediaType } : {}),
           ...(!ref.workspacePath && ref.content ? { content: ref.content } : {}),
           ...(typeof ref.size === "number" ? { size: ref.size } : {}),
@@ -330,6 +333,7 @@ export function AgentComposer({
 }) {
   const {
     active,
+    apps,
     activeRun,
     creating,
     dispatch,
@@ -427,6 +431,7 @@ export function AgentComposer({
               ...ref,
               name: uploaded.name,
               workspacePath: uploaded.path,
+              sha256: uploaded.sha256,
               size: uploaded.size,
               mediaType: uploaded.mediaType || ref.mediaType,
             }
@@ -601,12 +606,14 @@ export function AgentComposer({
               throw new Error("请选择不超过 10 MB 的图片文件")
             const previewUrl = await readFileAsDataUrl(file)
             let workspacePath: string | undefined
+            let sha256: string | undefined
             if (targetWorkspaceId) {
               const uploaded = await workspaceApi.uploadFile(
                 targetWorkspaceId,
                 file
               )
               workspacePath = uploaded.path
+              sha256 = uploaded.sha256
             } else {
               pendingUploadFiles.current.set(refId, file)
             }
@@ -621,6 +628,7 @@ export function AgentComposer({
                 mediaType: file.type,
                 previewUrl,
                 workspacePath,
+                sha256,
                 size: file.size,
               },
             })
@@ -630,12 +638,14 @@ export function AgentComposer({
             if (file.size > MAX_OFFICE_FILE_BYTES)
               throw new Error("请选择不超过 20 MB 的 Office 或 PDF 文件")
             let workspacePath: string | undefined
+            let sha256: string | undefined
             if (targetWorkspaceId) {
               const uploaded = await workspaceApi.uploadFile(
                 targetWorkspaceId,
                 file
               )
               workspacePath = uploaded.path
+              sha256 = uploaded.sha256
             } else {
               pendingUploadFiles.current.set(refId, file)
             }
@@ -649,6 +659,7 @@ export function AgentComposer({
                 content: "",
                 mediaType: file.type || "application/octet-stream",
                 workspacePath,
+                sha256,
                 size: file.size,
               },
             })
@@ -660,12 +671,14 @@ export function AgentComposer({
           if (content.length > 40000 || content.includes("\u0000"))
             throw new Error("请选择不超过 4 万字符的文本文件，或上传支持的图片/Office/PDF 文件")
           let workspacePath: string | undefined
+          let sha256: string | undefined
           if (targetWorkspaceId) {
             const uploaded = await workspaceApi.uploadFile(
               targetWorkspaceId,
               file
             )
             workspacePath = uploaded.path
+            sha256 = uploaded.sha256
           } else {
             pendingUploadFiles.current.set(refId, file)
           }
@@ -679,6 +692,7 @@ export function AgentComposer({
               content,
               mediaType: file.type || "text/plain",
               workspacePath,
+              sha256,
               size: file.size,
             },
           })
@@ -694,7 +708,7 @@ export function AgentComposer({
     )
   }
 
-  /** 选中 @ 候选视图后添加到顶部预览区，并清理正文中的 @查询 触发片段。 */
+  /** 引用经过目录解析的应用，移除输入框里的 @ 查询。 */
   const handleSelectMention = (page: MentionCandidate) => {
     dispatch({
       type: "attach",
@@ -702,6 +716,7 @@ export function AgentComposer({
       reference: {
         id: crypto.randomUUID(),
         kind: "page",
+        appId: page.id,
         name: page.name,
         href: page.href,
       },
@@ -832,9 +847,10 @@ export function AgentComposer({
     }
   }
 
+  /** 键盘选择与 @ 浮层使用同一份候选列表。 */
   const handleTextareaKeyDown = (event: KeyboardEvent<HTMLTextAreaElement>) => {
-    if (mentionOpen && mentionTrigger) {
-      const candidates = filterMentionPages(mentionTrigger.query)
+    if (mentionOpen) {
+      const candidates = filterMentionPages(mentionTrigger?.query ?? "", apps)
       if (event.key === "Escape") {
         event.preventDefault()
         setMentionOpen(false)
@@ -1061,8 +1077,8 @@ export function AgentComposer({
               generating
                 ? "输入引导指令，Enter 加入队列，⌘Enter 立即引导…"
                 : active.messages.length
-                  ? "补充要求，输入 @ 引用视图，或拖入文件…"
-                  : "输入消息，使用 @ 引用视图或上传文件…"
+                  ? "补充要求，输入 @ 引用应用，或拖入文件…"
+                  : "输入消息，使用 @ 引用应用或上传文件…"
             }
           />
 
@@ -1084,6 +1100,7 @@ export function AgentComposer({
                 }}
                 query={mentionTrigger?.query ?? ""}
                 activeIndex={mentionIndex}
+                onActiveIndexChange={setMentionIndex}
                 references={active.references}
                 disabled={atLimit}
                 onSelectPage={handleSelectMention}

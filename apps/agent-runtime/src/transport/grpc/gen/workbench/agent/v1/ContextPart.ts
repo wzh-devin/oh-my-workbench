@@ -11,6 +11,7 @@ export interface ContextPart {
   'output'?: (string);
   'isError'?: (boolean);
   'toolStatus'?: (string);
+  'appId'?: (string);
 }
 
 export interface ContextPart__Output {
@@ -23,4 +24,5 @@ export interface ContextPart__Output {
   'output': (string);
   'isError': (boolean);
   'toolStatus': (string);
+  'appId': (string);
 }

@@ -36,9 +36,20 @@ func (r *AuthSessionRepository) SaveSession(ctx context.Context, value string, u
 	return r.rdb.Set(ctx, authSessionKey(value), payload, auth_domain.SessionDuration).Err()
 }
 
+// SessionUser 查找本次请求携带的登录令牌。
 func (r *AuthSessionRepository) SessionUser(ctx context.Context, value string) (auth_dto.CachedSession, error) {
+	return r.sessionUser(ctx, authSessionKey(value))
+}
+
+// SessionByDigest 允许后台任务复核登录状态而无需保留原始令牌。
+func (r *AuthSessionRepository) SessionByDigest(ctx context.Context, digest string) (auth_dto.CachedSession, error) {
+	return r.sessionUser(ctx, auth_domain.RedisSessionKey+":"+digest)
+}
+
+// sessionUser 从 Redis 读取指定会话，已注销或损坏时拒绝访问。
+func (r *AuthSessionRepository) sessionUser(ctx context.Context, key string) (auth_dto.CachedSession, error) {
 	var user auth_dto.CachedSession
-	cached, err := r.rdb.Get(ctx, authSessionKey(value)).Result()
+	cached, err := r.rdb.Get(ctx, key).Result()
 	if errors.Is(err, redis.Nil) {
 		return user, auth_domain.ErrUnauthorized
 	}

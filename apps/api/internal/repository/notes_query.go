@@ -92,7 +92,7 @@ func NotesRuleSQL(raw json.RawMessage) (string, []any, error) {
 			return "", note_domain.ErrInvalid
 		}
 		field := n.Args[0].Path
-		columns := map[string]string{"title": "n.title", "notebookId": "COALESCE(n.notebook_id::text,'unfiled')", "favorite": "n.favorite", "requiresUnlock": "n.requires_unlock"}
+		columns := map[string]string{"title": "n.title", "notebookId": "COALESCE(n.notebook_id::text,'unfiled')", "favorite": "n.favorite", "requiresUnlock": notesLockedSQL}
 		col, ok := columns[field]
 		if field == "tag" {
 			var v string

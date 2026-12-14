@@ -26,3 +26,14 @@ type SaveEntryRequest struct {
 	Version      int     `json:"version"`
 	LegacyID     *string `json:"legacyId"`
 }
+
+// LockRequest switches the lock of a storage, folder or file; removing a lock needs a verified session.
+type LockRequest struct {
+	Version int  `json:"version"`
+	Locked  bool `json:"locked"`
+}
+
+// UnlockRequest verifies the login password to read locked assets for a short lease.
+type UnlockRequest struct {
+	Password string `json:"password"`
+}

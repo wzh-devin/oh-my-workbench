@@ -25,7 +25,8 @@ import {
   TooltipTrigger,
 } from "@/components/ui/tooltip"
 import { useAgentWorkspace } from "../../hooks/agent-provider"
-import { AGENT_PAGES, type ApprovalMode } from "../../model/agent-state"
+import { AppDirectoryStatus } from "./agent-mention-popover"
+import { type ApprovalMode } from "../../model/agent-state"
 import {
   AGENT_PAGE_ICONS,
   APPROVAL_OPTIONS,
@@ -191,7 +192,9 @@ export function AgentApprovalPicker() {
             </motion.span>
           </AnimatePresence>
         </span>
-        <span className="font-medium">{currentApproval.label}</span>
+        <span className="hidden font-medium whitespace-nowrap sm:inline">
+          {currentApproval.label}
+        </span>
         <ChevronDownIcon aria-hidden="true" className={pickerStyles.chevron} />
       </Menu.Trigger>
 
@@ -269,12 +272,6 @@ export function AgentApprovalPicker() {
   )
 }
 
-const QUICK_VIEWS = Object.entries(AGENT_PAGES).map(([key, page]) => ({
-  id: key,
-  name: page.name,
-  href: page.href,
-}))
-
 /** 草稿可选工作区，已保存会话显示服务器绑定，右侧提供快捷引用。 */
 export function AgentComposerTray() {
   const {
@@ -284,6 +281,7 @@ export function AgentComposerTray() {
     workspaces,
     selectWorkspace,
     workspacesLoading,
+    apps,
   } = useAgentWorkspace()
   if (!active) return null
 
@@ -305,7 +303,8 @@ export function AgentComposerTray() {
       .map((item) => [item.href, item.id])
   )
 
-  const toggleQuickPage = (page: (typeof QUICK_VIEWS)[number]) => {
+  /** 用目录标识切换应用引用，链接只用于站内导航。 */
+  const toggleQuickPage = (page: (typeof apps)[number]) => {
     const existingId = attachedPages.get(page.href)
     if (existingId) {
       dispatch({ type: "detach", id: active.id, referenceId: existingId })
@@ -318,6 +317,7 @@ export function AgentComposerTray() {
       reference: {
         id: crypto.randomUUID(),
         kind: "page",
+        appId: page.id,
         name: page.name,
         href: page.href,
       },
@@ -394,7 +394,8 @@ export function AgentComposerTray() {
       <div className={styles.quickApps}>
         <span className="hidden sm:inline">快捷引用</span>
         <div className={styles.quickAppIcons}>
-          {QUICK_VIEWS.map((view) => {
+          <AppDirectoryStatus />
+          {apps.map((view) => {
             const ViewIcon = AGENT_PAGE_ICONS[view.href] ?? LinkIcon
             const isAttached = attachedPages.has(view.href)
             return (
@@ -418,7 +419,10 @@ export function AgentComposerTray() {
                   <ViewIcon aria-hidden="true" className="size-3.5" />
                 </TooltipTrigger>
                 <TooltipContent side="top">
-                  {isAttached ? `已引用 ${view.name}` : `引用 ${view.name}`}
+                  <span className="block max-w-56">
+                    {isAttached ? `已引用 ${view.name}` : `引用 ${view.name}`} ·{" "}
+                    {view.summary}
+                  </span>
                 </TooltipContent>
               </Tooltip>
             )

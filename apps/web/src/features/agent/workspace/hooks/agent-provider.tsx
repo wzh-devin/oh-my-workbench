@@ -24,7 +24,11 @@ import {
 } from "../model/preview-state"
 import type { AgentRepositoryChanges } from "../model/resources"
 import type { WorkspaceOption } from "../model/composer-options"
-import { chatApi, type SessionSummary } from "../api/chat-api"
+import {
+  chatApi,
+  type SessionSummary,
+  type WorkbenchApp,
+} from "../api/chat-api"
 import {
   workspaceApi,
   type WorkspaceService,
@@ -95,6 +99,32 @@ const useWorkspaceState = () => {
   const [panelOpen, setPanelOpen] = useState(false)
   const [creating, setCreating] = useState(false)
   const [creatingWorkspace, setCreatingWorkspace] = useState(false)
+  const [apps, setApps] = useState<WorkbenchApp[]>([])
+  const [appsError, setAppsError] = useState(false)
+  const [appsLoading, setAppsLoading] = useState(true)
+  const [appsRevision, reloadApps] = useReducer((v: number) => v + 1, 0)
+  useEffect(() => {
+    if (!user) return
+    const controller = new AbortController()
+    void chatApi
+      .apps(controller.signal)
+      .then((result) => {
+        if (!controller.signal.aborted) setApps(result)
+      })
+      .catch(() => {
+        if (!controller.signal.aborted) setAppsError(true)
+      })
+      .finally(() => {
+        if (!controller.signal.aborted) setAppsLoading(false)
+      })
+    return () => controller.abort()
+  }, [user, appsRevision])
+  /** 重新拉取目录，保留会话草稿和文件功能。 */
+  const retryApps = () => {
+    setAppsError(false)
+    setAppsLoading(true)
+    reloadApps()
+  }
   const [workspaces, setWorkspaces] = useState<WorkspaceOption[]>([])
   const [workspaceChoice, selectWorkspace] = useState("")
   const [workspacesLoading, setWorkspacesLoading] = useState(true)
@@ -384,6 +414,10 @@ const useWorkspaceState = () => {
     openChanges,
     openService,
     clearPreview,
+    apps,
+    appsLoading,
+    appsError,
+    retryApps,
     workspaces,
     workspacesLoading,
     workspacesError,

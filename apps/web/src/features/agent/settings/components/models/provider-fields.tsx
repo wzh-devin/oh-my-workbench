@@ -310,6 +310,43 @@ export function ProviderFields({
           )}
         </motion.div>
       </AnimatePresence>
+
+      <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+        {(
+          [
+            ["contextLimit", "默认上下文窗口（token）"],
+            ["outputLimit", "默认最大输出（token）"],
+          ] as const
+        ).map(([key, label]) => {
+          const value = draft[key].trim()
+          const invalid =
+            Boolean(value) &&
+            (!Number.isSafeInteger(Number(value)) ||
+              Number(value) <= 0 ||
+              (key === "outputLimit" &&
+                Boolean(draft.contextLimit.trim()) &&
+                Number(value) > Number(draft.contextLimit)))
+          return (
+            <Field key={key} data-invalid={invalid || undefined}>
+              <FieldLabel htmlFor={`${id}-${key}`}>{label}</FieldLabel>
+              <Input
+                id={`${id}-${key}`}
+                type="number"
+                inputMode="numeric"
+                min={1}
+                step={1}
+                placeholder="未设置"
+                className="tabular-nums"
+                value={draft[key]}
+                aria-invalid={invalid || undefined}
+                onChange={(event) =>
+                  state.updateProvider(key, event.target.value)
+                }
+              />
+            </Field>
+          )
+        })}
+      </div>
     </FieldGroup>
   )
 }

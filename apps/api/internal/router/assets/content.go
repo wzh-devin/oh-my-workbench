@@ -17,7 +17,7 @@ func (h *Router) preview(c *gin.Context) {
 	if !ok {
 		return
 	}
-	value, err := h.service.Preview(c.Request.Context(), auth_router.CurrentUserID(c), id, c.Request.Method == http.MethodPost)
+	value, err := h.service.Preview(c.Request.Context(), auth_router.CurrentUserID(c), id, auth_router.CurrentSessionKey(c), c.Request.Method == http.MethodPost)
 	finish(c, fromPreview(value), err)
 }
 
@@ -28,7 +28,7 @@ func (h *Router) access(c *gin.Context) {
 	if !ok {
 		return
 	}
-	value, err := h.service.AccessContent(c.Request.Context(), auth_router.CurrentUserID(c), id, c.Query("preview") == "1", c.Query("download") == "1")
+	value, err := h.service.AccessContent(c.Request.Context(), auth_router.CurrentUserID(c), id, auth_router.CurrentSessionKey(c), c.Query("preview") == "1", c.Query("download") == "1")
 	finish(c, fromContentAccess(value), err)
 }
 
@@ -38,7 +38,7 @@ func (h *Router) content(c *gin.Context) {
 		return
 	}
 	download := c.Query("download") == "1"
-	content, err := h.service.OpenContent(c.Request.Context(), auth_router.CurrentUserID(c), id, c.Query("preview") == "1", download)
+	content, err := h.service.OpenContent(c.Request.Context(), auth_router.CurrentUserID(c), id, auth_router.CurrentSessionKey(c), c.Query("preview") == "1", download)
 	h.serveContent(c, content, download, err)
 }
 
@@ -56,7 +56,7 @@ func (h *Router) thumbnail(c *gin.Context) {
 	if !ok {
 		return
 	}
-	content, err := h.service.OpenRendition(c.Request.Context(), auth_router.CurrentUserID(c), id, asset_domain.ThumbnailVersion, false)
+	content, err := h.service.OpenRendition(c.Request.Context(), auth_router.CurrentUserID(c), id, "", asset_domain.ThumbnailVersion, false)
 	h.serveContent(c, content, false, err)
 }
 

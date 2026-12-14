@@ -1,6 +1,10 @@
 import type { FilterQuery } from "@/components/reui/filters/filters-types"
 import { matchesQuery } from "@/features/workbench/model/filters"
-import type { Asset, AssetFolder, Workbench } from "@/features/workbench/model/model"
+import type {
+  Asset,
+  AssetFolder,
+  Workbench,
+} from "@/features/workbench/model/model"
 import type { RemoteEntry } from "./model"
 
 export type AssetEntry = (
@@ -8,6 +12,11 @@ export type AssetEntry = (
 ) & {
   thumbnail?: RemoteEntry["thumbnail"]
 }
+
+/** 自身、上级目录或所属存储加锁的条目不能预览、下载，也不显示缩略图。 */
+export const isEntryLocked = (
+  entry: Pick<AssetEntry, "locked" | "inheritedLocked">
+) => !!(entry.locked || entry.inheritedLocked)
 
 export const assetEntries = (data: Workbench): AssetEntry[] => [
   ...data.assetFolders.map((folder) => ({

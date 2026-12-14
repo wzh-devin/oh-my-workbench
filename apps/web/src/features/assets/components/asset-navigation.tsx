@@ -12,7 +12,11 @@ import { ScrollArea } from "@/components/ui/scroll-area"
 import { Skeleton } from "@/components/ui/skeleton"
 import { useSidebar } from "@/components/ui/sidebar"
 import type { Workbench } from "@/features/workbench/model/model"
-import { folderTrail, trashedEntryIds } from "../model/asset-rules"
+import {
+  folderTrail,
+  isEntryLocked,
+  trashedEntryIds,
+} from "../model/asset-rules"
 
 type DirectoryNode = {
   name: string
@@ -20,6 +24,7 @@ type DirectoryNode = {
   connectionId: string
   folderId: string | null
   storage?: boolean
+  locked?: boolean
 }
 
 /** 树节点沿用普通导航行，展开箭头靠右，顶层图标和文字保持对齐。 */
@@ -69,6 +74,7 @@ function AssetDirectoryTree({
       connectionId: source.id,
       folderId: null,
       storage: true,
+      locked: !!source.locked,
     }
   })
   folders.forEach((folder) => {
@@ -77,6 +83,7 @@ function AssetDirectoryTree({
       children: childrenOf(folder.connectionId, folder.id),
       connectionId: folder.connectionId,
       folderId: folder.id,
+      locked: isEntryLocked(folder),
     }
   })
   const selectedId =

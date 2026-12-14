@@ -3,6 +3,7 @@ package agent
 // 模型可用性状态枚举。
 const (
 	ModelStatusReady = "ready"
+	ModelCheckTools  = "tools"
 )
 
 // Run 生命周期状态枚举。
@@ -44,6 +45,13 @@ const (
 const (
 	AttachmentKindFile = "file"
 	AttachmentKindPage = "page"
+	AttachmentKindApp  = "app"
+)
+
+// 工具审批模式。未指定时按请求批准执行。
+const (
+	ApprovalAuto = "auto"
+	ApprovalFull = "full"
 )
 
 // Node Runtime 流式事件类型枚举。
