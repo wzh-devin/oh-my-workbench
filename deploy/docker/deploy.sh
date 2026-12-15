@@ -67,28 +67,45 @@ OMW_HOME_HOST=${OMW_HOME_HOST:-/srv/oh-my-workbench/omw}
 [[ "$OMW_HOME_HOST" == /* ]]
 export OMW_HOME_HOST
 storage_image="${image}-storage"
+# Complete all downloads before stopping the old services for the one-time migration.
+"${compose[@]}" config --quiet
 if [[ "$transport" == registry ]]; then
-  docker pull "$storage_image"
+  "${compose[@]}" pull
+  docker pull "${image}-sandbox"
+else
+  "${compose[@]}" pull docker-socket-proxy
+  docker image inspect "${image}-sandbox" >/dev/null
 fi
+expected_id=$(docker image inspect "$image" --format '{{.Id}}')
+expected_storage_id=$(docker image inspect "${image}-storage" --format '{{.Id}}')
+
 home_tool=(docker run --rm --user 0 --network none --entrypoint /bin/sh -v "$OMW_HOME_HOST:/data/omw" "$storage_image" -ec)
 "${home_tool[@]}" 'install -d -o 1000 -g 1000 -m 0750 /data/omw'
+
+# Verify the storage user can write the same volume that the sandboxes will mount.
+"${compose[@]}" run --rm --no-deps --entrypoint /bin/sh workspace-storage -ec 'test -w /data/omw'
+# Validate persisted database keys before replacing the current application.
+"${compose[@]}" run --rm --no-deps --entrypoint /usr/local/bin/flowly-api app notes-key-check
 
 # One-time move from the legacy workspaces volume. Old volumes stay untouched for rollback.
 legacy_volume=${OMW_WORKSPACES_VOLUME:-oh-my-workbench-workspaces}
 layout_marker=$("${home_tool[@]}" 'test -e /data/omw/.layout-v1 && echo present || true')
 if [[ "$layout_marker" != present ]] && docker volume inspect "$legacy_volume" >/dev/null 2>&1; then
-  "${compose[@]}" stop app workspace-storage || true
+  # Both writers must stop before any workspace is copied.
+  "${compose[@]}" stop app workspace-storage
   legacy_root=$(docker volume inspect "$legacy_volume" --format '{{.Mountpoint}}')
-  docker run --rm --user 0 --network none --entrypoint /bin/sh -v "$legacy_volume:/legacy:ro" -v "$OMW_HOME_HOST:/data/omw" "$storage_image" -ec '
+  # The host mountpoint is root-owned. Collect the copied workspace keys inside the container.
+  legacy_keys=$(docker run --rm --user 0 --network none --entrypoint /bin/sh -v "$legacy_volume:/legacy:ro" -v "$OMW_HOME_HOST:/data/omw" "$storage_image" -ec '
     install -d -o 1000 -g 1000 -m 0750 /data/omw/workspaces /data/omw/state /data/omw/state/jobs
+    # An unused legacy volume leaves the glob unexpanded.
     for dir in /legacy/*/; do
+      test -d "$dir" || continue
       key=$(basename "$dir")
       test ! -e "/data/omw/workspaces/$key" || { echo "target exists: $key" >&2; exit 1; }
       cp -a "$dir" "/data/omw/workspaces/$key"
-    done'
+      printf "%s\n" "$key"
+    done')
   # Job volumes were named after the legacy bind path of each workspace.
-  # The volume mountpoint is root-owned on the host, so the keys are listed from inside a container.
-  legacy_keys=$(docker run --rm --user 0 --network none --entrypoint /bin/sh -v "$legacy_volume:/legacy:ro" "$storage_image" -ec 'for d in /legacy/*/; do basename "$d"; done')
   for key in $legacy_keys; do
     [[ "$key" =~ ^[A-Za-z0-9_-]+$ ]] || continue
     job_volume="omw-jobs-$(printf '%s' "$legacy_root/$key" | sha256sum | cut -d' ' -f1)"
@@ -102,20 +119,6 @@ if [[ "$layout_marker" != present ]]; then
   "${home_tool[@]}" 'touch /data/omw/.layout-v1 && chown 1000:1000 /data/omw/.layout-v1'
 fi
 
-"${compose[@]}" config --quiet
-if [[ "$transport" == registry ]]; then
-  "${compose[@]}" pull
-  docker pull "${image}-sandbox"
-else
-  "${compose[@]}" pull docker-socket-proxy
-  docker image inspect "${image}-sandbox" >/dev/null
-fi
-expected_id=$(docker image inspect "$image" --format '{{.Id}}')
-expected_storage_id=$(docker image inspect "${image}-storage" --format '{{.Id}}')
-# Verify the storage user can write the same volume that the sandboxes will mount.
-"${compose[@]}" run --rm --no-deps --entrypoint /bin/sh workspace-storage -ec 'test -w /data/omw'
-# Validate persisted database keys before replacing the current application.
-"${compose[@]}" run --rm --no-deps --entrypoint /usr/local/bin/flowly-api app notes-key-check
 "${compose[@]}" up -d --no-build --pull never --wait --wait-timeout 180
 
 container=$("${compose[@]}" ps -q app)
