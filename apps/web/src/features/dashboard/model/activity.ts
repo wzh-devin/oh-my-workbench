@@ -27,10 +27,30 @@ export const fromActivityCalendarDate = (date: Date) => {
   return new Date(`${date.getFullYear()}-${month}-${day}T12:00:00+08:00`)
 }
 
-/** 最近七天包含今天；不依赖记录的最新时间或是否存在数据。 */
-export const recentActivityRange = (now: Date): ActivityRange => {
+/** 最近 N 天包含今天；不依赖记录的最新时间或是否存在数据。 */
+export const recentActivityRange = (now: Date, days = 7): ActivityRange => {
+  const span = Math.max(1, Math.floor(days))
   const to = new Date(`${activityDay(now)}T12:00:00+08:00`)
-  return { from: new Date(to.getTime() - 6 * DAY_MS), to }
+  return { from: new Date(to.getTime() - (span - 1) * DAY_MS), to }
+}
+
+/** 按指定天数生成单序列的每日走势点，供 KPI 迷你趋势图使用。 */
+export const recentDailySeries = (
+  counts: Record<string, number>,
+  now: Date,
+  days = 7
+) => {
+  const { from, to } = recentActivityRange(now, days)
+  const start = Date.parse(`${activityDay(from)}T12:00:00+08:00`)
+  const end = Date.parse(`${activityDay(to)}T12:00:00+08:00`)
+  return Array.from({ length: (end - start) / DAY_MS + 1 }, (_, index) => {
+    const date = activityDay(new Date(start + index * DAY_MS))
+    return {
+      date,
+      day: date.slice(5).replace("-", "/"),
+      value: counts[date] ?? 0,
+    }
+  })
 }
 
 /** 在选定区间补齐零值日期，逐日直接查汇总，不遍历业务记录。 */
