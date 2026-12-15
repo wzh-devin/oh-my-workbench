@@ -230,7 +230,8 @@ function ArchivedSessionsPanel() {
           <AlertDialogHeader>
             <AlertDialogTitle>永久删除会话？</AlertDialogTitle>
             <AlertDialogDescription>
-              将永久删除“{deletingSession?.title}”及其所有消息记录，删除后无法恢复。
+              将永久删除“{deletingSession?.title}
+              ”及其所有消息记录，删除后无法恢复。
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>

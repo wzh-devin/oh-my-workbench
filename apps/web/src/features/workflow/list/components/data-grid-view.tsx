@@ -91,7 +91,10 @@ import {
   type WorkflowTabId,
 } from "../model/data"
 import { WorkflowsEmptyState } from "./empty-state"
-import { applyWorkflowFilters, getActiveFilters } from "../model/filter-workflows"
+import {
+  applyWorkflowFilters,
+  getActiveFilters,
+} from "../model/filter-workflows"
 import {
   CalendarClockIcon,
   CheckIcon,

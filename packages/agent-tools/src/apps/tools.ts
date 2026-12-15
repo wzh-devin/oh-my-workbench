@@ -1,6 +1,12 @@
 import { Type, validateToolArguments, type Tool } from "@mariozechner/pi-ai"
 import type { AgentTool } from "@mariozechner/pi-agent-core"
-import { APP_FAILURE, APP_TOOL, type AppFailure } from "./enums.ts"
+import {
+  createFailures,
+  type ActionInvoker,
+  type FailCall,
+} from "../actions.ts"
+import { APP_FAILURE, APP_TOOL } from "../enums.ts"
+import { APP_MESSAGE, APP_NEXT_STEP, loadedAppBlock } from "./messages.ts"
 
 type AppToolDefinition = {
   name: string
@@ -20,12 +26,7 @@ type AppManifest = {
 
 export type AppToolConnection = {
   manifests: AppManifest[]
-  invoke: (
-    toolCallId: string,
-    appMode: string,
-    argsJson: string,
-    signal?: AbortSignal
-  ) => Promise<{ modelData: string; receipt: string }>
+  invoke: ActionInvoker
 }
 
 // Cap schema output per load. Already disclosed modes remain usable throughout the conversation.
@@ -53,7 +54,7 @@ const callParameters = Type.Object(
   { additionalProperties: false }
 )
 
-/** Keep the provider's two tools constant. Only session references can disclose business operations. */
+/** Keep the provider's app tools constant: load_app and call_app always. Only built-in apps the session referenced can disclose operations. */
 export function createAppTools(connection?: AppToolConnection) {
   const apps = new Map(connection?.manifests.map((app) => [app.appId, app]))
   // Keep the policy-filtered catalog distinct from modes the model can execute now.
@@ -69,20 +70,12 @@ export function createAppTools(connection?: AppToolConnection) {
   const hints = new Map<string, { appId: string; modes: string[] }>()
   const disclosed = new Map<string, Tool>()
   const pending = new Map<string, Tool>()
-  /** Failure reasons by tool call, read once when the call ends. */
-  const failures = new Map<string, AppFailure>()
+  const failures = createFailures()
+  const fail: FailCall = failures.fail
 
-  /** Record why a call failed, then fail it with the message the model sees. */
-  function fail(id: string, reason: AppFailure, message: string): never {
-    failures.set(id, reason)
-    throw new Error(message)
-  }
-
-  /** Take the recorded reason of a failed call. A call Pi rejected before execution has none: its arguments failed the schema. */
-  function failureReason(id: string): AppFailure {
-    const reason = failures.get(id) ?? APP_FAILURE.INVALID_ARGUMENTS
-    failures.delete(id)
-    return reason
+  /** Take the recorded reason of a failed call, read once when the call ends. */
+  function failureReason(id: string) {
+    return failures.take(id, APP_FAILURE.INVALID_ARGUMENTS)
   }
 
   /** Project only catalog identifiers, including when Pi emits a start event before validation. */
@@ -180,11 +173,11 @@ export function createAppTools(connection?: AppToolConnection) {
       .filter((tool) => tool.preload || (current && tool.onLoad))
       .map((tool) => tool.appMode)
     const { actions } = disclose(app, modes)
-    return `<loaded_app>${JSON.stringify({
+    return loadedAppBlock({
       appId,
       ...directory(app),
       readyActions: actions,
-    })}</loaded_app>`
+    })
   }
 
   /**
@@ -200,9 +193,7 @@ export function createAppTools(connection?: AppToolConnection) {
         .map((tool) => tool.appMode)
       if (!modes.length) continue
       const { actions } = disclose(app, modes)
-      blocks.push(
-        `<loaded_app>${JSON.stringify({ appId: app.appId, readyActions: actions })}</loaded_app>`
-      )
+      blocks.push(loadedAppBlock({ appId: app.appId, readyActions: actions }))
     }
     return blocks.length ? blocks.join("\n") : undefined
   }
@@ -223,9 +214,10 @@ export function createAppTools(connection?: AppToolConnection) {
     /** Return the directory or selected definitions as tool content, with an identifier-only receipt. */
     async execute(id, args) {
       if (Object.keys(args).length === 0) {
+        const referenced = [...apps.keys()]
         return {
           content: [
-            { type: "text", text: JSON.stringify({ apps: [...apps.keys()] }) },
+            { type: "text", text: JSON.stringify({ apps: referenced }) },
           ],
           details: { receipt: "{}" },
         }
@@ -233,17 +225,10 @@ export function createAppTools(connection?: AppToolConnection) {
       const request = loadArgs(args)
       if (!request) {
         // A referenced app with wrong modes is an argument error; any other appId was never referenced.
-        if (args.appId && apps.has(args.appId))
-          fail(
-            id,
-            APP_FAILURE.INVALID_ARGUMENTS,
-            "Unknown modes for this app. Load the app without modes to list them."
-          )
-        fail(
-          id,
-          APP_FAILURE.UNKNOWN_APP,
-          "This app is not referenced in the conversation. Ask the user to @ it."
-        )
+        const known = args.appId ? apps.get(args.appId) : undefined
+        if (known)
+          fail(id, APP_FAILURE.INVALID_ARGUMENTS, APP_MESSAGE.UNKNOWN_MODES)
+        fail(id, APP_FAILURE.UNKNOWN_APP, APP_MESSAGE.APP_NOT_REFERENCED)
       }
       const app = apps.get(request.appId)!
       const { actions, receipt } = disclose(app, request.modes)
@@ -271,22 +256,14 @@ export function createAppTools(connection?: AppToolConnection) {
       const { appMode, arguments: input } = args
       const entry = catalog.get(appMode)
       if (!entry || !connection)
-        fail(
-          id,
-          APP_FAILURE.UNKNOWN_MODE,
-          "Operation unavailable. Use only modes listed for referenced apps. Ask the user to @ the app if missing."
-        )
+        fail(id, APP_FAILURE.UNKNOWN_MODE, APP_MESSAGE.MODE_UNAVAILABLE)
       const tool = disclosed.get(appMode)
       if (!tool) {
         const { app, definition } = entry
         const request = { appId: app.appId, modes: [appMode] }
         // Never execute guessed arguments. Even a sibling load becomes usable only on the next model request.
         if (pending.has(appMode))
-          fail(
-            id,
-            APP_FAILURE.NOT_LOADED,
-            "Not executed. Read the schema already supplied in this response before calling in the next response."
-          )
+          fail(id, APP_FAILURE.NOT_LOADED, APP_MESSAGE.SCHEMA_IN_THIS_RESPONSE)
         if (definition.readOnly && hints.size < MAX_MODES_PER_LOAD) {
           hints.set(id, request)
           const { actions } = disclose(app, request.modes)
@@ -297,7 +274,7 @@ export function createAppTools(connection?: AppToolConnection) {
               executed: false,
               appId: app.appId,
               readyActions: actions,
-              next: "Use this schema to call the read operation in your next response if still needed.",
+              next: APP_NEXT_STEP.USE_HINTED_SCHEMA,
             })
           )
         }
@@ -307,7 +284,7 @@ export function createAppTools(connection?: AppToolConnection) {
           JSON.stringify({
             executed: false,
             load_app: request,
-            next: "Call load_app with these parameters, wait for the schema, then call separately.",
+            next: APP_NEXT_STEP.LOAD_FIRST,
           })
         )
       }

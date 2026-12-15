@@ -33,7 +33,10 @@ import {
   RecordsGrid,
   type RecordColumn,
 } from "@/features/workbench/components/records-grid"
-import { refreshConnection, useWorkbench } from "@/features/workbench/model/store"
+import {
+  refreshConnection,
+  useWorkbench,
+} from "@/features/workbench/model/store"
 import { StatCard, SegmentBar } from "./stat-cards"
 import { SectionHeader } from "./section-header"
 import { WorkbenchActivity } from "./workbench-activity"

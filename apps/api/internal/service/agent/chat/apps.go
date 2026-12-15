@@ -18,6 +18,7 @@ import (
 	"github.com/devin/oh-my-workbench/api/internal/domain/appaction"
 	auth_domain "github.com/devin/oh-my-workbench/api/internal/domain/auth"
 	agent_dto "github.com/devin/oh-my-workbench/api/internal/domain/dto/agent"
+	plugin_domain "github.com/devin/oh-my-workbench/api/internal/domain/plugin"
 	agent_req "github.com/devin/oh-my-workbench/api/internal/domain/req/agent"
 	"github.com/devin/oh-my-workbench/api/internal/repository"
 	"github.com/devin/oh-my-workbench/api/internal/shared/jsonconfig"
@@ -30,7 +31,7 @@ func (s *Service) RegisterApps(apps ...appaction.App) error {
 	validMode := regexp.MustCompile(`^[a-z][a-z0-9]*\.[a-z][a-z0-9_]*$`)
 	seen := map[string]bool{appaction.LoadMode: true}
 	for _, app := range apps {
-		if !valid.MatchString(app.ID) || app.Name == "" || app.Summary == "" || app.Instructions == "" || !validHref.MatchString(app.Href) || len(app.Actions) == 0 || seen[app.ID] || seen[app.Href] {
+		if plugin_domain.IsExtensionID(app.ID) || !valid.MatchString(app.ID) || app.Name == "" || app.Summary == "" || app.Instructions == "" || !validHref.MatchString(app.Href) || len(app.Actions) == 0 || seen[app.ID] || seen[app.Href] {
 			return fmt.Errorf("invalid workbench app %q", app.ID)
 		}
 		seen[app.ID], seen[app.Href] = true, true
@@ -62,11 +63,25 @@ func (s *Service) Apps() []appaction.App {
 	return s.apps
 }
 
-// resolveApps 只信任服务端的应用名称和用途，并兼容旧版精确站内链接。
-func (s *Service) resolveApps(attachments []agent_req.MessageAttachmentRequest) error {
+// resolveApps 只信任服务端的应用名称和用途，并兼容旧版精确站内链接。外部技能与 MCP 只能按当前可用的 ID 引用。
+func (s *Service) resolveApps(ctx context.Context, attachments []agent_req.MessageAttachmentRequest) error {
 	for idx := range attachments {
 		ref := &attachments[idx]
 		if ref.Kind != agent_domain.AttachmentKindApp && ref.Kind != agent_domain.AttachmentKindPage {
+			continue
+		}
+		if ref.Kind == agent_domain.AttachmentKindApp && plugin_domain.IsExtensionID(ref.AppID) {
+			if s.extensions == nil {
+				return agent_domain.ErrSessionInvalid
+			}
+			name, err := s.extensions.ExtensionName(ctx, ref.AppID)
+			if errors.Is(err, plugin_domain.ErrNotFound) {
+				return agent_domain.ErrSessionInvalid
+			}
+			if err != nil {
+				return err
+			}
+			ref.Name, ref.Href = name, "/agent/settings/plugins?ext="+ref.AppID
 			continue
 		}
 		found := false
@@ -152,21 +167,44 @@ func pendingFiles(messages []agent_dto.ContextMessage, uploads map[string]bool) 
 	return "", nil
 }
 
-// bindAppTools rebuilds the executable policy for this run from the session's app IDs, never from model text.
-func (s *Service) bindAppTools(run *agent_dto.RunInput, input agent_req.SendMessageRequest, selected map[string]bool) {
-	if len(selected) == 0 || !slices.Contains(run.Model.Checks, agent_domain.ModelCheckTools) {
+// bindAppTools rebuilds the executable policy for this run, never from model text: the built-in apps the session
+// referenced, every installed skill and every available MCP server. Apps, skills and MCP servers reach the model
+// through separate manifests, but each action runs through the same grant, approval and execution path below.
+func (s *Service) bindAppTools(run *agent_dto.RunInput, input agent_req.SendMessageRequest, skills []appaction.Skill, servers []appaction.MCPServer, selected map[string]bool) {
+	if !slices.Contains(run.Model.Checks, agent_domain.ModelCheckTools) {
 		return
 	}
 	actions := map[string]appaction.Action{}
 	uploads := map[string]bool{}
+	for _, skill := range skills {
+		actions[skill.Read.AppMode] = skill.Read
+		run.Skills = append(run.Skills, agent_dto.SkillManifest{
+			ID: skill.ID, Name: skill.Name, Description: skill.Description, Source: skill.Source, Version: skill.Version,
+			Digest: skill.Digest, Dir: skill.Dir, Instructions: skill.Instructions, Files: skill.Files,
+			ReadMode: skill.Read.AppMode, Referenced: selected[skill.ID],
+		})
+	}
+	for _, server := range servers {
+		manifest := agent_dto.MCPServerManifest{ID: server.ID, Name: server.Name, Host: server.Host, Source: server.Source}
+		for _, action := range server.Tools {
+			if run.PlanMode && action.Effect != appaction.Read {
+				continue
+			}
+			actions[action.AppMode] = action
+			manifest.Tools = append(manifest.Tools, agent_dto.MCPTool{
+				Name: strings.TrimPrefix(action.AppMode, server.ID+"."), AppMode: action.AppMode, Description: action.Description,
+				ParametersJSON: action.Schema, ReadOnly: action.Effect == appaction.Read,
+			})
+		}
+		if len(manifest.Tools) > 0 {
+			run.MCPServers = append(run.MCPServers, manifest)
+		}
+	}
 	for _, app := range s.apps {
 		if !selected[app.ID] {
 			continue
 		}
 		manifest := agent_dto.AppManifest{AppID: app.ID, Instructions: app.Instructions}
-		if run.PlanMode {
-			manifest.Instructions = "Read-only planning. Only the listed modes are available."
-		}
 		for _, action := range app.Actions {
 			if run.PlanMode && action.Effect != appaction.Read {
 				continue

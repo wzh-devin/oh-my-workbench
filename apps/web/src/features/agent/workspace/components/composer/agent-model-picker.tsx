@@ -144,7 +144,11 @@ export function AgentModelPicker() {
     for (const model of models) pushIfValid(model.id)
 
     // 4. 若当前选中项不在槽位中（例如初始加载了一个外部会话模型），替换末位展示
-    if (selectedId && validIds.has(selectedId) && !picked.includes(selectedId)) {
+    if (
+      selectedId &&
+      validIds.has(selectedId) &&
+      !picked.includes(selectedId)
+    ) {
       if (picked.length < MAX_FEATURED_MODELS) picked.push(selectedId)
       else picked[MAX_FEATURED_MODELS - 1] = selectedId
     }

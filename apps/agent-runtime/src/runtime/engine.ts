@@ -65,7 +65,11 @@ function toTerminalEvent(result: RunResult): TerminalRunEvent {
 /** 期限到达与用户取消分别发布，保留准确的终态原因。 */
 function abortedResult(signal: AbortSignal): RunResult {
   return signal.reason === RUN_ABORT_REASON.DEADLINE
-    ? { status: RUN_RESULT_STATUS.FAILED, code: RUN_FAILURE_CODE.TIMEOUT, message: "执行超时" }
+    ? {
+        status: RUN_RESULT_STATUS.FAILED,
+        code: RUN_FAILURE_CODE.TIMEOUT,
+        message: "执行超时",
+      }
     : { status: RUN_RESULT_STATUS.CANCELLED }
 }
 
@@ -160,7 +164,10 @@ export function createAgentRuntime(
             controller.abort(RUN_ABORT_REASON.DEADLINE)
             return
           }
-          timer = setTimeout(scheduleDeadline, Math.min(remaining, 2_147_483_647))
+          timer = setTimeout(
+            scheduleDeadline,
+            Math.min(remaining, 2_147_483_647)
+          )
           timer.unref()
         }
         scheduleDeadline()

@@ -138,8 +138,7 @@ export function UnlockDialog({
 
   const resolvedTitle = title ?? (protect ? "为笔记加锁" : "解锁受保护内容")
   const HeaderIcon = protect ? LockIcon : ShieldCheckIcon
-  const activeMethod =
-    passkey === "enabled" ? method : UNLOCK_METHOD.PASSWORD
+  const activeMethod = passkey === "enabled" ? method : UNLOCK_METHOD.PASSWORD
 
   return (
     <Dialog
@@ -263,7 +262,7 @@ export function UnlockDialog({
                   exit={{ opacity: 0, x: -6 }}
                   transition={ALERT_REVEAL}
                   onClick={() => void verify(UNLOCK_METHOD.PASSKEY)}
-                  className="flex w-full flex-col items-center justify-center gap-2 rounded-xl border border-dashed border-border bg-muted/25 py-6 text-foreground transition-[color,background-color,border-color,scale] outline-none active:scale-[0.99] hover:border-foreground/30 hover:bg-muted/45 focus-visible:ring-2 focus-visible:ring-ring disabled:pointer-events-none disabled:opacity-60 motion-reduce:transition-none"
+                  className="flex w-full flex-col items-center justify-center gap-2 rounded-xl border border-dashed border-border bg-muted/25 py-6 text-foreground transition-[color,background-color,border-color,scale] outline-none hover:border-foreground/30 hover:bg-muted/45 focus-visible:ring-2 focus-visible:ring-ring active:scale-[0.99] disabled:pointer-events-none disabled:opacity-60 motion-reduce:transition-none"
                 >
                   {busy === UNLOCK_METHOD.PASSKEY ? (
                     <Spinner className="size-6" />
@@ -316,7 +315,10 @@ export function UnlockDialog({
                           onClick={() => setShowPassword((prev) => !prev)}
                         >
                           {showPassword ? (
-                            <EyeOffIcon className="size-3.5" aria-hidden="true" />
+                            <EyeOffIcon
+                              className="size-3.5"
+                              aria-hidden="true"
+                            />
                           ) : (
                             <EyeIcon className="size-3.5" aria-hidden="true" />
                           )}
@@ -360,8 +362,7 @@ export function UnlockDialog({
               type="submit"
               size="sm"
               disabled={
-                !!busy ||
-                (activeMethod === UNLOCK_METHOD.PASSWORD && !password)
+                !!busy || (activeMethod === UNLOCK_METHOD.PASSWORD && !password)
               }
             >
               {busy ? (
@@ -373,11 +374,7 @@ export function UnlockDialog({
               ) : (
                 <LockOpenIcon className="size-3.5" aria-hidden="true" />
               )}
-              {busy
-                ? "验证中…"
-                : protect
-                  ? "加锁"
-                  : "解锁"}
+              {busy ? "验证中…" : protect ? "加锁" : "解锁"}
             </Button>
           </DialogFooter>
         </form>

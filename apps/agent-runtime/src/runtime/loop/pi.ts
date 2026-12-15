@@ -27,7 +27,6 @@ import {
   buildPiContext,
   ContextTooLargeError,
   estimateTokens,
-  summaryBlock,
   summaryMessages,
 } from "../context.ts"
 import {
@@ -37,16 +36,20 @@ import {
 } from "../compaction.ts"
 import {
   appendApprovedPlanSteps,
-  buildSystemPrompt,
   COMPACTION_PROMPT,
-  SYSTEM_PROMPT,
-} from "../../prompt/templates.ts"
+  composeSystemPrompt,
+  summaryBlock,
+} from "../../prompt/index.ts"
 import { Agent, type ThinkingLevel } from "@mariozechner/pi-agent-core"
 import { APP_FAILURE, APP_RECEIPT_STATUS } from "@workbench/agent-tools/enums"
 import {
   APP_TOOL,
   createAppTools,
+  createMcpTools,
+  createSkillTools,
   createWorkspaceTools,
+  MCP_TOOL,
+  SKILL_TOOL,
   PLAN_TOOL_NAME,
   updatePlan,
   WORKSPACE_TOOL_NAME,
@@ -203,8 +206,7 @@ function resolvePiModel(input: RunInput) {
         ? 32_000
         : 0
   // An undeclared window is unknown (0). Never trim history or report usage against a guessed window.
-  const contextWindow =
-    typeof limits.context === "number" ? limits.context : 0
+  const contextWindow = typeof limits.context === "number" ? limits.context : 0
 
   const baseUrl = adapter.resolvePiBaseUrl
     ? adapter.resolvePiBaseUrl(connection.baseUrl)
@@ -323,6 +325,10 @@ export const executePiLoop: RunLoopExecutor = async (input, signal, emit) => {
   // A tools-capable conversation always has exactly the same two app schemas, even before its first mention.
   const supportsTools = input.model.checks.includes("tools")
   const apps = supportsTools ? createAppTools(input.apps) : undefined
+  // Skills and MCP servers have their own tools; each is offered only when something is installed or granted.
+  const skills =
+    supportsTools && input.skills ? createSkillTools(input.skills) : undefined
+  const mcp = supportsTools && input.mcp ? createMcpTools(input.mcp) : undefined
   const approvedSteps = input.planMode ? [] : (input.planSteps ?? [])
   const workspaceNames = new Set(tools.map((tool) => tool.name))
   if (approvedSteps.length > 0) {
@@ -336,14 +342,33 @@ export const executePiLoop: RunLoopExecutor = async (input, signal, emit) => {
       })
     )
   }
-  const systemPrompt = buildSystemPrompt({
-    workspaceReady: workspaceNames.size > 0,
-    planMode: input.planMode,
+  const promptModes = {
+    appTools: Boolean(apps),
+    planMode: Boolean(input.planMode),
     hasPlanProgressTool: approvedSteps.length > 0,
+    skills: skills
+      ? (input.skills?.skills ?? []).map((skill) => ({
+          id: skill.skillId,
+          name: skill.name,
+          description: skill.description,
+        }))
+      : [],
+    mcpMode: mcp?.mode,
+    mcpServers: mcp?.servers ?? [],
+  }
+  // The full prompt this run can reach, used for the token reserve and the agent's initial state.
+  const systemPrompt = composeSystemPrompt({
+    ...promptModes,
+    workspaceReady: workspaceNames.size > 0,
   })
-  // App definitions are tool results, so reserve only the fixed interfaces in the provider prefix.
+  // App definitions are tool results, so reserve only the interfaces in the provider prefix.
   let reservedTokens = estimateTokens(systemPrompt)
-  for (const tool of [...tools, ...(apps ? [apps.load, apps.call] : [])]) {
+  const appInterfaces = [
+    ...(apps ? [apps.load, apps.call] : []),
+    ...(skills ? [skills.load] : []),
+    ...(mcp?.tools ?? []),
+  ]
+  for (const tool of [...tools, ...appInterfaces]) {
     reservedTokens += estimateTokens(
       tool.name + tool.description + JSON.stringify(tool.parameters)
     )
@@ -378,7 +403,9 @@ export const executePiLoop: RunLoopExecutor = async (input, signal, emit) => {
       model,
       {
         systemPrompt: COMPACTION_PROMPT,
-        messages: [{ role: "user", content: transcript, timestamp: Date.now() }],
+        messages: [
+          { role: "user", content: transcript, timestamp: Date.now() },
+        ],
       },
       {
         ...requestOptions,
@@ -391,7 +418,11 @@ export const executePiLoop: RunLoopExecutor = async (input, signal, emit) => {
       .flatMap((block) => (block.type === "text" ? [block.text] : []))
       .join("")
       .trim()
-    if (reply.stopReason === "error" || reply.stopReason === "aborted" || !text) {
+    if (
+      reply.stopReason === "error" ||
+      reply.stopReason === "aborted" ||
+      !text
+    ) {
       console.warn("[agent-runtime] context summary failed", {
         modelId: model.id,
         stopReason: reply.stopReason,
@@ -401,13 +432,16 @@ export const executePiLoop: RunLoopExecutor = async (input, signal, emit) => {
     }
     return text
   }
-  /** 摘要轮固定预加载会话引用过的全部应用：它们首次被提及的消息可能已被摘要替代。 */
+  /** 摘要轮固定预加载会话引用过的全部应用与技能：它们首次被提及的消息可能已被摘要替代。 */
   const decorateSummary = (summary: string) =>
     [
       summaryBlock(summary),
       ...(apps && input.apps
-        ? input.apps.manifests.flatMap((manifest) => apps.preload(manifest.appId) ?? [])
+        ? input.apps.manifests.flatMap(
+            (manifest) => apps.preload(manifest.appId) ?? []
+          )
         : []),
+      ...(skills?.referenced.flatMap((id) => skills.preload(id) ?? []) ?? []),
     ].join("\n")
 
   const current = input.context.at(-1)
@@ -421,7 +455,8 @@ export const executePiLoop: RunLoopExecutor = async (input, signal, emit) => {
     historyTruncated: input.historyTruncated ?? false,
     summarize,
     save: input.saveCheckpoint,
-    renderSummary: (summary) => summaryMessages(decorateSummary(summary), model),
+    renderSummary: (summary) =>
+      summaryMessages(decorateSummary(summary), model),
   })
   try {
     await compactor.prepare(signal)
@@ -444,11 +479,17 @@ export const executePiLoop: RunLoopExecutor = async (input, signal, emit) => {
   const summaryText = compactor.checkpoint.summary
     ? decorateSummary(compactor.checkpoint.summary)
     : undefined
-  if (apps && input.apps) {
+  if (apps) {
     // Restore load results and read-only hints in the transcript. Leave stored receipts and SSE untouched.
-    // One chronological pass also preloads each app at its first visible mention, before any later load restores it.
+    // One chronological pass also preloads each app or skill at its first visible mention, before any later load
+    // restores it.
     const mentioned = new Set<string>(
-      summaryText ? input.apps.manifests.map((manifest) => manifest.appId) : []
+      summaryText
+        ? [
+            ...(input.apps?.manifests.map((manifest) => manifest.appId) ?? []),
+            ...(skills?.referenced ?? []),
+          ]
+        : []
     )
     input = {
       ...input,
@@ -457,7 +498,9 @@ export const executePiLoop: RunLoopExecutor = async (input, signal, emit) => {
           const parts = message.parts.map((part) => {
             if (!part.appId || mentioned.has(part.appId)) return part
             mentioned.add(part.appId)
-            const block = apps.preload(part.appId, message === current)
+            const block = skills?.has(part.appId)
+              ? skills.preload(part.appId)
+              : apps.preload(part.appId, message === current)
             return block ? { ...part, text: `${part.text}\n${block}` } : part
           })
           return { ...message, parts }
@@ -468,6 +511,16 @@ export const executePiLoop: RunLoopExecutor = async (input, signal, emit) => {
             const hint = apps.restore(part.output, true)
             return hint ? { ...part, output: hint.output } : part
           }
+          const completed =
+            !part.isError &&
+            part.toolStatus === RUN_CONTEXT_STATUS.COMPLETED &&
+            part.output
+          // A loaded skill keeps its instructions on later turns; one no longer installed drops its output.
+          if (part.toolName === SKILL_TOOL.LOAD && completed)
+            return { ...part, output: skills?.restore(part.output!) }
+          // Search results keep the schemas of tools still granted.
+          if (part.toolName === MCP_TOOL.SEARCH && completed)
+            return { ...part, output: mcp?.restore(part.output!) }
           if (
             part.toolName !== APP_TOOL.LOAD ||
             part.isError ||
@@ -542,7 +595,7 @@ export const executePiLoop: RunLoopExecutor = async (input, signal, emit) => {
       },
     })
   }
-  if (apps) tools.unshift(apps.load, apps.call)
+  if (apps) tools.unshift(...appInterfaces)
   let offered = new Set<string>()
   const { messages, prompt } = buildPiContext(input, model, summaryText)
   // Pi wraps a new prompt in a content array. Keep that representation when replaying it on later turns.
@@ -605,7 +658,10 @@ export const executePiLoop: RunLoopExecutor = async (input, signal, emit) => {
       context = {
         ...context,
         tools: visible,
-        systemPrompt: workspaceReady ? systemPrompt : SYSTEM_PROMPT,
+        systemPrompt: composeSystemPrompt({
+          ...promptModes,
+          workspaceReady: workspaceReady && workspaceNames.size > 0,
+        }),
       }
       streamTimedOut = false
       const watchdog = createStreamIdleWatchdog(
@@ -676,6 +732,14 @@ export const executePiLoop: RunLoopExecutor = async (input, signal, emit) => {
       (event.toolName === APP_TOOL.LOAD ||
         event.toolName === APP_TOOL.CALL ||
         event.toolName.startsWith(APP_TOOL.PREFIX))
+    const skillTool = "toolName" in event && event.toolName === SKILL_TOOL.LOAD
+    const mcpTool =
+      "toolName" in event &&
+      (event.toolName === MCP_TOOL.SEARCH ||
+        event.toolName === MCP_TOOL.CALL ||
+        event.toolName.startsWith(MCP_TOOL.PREFIX))
+    // App, skill and MCP calls store receipts and failure categories, never business arguments or results.
+    const actionTool = appTool || skillTool || mcpTool
     if (event.type === "tool_execution_start") {
       // Pi publishes start before validation. Only known identifiers may enter SSE, never raw business arguments.
       let toolName = event.toolName
@@ -685,6 +749,10 @@ export const executePiLoop: RunLoopExecutor = async (input, signal, emit) => {
           appMode: APP_TOOL.LOAD_MODE,
           ...apps?.loadArgs(event.args),
         })
+      } else if (skillTool) {
+        argsJson = JSON.stringify(skills?.loadArgs(event.args) ?? {})
+      } else if (mcpTool) {
+        argsJson = JSON.stringify(mcp?.callArgs(toolName, event.args) ?? {})
       } else if (toolName === APP_TOOL.CALL) {
         const mode = event.args?.appMode
         const action = apps?.catalog.get(mode)
@@ -704,7 +772,7 @@ export const executePiLoop: RunLoopExecutor = async (input, signal, emit) => {
           argsJson = "{}"
         }
       } else {
-        argsJson = appTool ? "{}" : JSON.stringify(event.args ?? {})
+        argsJson = actionTool ? "{}" : JSON.stringify(event.args ?? {})
       }
       await emit({
         type: RUN_EVENT_TYPE.TOOL_START,
@@ -730,10 +798,15 @@ export const executePiLoop: RunLoopExecutor = async (input, signal, emit) => {
     if (event.type === "tool_execution_end") {
       const call = appCalls.get(event.toolCallId)
       appCalls.delete(event.toolCallId)
-      const reason =
-        appTool && event.isError
+      const reason = !event.isError
+        ? undefined
+        : appTool
           ? apps?.failureReason(event.toolCallId)
-          : undefined
+          : skillTool
+            ? skills?.failureReason(event.toolCallId)
+            : mcpTool
+              ? mcp?.failureReason(event.toolCallId)
+              : undefined
       if (call) {
         if (reason === APP_FAILURE.NOT_LOADED) {
           blocked.set(call.mode, { id: event.toolCallId, input: call.input })
@@ -757,7 +830,7 @@ export const executePiLoop: RunLoopExecutor = async (input, signal, emit) => {
         toolName: call?.name ?? event.toolName,
         // Persist terminal text for the UI; Pi receives the bounded job receipt and replay cursor.
         // Keep diagnostics independent of the model-facing error, which may contain a schema or input.
-        output: appTool
+        output: actionTool
           ? event.isError
             ? JSON.stringify({
                 status: APP_RECEIPT_STATUS.FAILED,
@@ -838,6 +911,13 @@ export const executePiLoop: RunLoopExecutor = async (input, signal, emit) => {
       final.stopReason === "error" ||
       final.stopReason === "aborted"
     ) {
+      // The user sees a fixed message; keep the provider's reason in the runtime log for diagnosis.
+      console.warn("[agent-runtime] model call failed", {
+        modelId: model.id,
+        api: model.api,
+        stopReason: final?.stopReason,
+        error: final?.errorMessage,
+      })
       return {
         status: RUN_RESULT_STATUS.FAILED,
         code: RUN_FAILURE_CODE.UPSTREAM_ERROR,

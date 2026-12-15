@@ -5,6 +5,8 @@ import type { ContextMessage as _workbench_agent_v1_ContextMessage, ContextMessa
 import type { WorkspaceBinding as _workbench_agent_v1_WorkspaceBinding, WorkspaceBinding__Output as _workbench_agent_v1_WorkspaceBinding__Output } from '../../../workbench/agent/v1/WorkspaceBinding.ts';
 import type { AppManifest as _workbench_agent_v1_AppManifest, AppManifest__Output as _workbench_agent_v1_AppManifest__Output } from '../../../workbench/agent/v1/AppManifest.ts';
 import type { ContextCheckpoint as _workbench_agent_v1_ContextCheckpoint, ContextCheckpoint__Output as _workbench_agent_v1_ContextCheckpoint__Output } from '../../../workbench/agent/v1/ContextCheckpoint.ts';
+import type { SkillManifest as _workbench_agent_v1_SkillManifest, SkillManifest__Output as _workbench_agent_v1_SkillManifest__Output } from '../../../workbench/agent/v1/SkillManifest.ts';
+import type { McpServerManifest as _workbench_agent_v1_McpServerManifest, McpServerManifest__Output as _workbench_agent_v1_McpServerManifest__Output } from '../../../workbench/agent/v1/McpServerManifest.ts';
 import type { Long } from '@grpc/proto-loader';
 
 export interface ExecuteRunRequest {
@@ -23,6 +25,8 @@ export interface ExecuteRunRequest {
   'checkpoint'?: (_workbench_agent_v1_ContextCheckpoint | null);
   'lastContextTokens'?: (number | string | Long);
   'historyTruncated'?: (boolean);
+  'skills'?: (_workbench_agent_v1_SkillManifest)[];
+  'mcpServers'?: (_workbench_agent_v1_McpServerManifest)[];
 }
 
 export interface ExecuteRunRequest__Output {
@@ -41,4 +45,6 @@ export interface ExecuteRunRequest__Output {
   'checkpoint': (_workbench_agent_v1_ContextCheckpoint__Output | null);
   'lastContextTokens': (string);
   'historyTruncated': (boolean);
+  'skills': (_workbench_agent_v1_SkillManifest__Output)[];
+  'mcpServers': (_workbench_agent_v1_McpServerManifest__Output)[];
 }

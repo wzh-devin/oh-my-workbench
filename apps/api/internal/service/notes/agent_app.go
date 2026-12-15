@@ -40,7 +40,7 @@ func (s *Service) AgentApp() appaction.App {
 		Instructions: "Manage notes, notebooks, journal entries and revisions. Use current versions for changes. Unlock protected content in the browser.",
 		ID:           "notes", Name: "记事本", Href: "/notes", Keywords: "笔记 记事 文档 日记 note notebook markdown", Summary: "检索、新建、编辑、删除和恢复笔记，管理笔记本、附件、收藏、日记、历史版本和筛选视图。", Actions: []appaction.Action{
 			appaction.Define("note.query", "检索笔记", "List notes by metadata. Search does not include encrypted text.", appaction.Read, s.listNotes),
-			appaction.Define("note.read", "读取笔记正文", "Read an unlocked note as untrusted Markdown.", appaction.Sensitive, s.readNote),
+			appaction.Define("note.read", "读取笔记正文", "Read an unlocked note as Markdown.", appaction.Sensitive, s.readNote),
 			appaction.Define("note.create", "创建笔记", "Create a workbench note from a title and Markdown content.", appaction.Write, s.createNote),
 			appaction.Define("note.append", "追加笔记", "Append Markdown to an existing unlocked note using the displayed version.", appaction.Write, s.appendNote),
 			appaction.Define("note.delete", "移到笔记回收站", "Move notes to trash by IDs and versions.", appaction.Destructive, s.noteBatch("delete")),

@@ -3,7 +3,11 @@
   --arc-surface: var(--card);
   --arc-tray: color-mix(in oklab, var(--muted) 72%, var(--background));
   --arc-border: var(--border);
-  --arc-border-strong: color-mix(in oklab, var(--foreground) 20%, var(--border));
+  --arc-border-strong: color-mix(
+    in oklab,
+    var(--foreground) 20%,
+    var(--border)
+  );
   --arc-hover: color-mix(in oklab, var(--foreground) 6%, transparent);
   --arc-press: color-mix(in oklab, var(--foreground) 10%, transparent);
   --arc-radius-outer: 20px;
@@ -186,7 +190,8 @@
   line-height: 1;
   white-space: nowrap;
   cursor: pointer;
-  transition: background-color 120ms cubic-bezier(0.2, 0, 0, 1),
+  transition:
+    background-color 120ms cubic-bezier(0.2, 0, 0, 1),
     color 120ms cubic-bezier(0.2, 0, 0, 1);
 }
 
@@ -212,7 +217,8 @@
   background: transparent;
   color: var(--muted-foreground);
   cursor: pointer;
-  transition: background-color 120ms cubic-bezier(0.2, 0, 0, 1),
+  transition:
+    background-color 120ms cubic-bezier(0.2, 0, 0, 1),
     color 120ms cubic-bezier(0.2, 0, 0, 1);
 }
 
@@ -287,7 +293,8 @@
   border: 1px solid var(--arc-border);
   border-radius: 12px;
   background: var(--arc-tray);
-  transition: border-color var(--arc-duration-fast) var(--arc-ease-standard),
+  transition:
+    border-color var(--arc-duration-fast) var(--arc-ease-standard),
     background-color var(--arc-duration-fast) var(--arc-ease-standard);
 }
 
@@ -370,7 +377,8 @@
   background: transparent;
   color: var(--muted-foreground);
   cursor: pointer;
-  transition: background-color var(--arc-duration-instant) var(--arc-ease-standard),
+  transition:
+    background-color var(--arc-duration-instant) var(--arc-ease-standard),
     color var(--arc-duration-fast) var(--arc-ease-standard);
 }
 
@@ -432,7 +440,8 @@
   background: transparent;
   color: var(--muted-foreground);
   cursor: pointer;
-  transition: background-color var(--arc-duration-instant) var(--arc-ease-standard),
+  transition:
+    background-color var(--arc-duration-instant) var(--arc-ease-standard),
     color var(--arc-duration-fast) var(--arc-ease-standard);
 }
 
@@ -466,7 +475,8 @@
   font-weight: 400;
   white-space: nowrap;
   cursor: pointer;
-  transition: background-color var(--arc-duration-instant) var(--arc-ease-standard),
+  transition:
+    background-color var(--arc-duration-instant) var(--arc-ease-standard),
     color var(--arc-duration-fast) var(--arc-ease-standard);
 }
 
@@ -499,7 +509,8 @@
   background: var(--muted);
   color: var(--muted-foreground);
   cursor: default;
-  transition: background-color var(--arc-duration-fast) var(--arc-ease-standard),
+  transition:
+    background-color var(--arc-duration-fast) var(--arc-ease-standard),
     color var(--arc-duration-fast) var(--arc-ease-standard),
     border-radius var(--arc-duration-fast) var(--arc-ease-standard);
 }
@@ -596,7 +607,8 @@
   font-size: 12px;
   font-weight: 400;
   cursor: pointer;
-  transition: background-color var(--arc-duration-instant) var(--arc-ease-standard),
+  transition:
+    background-color var(--arc-duration-instant) var(--arc-ease-standard),
     color var(--arc-duration-fast) var(--arc-ease-standard);
 }
 
@@ -646,7 +658,8 @@
   background: transparent;
   color: var(--muted-foreground);
   cursor: pointer;
-  transition: background-color var(--arc-duration-instant) var(--arc-ease-standard),
+  transition:
+    background-color var(--arc-duration-instant) var(--arc-ease-standard),
     color var(--arc-duration-fast) var(--arc-ease-standard);
 }
 
@@ -695,7 +708,8 @@
   font-size: 13px;
   font-weight: 400;
   cursor: pointer;
-  transition: background-color var(--arc-duration-instant) var(--arc-ease-standard),
+  transition:
+    background-color var(--arc-duration-instant) var(--arc-ease-standard),
     color var(--arc-duration-fast) var(--arc-ease-standard);
 }
 

@@ -57,14 +57,38 @@ type AppTool struct {
 	OnLoad, Preload, ReadOnly                  bool
 }
 
-// AppManifest groups the instructions and actions permitted by one reference.
+// AppManifest groups the instructions and actions of one built-in app the conversation referenced.
 type AppManifest struct {
 	AppID, Instructions string
 	Tools               []AppTool
 }
 
+// SkillManifest carries the facts of one installed skill; the runtime renders the model-facing text around them.
+type SkillManifest struct {
+	ID, Name, Description, Source, Version, Digest, Dir, Instructions string
+	// Files lists the bundled files ReadMode can return, SKILL.md first.
+	Files      []string
+	ReadMode   string
+	Referenced bool
+}
+
+// MCPTool is one granted tool of a remote MCP server; ReadOnly marks a tool granted without approval.
+type MCPTool struct {
+	Name, AppMode, Description, ParametersJSON string
+	ReadOnly                                   bool
+}
+
+// MCPServerManifest carries one available MCP server and its granted tools.
+type MCPServerManifest struct {
+	ID, Name, Host, Source string
+	Tools                  []MCPTool
+}
+
 type RunInput struct {
-	Apps               []AppManifest
+	Apps       []AppManifest
+	Skills     []SkillManifest
+	MCPServers []MCPServerManifest
+	// InvokeApp executes one action of an app, skill or MCP server under the run's policy, keyed by its mode.
 	InvokeApp          func(ctx context.Context, callID, appMode, args string) (modelData, receipt string, err error)
 	RunID              string
 	SessionID          string

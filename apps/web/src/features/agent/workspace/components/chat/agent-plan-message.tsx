@@ -63,8 +63,7 @@ type PlanCardProps = {
   message: AgentMessage
   onPreview: (reference: AgentReference) => void
 } & (
-  | { plan: PlanPayload; markdown?: never }
-  | { markdown: string; plan?: never }
+  { plan: PlanPayload; markdown?: never } | { markdown: string; plan?: never }
 )
 
 /** 对话流共用计划卡片，服务端计划使用保存的 Markdown，修订交给计划确认区。 */
@@ -74,13 +73,8 @@ export function AgentPlanMessageCard({
   markdown: savedMarkdown,
   onPreview,
 }: PlanCardProps) {
-  const {
-    active,
-    dispatch,
-    documentOpen,
-    setDocumentOpen,
-    previewReference,
-  } = useAgentWorkspace()
+  const { active, dispatch, documentOpen, setDocumentOpen, previewReference } =
+    useAgentWorkspace()
   const [editing, setEditing] = useState(false)
   const [draft, setDraft] = useState("")
   const [copied, setCopied] = useState(false)
@@ -240,7 +234,9 @@ export function AgentPlanMessageCard({
                     type="button"
                     variant="ghost"
                     size="icon-xs"
-                    aria-label={isPlanOpen ? "收起计划文档" : "放大查看计划文档"}
+                    aria-label={
+                      isPlanOpen ? "收起计划文档" : "放大查看计划文档"
+                    }
                     onClick={togglePreview}
                   />
                 }
@@ -292,11 +288,15 @@ export function AgentPlanMessageCard({
           <div
             role="button"
             tabIndex={0}
-            aria-label={isPlanOpen ? "点击收起计划详情" : "点击展开完整计划详情"}
+            aria-label={
+              isPlanOpen ? "点击收起计划详情" : "点击展开完整计划详情"
+            }
             onClick={(event) => {
               const control =
                 event.target instanceof Element
-                  ? event.target.closest("a, button, input, textarea, [role='button']")
+                  ? event.target.closest(
+                      "a, button, input, textarea, [role='button']"
+                    )
                   : null
               if (!control || control === event.currentTarget) togglePreview()
             }}

@@ -1,14 +1,23 @@
 import type { AgentMessage } from "@mariozechner/pi-agent-core"
-import { APP_TOOL, WORKSPACE_TOOL_NAME } from "@workbench/agent-tools/enums"
+import {
+  APP_TOOL,
+  MCP_TOOL,
+  SKILL_TOOL,
+  WORKSPACE_TOOL_NAME,
+} from "@workbench/agent-tools/enums"
 import type { Api, Model, Usage } from "@mariozechner/pi-ai"
 import {
   RUN_CONTEXT_PART_TYPE,
   RUN_CONTEXT_ROLE,
   RUN_CONTEXT_STATUS,
   type RunContextMessage,
-  type RunContextPart,
   type RunInput,
 } from "./types.ts"
+import {
+  incompleteTurnNote,
+  pastToolCallBlock,
+} from "../prompt/blocks/history.ts"
+import { SUMMARY_ACKNOWLEDGMENT } from "../prompt/blocks/summary.ts"
 
 /** 历史助手消息的占位用量（仅用于满足 Pi 消息结构，不参与计费统计）。 */
 const emptyUsage: Usage = {
@@ -28,9 +37,6 @@ const emptyUsage: Usage = {
 
 /** 每条消息在供应商协议中的固定开销估计（角色标记、分隔符）。 */
 export const MESSAGE_OVERHEAD_TOKENS = 4
-
-/** 遮蔽后的历史工具输出：保留调用名称与参数（路径、ID），模型需要原文时可以重新执行。 */
-const MASKED_OUTPUT = "<output omitted to save context; call the tool again if you need it/>"
 
 /** 当前输入本身超出可用上下文时抛出，由调用方转为 CONTEXT_TOO_LARGE 失败。 */
 export class ContextTooLargeError extends Error {
@@ -65,38 +71,6 @@ function userText(message: RunContextMessage): string {
   return message.parts.map((part) => part.text).join("\n")
 }
 
-/**
- * Render a portable history record without replaying provider-specific call IDs or signatures.
- * Masking keeps app outputs: they are short receipts or restored schemas the model still needs.
- */
-function renderToolCall(part: RunContextPart, masked: boolean): string {
-  const status = part.isError ? "error" : part.toolStatus || "completed"
-  const app =
-    part.toolName === APP_TOOL.LOAD ||
-    part.toolName === APP_TOOL.CALL ||
-    part.toolName?.startsWith(APP_TOOL.PREFIX)
-  // Historical receipts use business IDs. The provider only knows the generic call_app tool.
-  const name = part.toolName?.startsWith(APP_TOOL.PREFIX)
-    ? APP_TOOL.CALL
-    : part.toolName
-  const lines = [`<past_tool_call name="${name ?? ""}" status="${status}">`]
-  if (part.argsJson) {
-    // The correction link identifies a provider call and belongs only to the UI timeline.
-    const args =
-      app && part.argsJson.includes('"retryOf"')
-        ? JSON.stringify({ appMode: JSON.parse(part.argsJson).appMode })
-        : part.argsJson
-    lines.push(`<args>${args}</args>`)
-  }
-  if (part.output) {
-    lines.push(
-      masked && !app ? MASKED_OUTPUT : `<output>\n${part.output}\n</output>`
-    )
-  }
-  lines.push("</past_tool_call>")
-  return lines.join("\n")
-}
-
 /** Render disclosed schemas once, at their original history position. */
 function assistantText(message: RunContextMessage, masked: boolean): string {
   const blocks = message.parts.map((part) => {
@@ -105,15 +79,20 @@ function assistantText(message: RunContextMessage, masked: boolean): string {
         return part.text
       case RUN_CONTEXT_PART_TYPE.TOOL_CALL:
         if (part.toolName === WORKSPACE_TOOL_NAME.DISCOVER) return ""
-        if (part.toolName === APP_TOOL.LOAD && (part.isError || !part.output))
+        if (
+          (part.toolName === APP_TOOL.LOAD ||
+            part.toolName === SKILL_TOOL.LOAD ||
+            part.toolName === MCP_TOOL.SEARCH) &&
+          (part.isError || !part.output)
+        )
           return ""
-        return renderToolCall(part, masked)
+        return pastToolCallBlock(part, masked)
       default:
         throw new Error("unsupported context part")
     }
   })
   if (message.status && message.status !== RUN_CONTEXT_STATUS.COMPLETED) {
-    blocks.push(`[This turn ended before completion: ${message.status}.]`)
+    blocks.push(incompleteTurnNote(message.status))
   }
   return blocks.filter(Boolean).join("\n\n")
 }
@@ -177,17 +156,6 @@ export function turnTokens(turn: HistoryTurn, masked: boolean): number {
   )
 }
 
-/** 摘要在模型上下文中的固定外壳，每次 Run 逐字节相同。 */
-export function summaryBlock(summary: string): string {
-  return [
-    "<conversation_summary>",
-    "Earlier turns of this conversation were compacted into the summary below. Their tool outputs are gone; call tools again when you need exact data.",
-    "",
-    summary,
-    "</conversation_summary>",
-  ].join("\n")
-}
-
 /** 历史助手消息的 Pi 结构；历史内容统一渲染为文本，不回放供应商调用 ID。 */
 function assistantMessage(text: string, model: Model<Api>): AgentMessage {
   return {
@@ -203,14 +171,17 @@ function assistantMessage(text: string, model: Model<Api>): AgentMessage {
 }
 
 /** 摘要轮：摘要作为用户消息，固定确认语保证所有供应商都看到交替的用户与助手轮次。 */
-export function summaryMessages(summary: string, model: Model<Api>): AgentMessage[] {
+export function summaryMessages(
+  summary: string,
+  model: Model<Api>
+): AgentMessage[] {
   return [
     {
       role: RUN_CONTEXT_ROLE.USER,
       content: [{ type: RUN_CONTEXT_PART_TYPE.TEXT, text: summary }],
       timestamp: 0,
     },
-    assistantMessage("Understood. I will continue from this summary.", model),
+    assistantMessage(SUMMARY_ACKNOWLEDGMENT, model),
   ]
 }
 

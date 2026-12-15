@@ -26,6 +26,7 @@ import (
 	auth_service "github.com/devin/oh-my-workbench/api/internal/service/auth"
 	mail_service "github.com/devin/oh-my-workbench/api/internal/service/mail"
 	note_service "github.com/devin/oh-my-workbench/api/internal/service/notes"
+	plugin_service "github.com/devin/oh-my-workbench/api/internal/service/plugin"
 	settings_service "github.com/devin/oh-my-workbench/api/internal/service/settings"
 	todo_service "github.com/devin/oh-my-workbench/api/internal/service/todos"
 	workbench_service "github.com/devin/oh-my-workbench/api/internal/service/workbench"
@@ -34,7 +35,7 @@ import (
 )
 
 // newRouter 复用同一组业务服务，装配受登录保护的 HTTP 和 Agent 入口。
-func newRouter(repos *repository.Store, mailService *mail_service.Service, proxySettings *settings_service.ProxyService, systemSettings *settings_service.SystemService, signingKey string, agentService *agent_service.Service, chatService *agent_chat.Service, workspaceService *workspace_service.Service, assetServices ...*asset_service.Service) (*gin.Engine, error) {
+func newRouter(repos *repository.Store, mailService *mail_service.Service, proxySettings *settings_service.ProxyService, systemSettings *settings_service.SystemService, signingKey string, agentService *agent_service.Service, chatService *agent_chat.Service, workspaceService *workspace_service.Service, pluginService *plugin_service.Service, assetServices ...*asset_service.Service) (*gin.Engine, error) {
 	accountService := auth_service.NewService(repos, signingKey)
 	accountRouter := auth_router.NewRouter(accountService)
 	r := gin.New()
@@ -64,6 +65,9 @@ func newRouter(repos *repository.Store, mailService *mail_service.Service, proxy
 	agent_router.NewChatRouter(chatService).RegisterRoutes(api.Group("/agent", accountRouter.RequireSession))
 	if workspaceService != nil {
 		agent_router.NewWorkspaceRouter(workspaceService).RegisterRoutes(api.Group("/agent", accountRouter.RequireSession))
+	}
+	if pluginService != nil {
+		agent_router.NewPluginRouter(pluginService).RegisterRoutes(api.Group("/agent", accountRouter.RequireSession))
 	}
 	accountRouter.RegisterSecurityRoutes(api.Group("/account/security", accountRouter.RequireSession))
 	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)

@@ -118,15 +118,15 @@ export function useProviderWorkspace(state: State, editor: Editor) {
               "generation",
               ...savedChecks.filter((name) => name !== "generation"),
             ]
-            const initialResults = Object.entries(model.validation.checks ?? {}).map(
-              ([name, entry]) => ({
-                name,
-                status: entry.status,
-                testedAt: entry.testedAt,
-                errorCode: entry.errorCode,
-                message: entry.message,
-              })
-            )
+            const initialResults = Object.entries(
+              model.validation.checks ?? {}
+            ).map(([name, entry]) => ({
+              name,
+              status: entry.status,
+              testedAt: entry.testedAt,
+              errorCode: entry.errorCode,
+              message: entry.message,
+            }))
             return {
               key: `saved:${model.id}`,
               input: {

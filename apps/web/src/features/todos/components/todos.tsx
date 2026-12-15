@@ -44,7 +44,10 @@ import {
 } from "@/features/workbench/components/components"
 import { DeleteConfirm } from "@/features/workbench/components/dialogs"
 import { type Todo } from "@/features/workbench/model/model"
-import { RecordHint, RecordsGrid } from "@/features/workbench/components/records-grid"
+import {
+  RecordHint,
+  RecordsGrid,
+} from "@/features/workbench/components/records-grid"
 import { useWorkbench } from "@/features/workbench/model/store"
 import { INBOX_ID, newTask } from "../model/task-rules"
 import { useToday } from "../hooks/use-today"
@@ -373,7 +376,7 @@ export function Todos() {
               <button
                 type="button"
                 aria-label={`调整优先级：${row.original.title}`}
-                className="inline-flex items-center rounded-md outline-none transition-opacity hover:opacity-80 focus-visible:ring-2 focus-visible:ring-ring"
+                className="inline-flex items-center rounded-md transition-opacity outline-none hover:opacity-80 focus-visible:ring-2 focus-visible:ring-ring"
               >
                 <PriorityBadge
                   priority={data.todoPriorities.find(
@@ -466,7 +469,10 @@ export function Todos() {
         return (
           <div className="flex items-center gap-2">
             <div className="w-12 shrink-0">
-              <Progress aria-label={`步骤进度 ${finished}/${total}`} value={pct} />
+              <Progress
+                aria-label={`步骤进度 ${finished}/${total}`}
+                value={pct}
+              />
             </div>
             <span className="inline-flex shrink-0 items-center gap-1 text-xs text-muted-foreground tabular-nums">
               <ListChecksIcon className="size-3.5" aria-hidden="true" />
@@ -629,7 +635,10 @@ export function Todos() {
                         className="pointer-events-none absolute inset-0 rounded-md bg-background shadow-xs ring-1 ring-border/60"
                       />
                     )}
-                    <Icon className="relative z-10 size-3.5" aria-hidden="true" />
+                    <Icon
+                      className="relative z-10 size-3.5"
+                      aria-hidden="true"
+                    />
                     <span className="relative z-10">{label}</span>
                   </button>
                 )
@@ -955,9 +964,7 @@ export function Todos() {
         onClose={closeEditor}
         onReload={() => {
           if (target && target !== "new") {
-            setEditing(
-              data.todos.find((todo) => todo.id === target.id) ?? null
-            )
+            setEditing(data.todos.find((todo) => todo.id === target.id) ?? null)
             setEditorRevision((value) => value + 1)
           }
         }}

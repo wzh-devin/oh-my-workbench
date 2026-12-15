@@ -1,10 +1,5 @@
 import { useEffect, useState } from "react"
-import {
-  CheckIcon,
-  CopyIcon,
-  GitBranchIcon,
-  RotateCcwIcon,
-} from "lucide-react"
+import { CheckIcon, CopyIcon, GitBranchIcon, RotateCcwIcon } from "lucide-react"
 import { AnimatePresence, motion, useReducedMotion } from "motion/react"
 import { toast } from "sonner"
 import {
@@ -199,7 +194,11 @@ export function AgentMessageActions({
       rating={rating}
       onRatingChange={handleRatingChange}
       leading={leading}
-      afterRating={usage ? <AgentMessageUsage usage={usage} /> : undefined}
+      afterRating={
+        usage ? (
+          <AgentMessageUsage messageId={message.id} usage={usage} />
+        ) : undefined
+      }
     />
   )
 }

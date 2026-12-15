@@ -26,15 +26,25 @@ async function collectWorkspaceFiles(
   const queue: { path: string; depth: number }[] = [{ path: "", depth: 0 }]
   let visitedDirs = 0
 
-  while (queue.length > 0 && visitedDirs < MAX_DIRS && files.length < MAX_FILES) {
+  while (
+    queue.length > 0 &&
+    visitedDirs < MAX_DIRS &&
+    files.length < MAX_FILES
+  ) {
     if (signal.aborted) return files
     const current = queue.shift()!
     visitedDirs += 1
 
-    const entries = await workspaceApi.listTree(workspaceId, current.path, signal)
+    const entries = await workspaceApi.listTree(
+      workspaceId,
+      current.path,
+      signal
+    )
     for (const entry of entries) {
       if (files.length >= MAX_FILES) break
-      const normalizedPath = entry.path.replaceAll("\\", "/").replace(/^\/+/, "")
+      const normalizedPath = entry.path
+        .replaceAll("\\", "/")
+        .replace(/^\/+/, "")
       if (!normalizedPath) continue
       if (entry.isDir) {
         if (current.depth < MAX_DEPTH && !IGNORED_DIRS.has(entry.name)) {

@@ -112,7 +112,9 @@ export const MessageResponse = memo(
   ),
   (prevProps, nextProps) =>
     prevProps.children === nextProps.children &&
-    nextProps.isAnimating === prevProps.isAnimating
+    prevProps.isAnimating === nextProps.isAnimating &&
+    prevProps.className === nextProps.className &&
+    prevProps.mermaid === nextProps.mermaid
 )
 
 MessageResponse.displayName = "MessageResponse"

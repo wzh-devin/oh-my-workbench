@@ -705,7 +705,7 @@ func (x *AppTool) GetReadOnly() bool {
 	return false
 }
 
-// Scoped to applications referenced in this conversation, never sent verbatim to the model.
+// Built-in workbench apps referenced in this conversation, never sent verbatim to the model.
 type AppManifest struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	AppId         string                 `protobuf:"bytes,1,opt,name=app_id,json=appId,proto3" json:"app_id,omitempty"`
@@ -766,6 +766,291 @@ func (x *AppManifest) GetTools() []*AppTool {
 	return nil
 }
 
+// An installed skill, offered to every run so the model can load it with load_skill. The API sends facts only;
+// the runtime renders the text around them.
+type SkillManifest struct {
+	state       protoimpl.MessageState `protogen:"open.v1"`
+	SkillId     string                 `protobuf:"bytes,1,opt,name=skill_id,json=skillId,proto3" json:"skill_id,omitempty"`
+	Name        string                 `protobuf:"bytes,2,opt,name=name,proto3" json:"name,omitempty"`
+	Description string                 `protobuf:"bytes,3,opt,name=description,proto3" json:"description,omitempty"`
+	Source      string                 `protobuf:"bytes,4,opt,name=source,proto3" json:"source,omitempty"`
+	Version     string                 `protobuf:"bytes,5,opt,name=version,proto3" json:"version,omitempty"`
+	Digest      string                 `protobuf:"bytes,6,opt,name=digest,proto3" json:"digest,omitempty"`
+	// Absolute read-only directory of the skill's files inside the workspace sandbox.
+	Dir string `protobuf:"bytes,7,opt,name=dir,proto3" json:"dir,omitempty"`
+	// The SKILL.md body.
+	Instructions string `protobuf:"bytes,8,opt,name=instructions,proto3" json:"instructions,omitempty"`
+	// Bundled text files load_skill may read, SKILL.md first.
+	Files []string `protobuf:"bytes,9,rep,name=files,proto3" json:"files,omitempty"`
+	// Execution mode that reads one bundled file through AppToolRequest.
+	ReadMode string `protobuf:"bytes,10,opt,name=read_mode,json=readMode,proto3" json:"read_mode,omitempty"`
+	// The user referenced it in this conversation, so the runtime discloses it where it was mentioned.
+	Referenced    bool `protobuf:"varint,11,opt,name=referenced,proto3" json:"referenced,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *SkillManifest) Reset() {
+	*x = SkillManifest{}
+	mi := &file_runtime_proto_msgTypes[11]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *SkillManifest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*SkillManifest) ProtoMessage() {}
+
+func (x *SkillManifest) ProtoReflect() protoreflect.Message {
+	mi := &file_runtime_proto_msgTypes[11]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use SkillManifest.ProtoReflect.Descriptor instead.
+func (*SkillManifest) Descriptor() ([]byte, []int) {
+	return file_runtime_proto_rawDescGZIP(), []int{11}
+}
+
+func (x *SkillManifest) GetSkillId() string {
+	if x != nil {
+		return x.SkillId
+	}
+	return ""
+}
+
+func (x *SkillManifest) GetName() string {
+	if x != nil {
+		return x.Name
+	}
+	return ""
+}
+
+func (x *SkillManifest) GetDescription() string {
+	if x != nil {
+		return x.Description
+	}
+	return ""
+}
+
+func (x *SkillManifest) GetSource() string {
+	if x != nil {
+		return x.Source
+	}
+	return ""
+}
+
+func (x *SkillManifest) GetVersion() string {
+	if x != nil {
+		return x.Version
+	}
+	return ""
+}
+
+func (x *SkillManifest) GetDigest() string {
+	if x != nil {
+		return x.Digest
+	}
+	return ""
+}
+
+func (x *SkillManifest) GetDir() string {
+	if x != nil {
+		return x.Dir
+	}
+	return ""
+}
+
+func (x *SkillManifest) GetInstructions() string {
+	if x != nil {
+		return x.Instructions
+	}
+	return ""
+}
+
+func (x *SkillManifest) GetFiles() []string {
+	if x != nil {
+		return x.Files
+	}
+	return nil
+}
+
+func (x *SkillManifest) GetReadMode() string {
+	if x != nil {
+		return x.ReadMode
+	}
+	return ""
+}
+
+func (x *SkillManifest) GetReferenced() bool {
+	if x != nil {
+		return x.Referenced
+	}
+	return false
+}
+
+// One granted tool of a remote MCP server. read_only is true for tools granted without approval.
+type McpTool struct {
+	state          protoimpl.MessageState `protogen:"open.v1"`
+	Name           string                 `protobuf:"bytes,1,opt,name=name,proto3" json:"name,omitempty"`
+	AppMode        string                 `protobuf:"bytes,2,opt,name=app_mode,json=appMode,proto3" json:"app_mode,omitempty"`
+	Description    string                 `protobuf:"bytes,3,opt,name=description,proto3" json:"description,omitempty"`
+	ParametersJson string                 `protobuf:"bytes,4,opt,name=parameters_json,json=parametersJson,proto3" json:"parameters_json,omitempty"`
+	ReadOnly       bool                   `protobuf:"varint,5,opt,name=read_only,json=readOnly,proto3" json:"read_only,omitempty"`
+	unknownFields  protoimpl.UnknownFields
+	sizeCache      protoimpl.SizeCache
+}
+
+func (x *McpTool) Reset() {
+	*x = McpTool{}
+	mi := &file_runtime_proto_msgTypes[12]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *McpTool) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*McpTool) ProtoMessage() {}
+
+func (x *McpTool) ProtoReflect() protoreflect.Message {
+	mi := &file_runtime_proto_msgTypes[12]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use McpTool.ProtoReflect.Descriptor instead.
+func (*McpTool) Descriptor() ([]byte, []int) {
+	return file_runtime_proto_rawDescGZIP(), []int{12}
+}
+
+func (x *McpTool) GetName() string {
+	if x != nil {
+		return x.Name
+	}
+	return ""
+}
+
+func (x *McpTool) GetAppMode() string {
+	if x != nil {
+		return x.AppMode
+	}
+	return ""
+}
+
+func (x *McpTool) GetDescription() string {
+	if x != nil {
+		return x.Description
+	}
+	return ""
+}
+
+func (x *McpTool) GetParametersJson() string {
+	if x != nil {
+		return x.ParametersJson
+	}
+	return ""
+}
+
+func (x *McpTool) GetReadOnly() bool {
+	if x != nil {
+		return x.ReadOnly
+	}
+	return false
+}
+
+// An available remote MCP server with its granted tools. The runtime decides how the model reaches them.
+type McpServerManifest struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	ServerId      string                 `protobuf:"bytes,1,opt,name=server_id,json=serverId,proto3" json:"server_id,omitempty"`
+	Name          string                 `protobuf:"bytes,2,opt,name=name,proto3" json:"name,omitempty"`
+	Host          string                 `protobuf:"bytes,3,opt,name=host,proto3" json:"host,omitempty"`
+	Source        string                 `protobuf:"bytes,4,opt,name=source,proto3" json:"source,omitempty"`
+	Tools         []*McpTool             `protobuf:"bytes,5,rep,name=tools,proto3" json:"tools,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *McpServerManifest) Reset() {
+	*x = McpServerManifest{}
+	mi := &file_runtime_proto_msgTypes[13]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *McpServerManifest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*McpServerManifest) ProtoMessage() {}
+
+func (x *McpServerManifest) ProtoReflect() protoreflect.Message {
+	mi := &file_runtime_proto_msgTypes[13]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use McpServerManifest.ProtoReflect.Descriptor instead.
+func (*McpServerManifest) Descriptor() ([]byte, []int) {
+	return file_runtime_proto_rawDescGZIP(), []int{13}
+}
+
+func (x *McpServerManifest) GetServerId() string {
+	if x != nil {
+		return x.ServerId
+	}
+	return ""
+}
+
+func (x *McpServerManifest) GetName() string {
+	if x != nil {
+		return x.Name
+	}
+	return ""
+}
+
+func (x *McpServerManifest) GetHost() string {
+	if x != nil {
+		return x.Host
+	}
+	return ""
+}
+
+func (x *McpServerManifest) GetSource() string {
+	if x != nil {
+		return x.Source
+	}
+	return ""
+}
+
+func (x *McpServerManifest) GetTools() []*McpTool {
+	if x != nil {
+		return x.Tools
+	}
+	return nil
+}
+
 type AppToolRequest struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	ToolCallId    string                 `protobuf:"bytes,1,opt,name=tool_call_id,json=toolCallId,proto3" json:"tool_call_id,omitempty"`
@@ -777,7 +1062,7 @@ type AppToolRequest struct {
 
 func (x *AppToolRequest) Reset() {
 	*x = AppToolRequest{}
-	mi := &file_runtime_proto_msgTypes[11]
+	mi := &file_runtime_proto_msgTypes[14]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -789,7 +1074,7 @@ func (x *AppToolRequest) String() string {
 func (*AppToolRequest) ProtoMessage() {}
 
 func (x *AppToolRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_runtime_proto_msgTypes[11]
+	mi := &file_runtime_proto_msgTypes[14]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -802,7 +1087,7 @@ func (x *AppToolRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use AppToolRequest.ProtoReflect.Descriptor instead.
 func (*AppToolRequest) Descriptor() ([]byte, []int) {
-	return file_runtime_proto_rawDescGZIP(), []int{11}
+	return file_runtime_proto_rawDescGZIP(), []int{14}
 }
 
 func (x *AppToolRequest) GetToolCallId() string {
@@ -838,7 +1123,7 @@ type AppToolResponse struct {
 
 func (x *AppToolResponse) Reset() {
 	*x = AppToolResponse{}
-	mi := &file_runtime_proto_msgTypes[12]
+	mi := &file_runtime_proto_msgTypes[15]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -850,7 +1135,7 @@ func (x *AppToolResponse) String() string {
 func (*AppToolResponse) ProtoMessage() {}
 
 func (x *AppToolResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_runtime_proto_msgTypes[12]
+	mi := &file_runtime_proto_msgTypes[15]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -863,7 +1148,7 @@ func (x *AppToolResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use AppToolResponse.ProtoReflect.Descriptor instead.
 func (*AppToolResponse) Descriptor() ([]byte, []int) {
-	return file_runtime_proto_rawDescGZIP(), []int{12}
+	return file_runtime_proto_rawDescGZIP(), []int{15}
 }
 
 func (x *AppToolResponse) GetToolCallId() string {
@@ -905,7 +1190,7 @@ type SandboxLeaseRequest struct {
 
 func (x *SandboxLeaseRequest) Reset() {
 	*x = SandboxLeaseRequest{}
-	mi := &file_runtime_proto_msgTypes[13]
+	mi := &file_runtime_proto_msgTypes[16]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -917,7 +1202,7 @@ func (x *SandboxLeaseRequest) String() string {
 func (*SandboxLeaseRequest) ProtoMessage() {}
 
 func (x *SandboxLeaseRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_runtime_proto_msgTypes[13]
+	mi := &file_runtime_proto_msgTypes[16]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -930,7 +1215,7 @@ func (x *SandboxLeaseRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use SandboxLeaseRequest.ProtoReflect.Descriptor instead.
 func (*SandboxLeaseRequest) Descriptor() ([]byte, []int) {
-	return file_runtime_proto_rawDescGZIP(), []int{13}
+	return file_runtime_proto_rawDescGZIP(), []int{16}
 }
 
 func (x *SandboxLeaseRequest) GetRequestId() string {
@@ -966,7 +1251,7 @@ type SandboxLeaseResponse struct {
 
 func (x *SandboxLeaseResponse) Reset() {
 	*x = SandboxLeaseResponse{}
-	mi := &file_runtime_proto_msgTypes[14]
+	mi := &file_runtime_proto_msgTypes[17]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -978,7 +1263,7 @@ func (x *SandboxLeaseResponse) String() string {
 func (*SandboxLeaseResponse) ProtoMessage() {}
 
 func (x *SandboxLeaseResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_runtime_proto_msgTypes[14]
+	mi := &file_runtime_proto_msgTypes[17]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -991,7 +1276,7 @@ func (x *SandboxLeaseResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use SandboxLeaseResponse.ProtoReflect.Descriptor instead.
 func (*SandboxLeaseResponse) Descriptor() ([]byte, []int) {
-	return file_runtime_proto_rawDescGZIP(), []int{14}
+	return file_runtime_proto_rawDescGZIP(), []int{17}
 }
 
 func (x *SandboxLeaseResponse) GetRequestId() string {
@@ -1041,14 +1326,16 @@ type ExecuteRunRequest struct {
 	// Prompt plus output tokens of the session's last model call with this model config; 0 when unknown.
 	LastContextTokens int64 `protobuf:"varint,14,opt,name=last_context_tokens,json=lastContextTokens,proto3" json:"last_context_tokens,omitempty"`
 	// Set when the history limits dropped older messages, so the Runtime installs a summary checkpoint.
-	HistoryTruncated bool `protobuf:"varint,15,opt,name=history_truncated,json=historyTruncated,proto3" json:"history_truncated,omitempty"`
+	HistoryTruncated bool                 `protobuf:"varint,15,opt,name=history_truncated,json=historyTruncated,proto3" json:"history_truncated,omitempty"`
+	Skills           []*SkillManifest     `protobuf:"bytes,16,rep,name=skills,proto3" json:"skills,omitempty"`
+	McpServers       []*McpServerManifest `protobuf:"bytes,17,rep,name=mcp_servers,json=mcpServers,proto3" json:"mcp_servers,omitempty"`
 	unknownFields    protoimpl.UnknownFields
 	sizeCache        protoimpl.SizeCache
 }
 
 func (x *ExecuteRunRequest) Reset() {
 	*x = ExecuteRunRequest{}
-	mi := &file_runtime_proto_msgTypes[15]
+	mi := &file_runtime_proto_msgTypes[18]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1060,7 +1347,7 @@ func (x *ExecuteRunRequest) String() string {
 func (*ExecuteRunRequest) ProtoMessage() {}
 
 func (x *ExecuteRunRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_runtime_proto_msgTypes[15]
+	mi := &file_runtime_proto_msgTypes[18]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1073,7 +1360,7 @@ func (x *ExecuteRunRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ExecuteRunRequest.ProtoReflect.Descriptor instead.
 func (*ExecuteRunRequest) Descriptor() ([]byte, []int) {
-	return file_runtime_proto_rawDescGZIP(), []int{15}
+	return file_runtime_proto_rawDescGZIP(), []int{18}
 }
 
 func (x *ExecuteRunRequest) GetRunId() string {
@@ -1181,6 +1468,20 @@ func (x *ExecuteRunRequest) GetHistoryTruncated() bool {
 	return false
 }
 
+func (x *ExecuteRunRequest) GetSkills() []*SkillManifest {
+	if x != nil {
+		return x.Skills
+	}
+	return nil
+}
+
+func (x *ExecuteRunRequest) GetMcpServers() []*McpServerManifest {
+	if x != nil {
+		return x.McpServers
+	}
+	return nil
+}
+
 // ContextCheckpoint is a session's persisted compaction boundary. Sequences are message_seq values.
 type ContextCheckpoint struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
@@ -1195,7 +1496,7 @@ type ContextCheckpoint struct {
 
 func (x *ContextCheckpoint) Reset() {
 	*x = ContextCheckpoint{}
-	mi := &file_runtime_proto_msgTypes[16]
+	mi := &file_runtime_proto_msgTypes[19]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1207,7 +1508,7 @@ func (x *ContextCheckpoint) String() string {
 func (*ContextCheckpoint) ProtoMessage() {}
 
 func (x *ContextCheckpoint) ProtoReflect() protoreflect.Message {
-	mi := &file_runtime_proto_msgTypes[16]
+	mi := &file_runtime_proto_msgTypes[19]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1220,7 +1521,7 @@ func (x *ContextCheckpoint) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ContextCheckpoint.ProtoReflect.Descriptor instead.
 func (*ContextCheckpoint) Descriptor() ([]byte, []int) {
-	return file_runtime_proto_rawDescGZIP(), []int{16}
+	return file_runtime_proto_rawDescGZIP(), []int{19}
 }
 
 func (x *ContextCheckpoint) GetSummarySeq() int64 {
@@ -1259,7 +1560,7 @@ type ContextMessage struct {
 
 func (x *ContextMessage) Reset() {
 	*x = ContextMessage{}
-	mi := &file_runtime_proto_msgTypes[17]
+	mi := &file_runtime_proto_msgTypes[20]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1271,7 +1572,7 @@ func (x *ContextMessage) String() string {
 func (*ContextMessage) ProtoMessage() {}
 
 func (x *ContextMessage) ProtoReflect() protoreflect.Message {
-	mi := &file_runtime_proto_msgTypes[17]
+	mi := &file_runtime_proto_msgTypes[20]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1284,7 +1585,7 @@ func (x *ContextMessage) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ContextMessage.ProtoReflect.Descriptor instead.
 func (*ContextMessage) Descriptor() ([]byte, []int) {
-	return file_runtime_proto_rawDescGZIP(), []int{17}
+	return file_runtime_proto_rawDescGZIP(), []int{20}
 }
 
 func (x *ContextMessage) GetMessageId() string {
@@ -1343,7 +1644,7 @@ type ContextPart struct {
 
 func (x *ContextPart) Reset() {
 	*x = ContextPart{}
-	mi := &file_runtime_proto_msgTypes[18]
+	mi := &file_runtime_proto_msgTypes[21]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1355,7 +1656,7 @@ func (x *ContextPart) String() string {
 func (*ContextPart) ProtoMessage() {}
 
 func (x *ContextPart) ProtoReflect() protoreflect.Message {
-	mi := &file_runtime_proto_msgTypes[18]
+	mi := &file_runtime_proto_msgTypes[21]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1368,7 +1669,7 @@ func (x *ContextPart) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ContextPart.ProtoReflect.Descriptor instead.
 func (*ContextPart) Descriptor() ([]byte, []int) {
-	return file_runtime_proto_rawDescGZIP(), []int{18}
+	return file_runtime_proto_rawDescGZIP(), []int{21}
 }
 
 func (x *ContextPart) GetType() string {
@@ -1470,7 +1771,7 @@ type RuntimeEvent struct {
 
 func (x *RuntimeEvent) Reset() {
 	*x = RuntimeEvent{}
-	mi := &file_runtime_proto_msgTypes[19]
+	mi := &file_runtime_proto_msgTypes[22]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1482,7 +1783,7 @@ func (x *RuntimeEvent) String() string {
 func (*RuntimeEvent) ProtoMessage() {}
 
 func (x *RuntimeEvent) ProtoReflect() protoreflect.Message {
-	mi := &file_runtime_proto_msgTypes[19]
+	mi := &file_runtime_proto_msgTypes[22]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1495,7 +1796,7 @@ func (x *RuntimeEvent) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RuntimeEvent.ProtoReflect.Descriptor instead.
 func (*RuntimeEvent) Descriptor() ([]byte, []int) {
-	return file_runtime_proto_rawDescGZIP(), []int{19}
+	return file_runtime_proto_rawDescGZIP(), []int{22}
 }
 
 func (x *RuntimeEvent) GetSchemaVersion() int32 {
@@ -1764,7 +2065,7 @@ type RunStarted struct {
 
 func (x *RunStarted) Reset() {
 	*x = RunStarted{}
-	mi := &file_runtime_proto_msgTypes[20]
+	mi := &file_runtime_proto_msgTypes[23]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1776,7 +2077,7 @@ func (x *RunStarted) String() string {
 func (*RunStarted) ProtoMessage() {}
 
 func (x *RunStarted) ProtoReflect() protoreflect.Message {
-	mi := &file_runtime_proto_msgTypes[20]
+	mi := &file_runtime_proto_msgTypes[23]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1789,7 +2090,7 @@ func (x *RunStarted) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RunStarted.ProtoReflect.Descriptor instead.
 func (*RunStarted) Descriptor() ([]byte, []int) {
-	return file_runtime_proto_rawDescGZIP(), []int{20}
+	return file_runtime_proto_rawDescGZIP(), []int{23}
 }
 
 type RunTextDelta struct {
@@ -1802,7 +2103,7 @@ type RunTextDelta struct {
 
 func (x *RunTextDelta) Reset() {
 	*x = RunTextDelta{}
-	mi := &file_runtime_proto_msgTypes[21]
+	mi := &file_runtime_proto_msgTypes[24]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1814,7 +2115,7 @@ func (x *RunTextDelta) String() string {
 func (*RunTextDelta) ProtoMessage() {}
 
 func (x *RunTextDelta) ProtoReflect() protoreflect.Message {
-	mi := &file_runtime_proto_msgTypes[21]
+	mi := &file_runtime_proto_msgTypes[24]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1827,7 +2128,7 @@ func (x *RunTextDelta) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RunTextDelta.ProtoReflect.Descriptor instead.
 func (*RunTextDelta) Descriptor() ([]byte, []int) {
-	return file_runtime_proto_rawDescGZIP(), []int{21}
+	return file_runtime_proto_rawDescGZIP(), []int{24}
 }
 
 func (x *RunTextDelta) GetPartIndex() int32 {
@@ -1852,7 +2153,7 @@ type RunMessageEnd struct {
 
 func (x *RunMessageEnd) Reset() {
 	*x = RunMessageEnd{}
-	mi := &file_runtime_proto_msgTypes[22]
+	mi := &file_runtime_proto_msgTypes[25]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1864,7 +2165,7 @@ func (x *RunMessageEnd) String() string {
 func (*RunMessageEnd) ProtoMessage() {}
 
 func (x *RunMessageEnd) ProtoReflect() protoreflect.Message {
-	mi := &file_runtime_proto_msgTypes[22]
+	mi := &file_runtime_proto_msgTypes[25]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1877,7 +2178,7 @@ func (x *RunMessageEnd) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RunMessageEnd.ProtoReflect.Descriptor instead.
 func (*RunMessageEnd) Descriptor() ([]byte, []int) {
-	return file_runtime_proto_rawDescGZIP(), []int{22}
+	return file_runtime_proto_rawDescGZIP(), []int{25}
 }
 
 type RunUsage struct {
@@ -1894,7 +2195,7 @@ type RunUsage struct {
 
 func (x *RunUsage) Reset() {
 	*x = RunUsage{}
-	mi := &file_runtime_proto_msgTypes[23]
+	mi := &file_runtime_proto_msgTypes[26]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1906,7 +2207,7 @@ func (x *RunUsage) String() string {
 func (*RunUsage) ProtoMessage() {}
 
 func (x *RunUsage) ProtoReflect() protoreflect.Message {
-	mi := &file_runtime_proto_msgTypes[23]
+	mi := &file_runtime_proto_msgTypes[26]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1919,7 +2220,7 @@ func (x *RunUsage) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RunUsage.ProtoReflect.Descriptor instead.
 func (*RunUsage) Descriptor() ([]byte, []int) {
-	return file_runtime_proto_rawDescGZIP(), []int{23}
+	return file_runtime_proto_rawDescGZIP(), []int{26}
 }
 
 func (x *RunUsage) GetInputTokens() int64 {
@@ -1966,7 +2267,7 @@ type RunCompleted struct {
 
 func (x *RunCompleted) Reset() {
 	*x = RunCompleted{}
-	mi := &file_runtime_proto_msgTypes[24]
+	mi := &file_runtime_proto_msgTypes[27]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1978,7 +2279,7 @@ func (x *RunCompleted) String() string {
 func (*RunCompleted) ProtoMessage() {}
 
 func (x *RunCompleted) ProtoReflect() protoreflect.Message {
-	mi := &file_runtime_proto_msgTypes[24]
+	mi := &file_runtime_proto_msgTypes[27]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1991,7 +2292,7 @@ func (x *RunCompleted) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RunCompleted.ProtoReflect.Descriptor instead.
 func (*RunCompleted) Descriptor() ([]byte, []int) {
-	return file_runtime_proto_rawDescGZIP(), []int{24}
+	return file_runtime_proto_rawDescGZIP(), []int{27}
 }
 
 func (x *RunCompleted) GetFinishReason() string {
@@ -2011,7 +2312,7 @@ type RunFailed struct {
 
 func (x *RunFailed) Reset() {
 	*x = RunFailed{}
-	mi := &file_runtime_proto_msgTypes[25]
+	mi := &file_runtime_proto_msgTypes[28]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2023,7 +2324,7 @@ func (x *RunFailed) String() string {
 func (*RunFailed) ProtoMessage() {}
 
 func (x *RunFailed) ProtoReflect() protoreflect.Message {
-	mi := &file_runtime_proto_msgTypes[25]
+	mi := &file_runtime_proto_msgTypes[28]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2036,7 +2337,7 @@ func (x *RunFailed) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RunFailed.ProtoReflect.Descriptor instead.
 func (*RunFailed) Descriptor() ([]byte, []int) {
-	return file_runtime_proto_rawDescGZIP(), []int{25}
+	return file_runtime_proto_rawDescGZIP(), []int{28}
 }
 
 func (x *RunFailed) GetCode() string {
@@ -2061,7 +2362,7 @@ type RunCancelled struct {
 
 func (x *RunCancelled) Reset() {
 	*x = RunCancelled{}
-	mi := &file_runtime_proto_msgTypes[26]
+	mi := &file_runtime_proto_msgTypes[29]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2073,7 +2374,7 @@ func (x *RunCancelled) String() string {
 func (*RunCancelled) ProtoMessage() {}
 
 func (x *RunCancelled) ProtoReflect() protoreflect.Message {
-	mi := &file_runtime_proto_msgTypes[26]
+	mi := &file_runtime_proto_msgTypes[29]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2086,7 +2387,7 @@ func (x *RunCancelled) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RunCancelled.ProtoReflect.Descriptor instead.
 func (*RunCancelled) Descriptor() ([]byte, []int) {
-	return file_runtime_proto_rawDescGZIP(), []int{26}
+	return file_runtime_proto_rawDescGZIP(), []int{29}
 }
 
 type CancelRunRequest struct {
@@ -2098,7 +2399,7 @@ type CancelRunRequest struct {
 
 func (x *CancelRunRequest) Reset() {
 	*x = CancelRunRequest{}
-	mi := &file_runtime_proto_msgTypes[27]
+	mi := &file_runtime_proto_msgTypes[30]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2110,7 +2411,7 @@ func (x *CancelRunRequest) String() string {
 func (*CancelRunRequest) ProtoMessage() {}
 
 func (x *CancelRunRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_runtime_proto_msgTypes[27]
+	mi := &file_runtime_proto_msgTypes[30]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2123,7 +2424,7 @@ func (x *CancelRunRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use CancelRunRequest.ProtoReflect.Descriptor instead.
 func (*CancelRunRequest) Descriptor() ([]byte, []int) {
-	return file_runtime_proto_rawDescGZIP(), []int{27}
+	return file_runtime_proto_rawDescGZIP(), []int{30}
 }
 
 func (x *CancelRunRequest) GetRunId() string {
@@ -2143,7 +2444,7 @@ type CancelRunResponse struct {
 
 func (x *CancelRunResponse) Reset() {
 	*x = CancelRunResponse{}
-	mi := &file_runtime_proto_msgTypes[28]
+	mi := &file_runtime_proto_msgTypes[31]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2155,7 +2456,7 @@ func (x *CancelRunResponse) String() string {
 func (*CancelRunResponse) ProtoMessage() {}
 
 func (x *CancelRunResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_runtime_proto_msgTypes[28]
+	mi := &file_runtime_proto_msgTypes[31]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2168,7 +2469,7 @@ func (x *CancelRunResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use CancelRunResponse.ProtoReflect.Descriptor instead.
 func (*CancelRunResponse) Descriptor() ([]byte, []int) {
-	return file_runtime_proto_rawDescGZIP(), []int{28}
+	return file_runtime_proto_rawDescGZIP(), []int{31}
 }
 
 func (x *CancelRunResponse) GetAccepted() bool {
@@ -2193,7 +2494,7 @@ type WorkspaceBinding struct {
 
 func (x *WorkspaceBinding) Reset() {
 	*x = WorkspaceBinding{}
-	mi := &file_runtime_proto_msgTypes[29]
+	mi := &file_runtime_proto_msgTypes[32]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2205,7 +2506,7 @@ func (x *WorkspaceBinding) String() string {
 func (*WorkspaceBinding) ProtoMessage() {}
 
 func (x *WorkspaceBinding) ProtoReflect() protoreflect.Message {
-	mi := &file_runtime_proto_msgTypes[29]
+	mi := &file_runtime_proto_msgTypes[32]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2218,7 +2519,7 @@ func (x *WorkspaceBinding) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use WorkspaceBinding.ProtoReflect.Descriptor instead.
 func (*WorkspaceBinding) Descriptor() ([]byte, []int) {
-	return file_runtime_proto_rawDescGZIP(), []int{29}
+	return file_runtime_proto_rawDescGZIP(), []int{32}
 }
 
 func (x *WorkspaceBinding) GetWorkspaceId() string {
@@ -2275,7 +2576,7 @@ type RunToolStart struct {
 
 func (x *RunToolStart) Reset() {
 	*x = RunToolStart{}
-	mi := &file_runtime_proto_msgTypes[30]
+	mi := &file_runtime_proto_msgTypes[33]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2287,7 +2588,7 @@ func (x *RunToolStart) String() string {
 func (*RunToolStart) ProtoMessage() {}
 
 func (x *RunToolStart) ProtoReflect() protoreflect.Message {
-	mi := &file_runtime_proto_msgTypes[30]
+	mi := &file_runtime_proto_msgTypes[33]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2300,7 +2601,7 @@ func (x *RunToolStart) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RunToolStart.ProtoReflect.Descriptor instead.
 func (*RunToolStart) Descriptor() ([]byte, []int) {
-	return file_runtime_proto_rawDescGZIP(), []int{30}
+	return file_runtime_proto_rawDescGZIP(), []int{33}
 }
 
 func (x *RunToolStart) GetToolCallId() string {
@@ -2341,7 +2642,7 @@ type RunPlanStepUpdate struct {
 
 func (x *RunPlanStepUpdate) Reset() {
 	*x = RunPlanStepUpdate{}
-	mi := &file_runtime_proto_msgTypes[31]
+	mi := &file_runtime_proto_msgTypes[34]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2353,7 +2654,7 @@ func (x *RunPlanStepUpdate) String() string {
 func (*RunPlanStepUpdate) ProtoMessage() {}
 
 func (x *RunPlanStepUpdate) ProtoReflect() protoreflect.Message {
-	mi := &file_runtime_proto_msgTypes[31]
+	mi := &file_runtime_proto_msgTypes[34]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2366,7 +2667,7 @@ func (x *RunPlanStepUpdate) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RunPlanStepUpdate.ProtoReflect.Descriptor instead.
 func (*RunPlanStepUpdate) Descriptor() ([]byte, []int) {
-	return file_runtime_proto_rawDescGZIP(), []int{31}
+	return file_runtime_proto_rawDescGZIP(), []int{34}
 }
 
 func (x *RunPlanStepUpdate) GetStep() int32 {
@@ -2394,7 +2695,7 @@ type RunToolUpdate struct {
 
 func (x *RunToolUpdate) Reset() {
 	*x = RunToolUpdate{}
-	mi := &file_runtime_proto_msgTypes[32]
+	mi := &file_runtime_proto_msgTypes[35]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2406,7 +2707,7 @@ func (x *RunToolUpdate) String() string {
 func (*RunToolUpdate) ProtoMessage() {}
 
 func (x *RunToolUpdate) ProtoReflect() protoreflect.Message {
-	mi := &file_runtime_proto_msgTypes[32]
+	mi := &file_runtime_proto_msgTypes[35]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2419,7 +2720,7 @@ func (x *RunToolUpdate) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RunToolUpdate.ProtoReflect.Descriptor instead.
 func (*RunToolUpdate) Descriptor() ([]byte, []int) {
-	return file_runtime_proto_rawDescGZIP(), []int{32}
+	return file_runtime_proto_rawDescGZIP(), []int{35}
 }
 
 func (x *RunToolUpdate) GetToolCallId() string {
@@ -2455,7 +2756,7 @@ type RunToolEnd struct {
 
 func (x *RunToolEnd) Reset() {
 	*x = RunToolEnd{}
-	mi := &file_runtime_proto_msgTypes[33]
+	mi := &file_runtime_proto_msgTypes[36]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2467,7 +2768,7 @@ func (x *RunToolEnd) String() string {
 func (*RunToolEnd) ProtoMessage() {}
 
 func (x *RunToolEnd) ProtoReflect() protoreflect.Message {
-	mi := &file_runtime_proto_msgTypes[33]
+	mi := &file_runtime_proto_msgTypes[36]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2480,7 +2781,7 @@ func (x *RunToolEnd) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RunToolEnd.ProtoReflect.Descriptor instead.
 func (*RunToolEnd) Descriptor() ([]byte, []int) {
-	return file_runtime_proto_rawDescGZIP(), []int{33}
+	return file_runtime_proto_rawDescGZIP(), []int{36}
 }
 
 func (x *RunToolEnd) GetToolCallId() string {
@@ -2523,7 +2824,7 @@ type ToolApprovalRequest struct {
 
 func (x *ToolApprovalRequest) Reset() {
 	*x = ToolApprovalRequest{}
-	mi := &file_runtime_proto_msgTypes[34]
+	mi := &file_runtime_proto_msgTypes[37]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2535,7 +2836,7 @@ func (x *ToolApprovalRequest) String() string {
 func (*ToolApprovalRequest) ProtoMessage() {}
 
 func (x *ToolApprovalRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_runtime_proto_msgTypes[34]
+	mi := &file_runtime_proto_msgTypes[37]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2548,7 +2849,7 @@ func (x *ToolApprovalRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ToolApprovalRequest.ProtoReflect.Descriptor instead.
 func (*ToolApprovalRequest) Descriptor() ([]byte, []int) {
-	return file_runtime_proto_rawDescGZIP(), []int{34}
+	return file_runtime_proto_rawDescGZIP(), []int{37}
 }
 
 func (x *ToolApprovalRequest) GetApprovalId() string {
@@ -2590,7 +2891,7 @@ type ToolApprovalDecision struct {
 
 func (x *ToolApprovalDecision) Reset() {
 	*x = ToolApprovalDecision{}
-	mi := &file_runtime_proto_msgTypes[35]
+	mi := &file_runtime_proto_msgTypes[38]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2602,7 +2903,7 @@ func (x *ToolApprovalDecision) String() string {
 func (*ToolApprovalDecision) ProtoMessage() {}
 
 func (x *ToolApprovalDecision) ProtoReflect() protoreflect.Message {
-	mi := &file_runtime_proto_msgTypes[35]
+	mi := &file_runtime_proto_msgTypes[38]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2615,7 +2916,7 @@ func (x *ToolApprovalDecision) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ToolApprovalDecision.ProtoReflect.Descriptor instead.
 func (*ToolApprovalDecision) Descriptor() ([]byte, []int) {
-	return file_runtime_proto_rawDescGZIP(), []int{35}
+	return file_runtime_proto_rawDescGZIP(), []int{38}
 }
 
 func (x *ToolApprovalDecision) GetApprovalId() string {
@@ -2693,11 +2994,38 @@ const file_runtime_proto_rawDesc = "" +
 	"\x0fparameters_json\x18\x04 \x01(\tR\x0eparametersJson\x12\x17\n" +
 	"\aon_load\x18\x05 \x01(\bR\x06onLoad\x12\x18\n" +
 	"\apreload\x18\x06 \x01(\bR\apreload\x12\x1b\n" +
-	"\tread_only\x18\a \x01(\bR\breadOnly\"{\n" +
+	"\tread_only\x18\a \x01(\bR\breadOnly\"\x8d\x01\n" +
 	"\vAppManifest\x12\x15\n" +
 	"\x06app_id\x18\x01 \x01(\tR\x05appId\x12\"\n" +
 	"\finstructions\x18\x02 \x01(\tR\finstructions\x121\n" +
-	"\x05tools\x18\x03 \x03(\v2\x1b.workbench.agent.v1.AppToolR\x05tools\"j\n" +
+	"\x05tools\x18\x03 \x03(\v2\x1b.workbench.agent.v1.AppToolR\x05toolsJ\x04\b\x04\x10\x05J\x04\b\x05\x10\x06J\x04\b\x06\x10\a\"\xb3\x02\n" +
+	"\rSkillManifest\x12\x19\n" +
+	"\bskill_id\x18\x01 \x01(\tR\askillId\x12\x12\n" +
+	"\x04name\x18\x02 \x01(\tR\x04name\x12 \n" +
+	"\vdescription\x18\x03 \x01(\tR\vdescription\x12\x16\n" +
+	"\x06source\x18\x04 \x01(\tR\x06source\x12\x18\n" +
+	"\aversion\x18\x05 \x01(\tR\aversion\x12\x16\n" +
+	"\x06digest\x18\x06 \x01(\tR\x06digest\x12\x10\n" +
+	"\x03dir\x18\a \x01(\tR\x03dir\x12\"\n" +
+	"\finstructions\x18\b \x01(\tR\finstructions\x12\x14\n" +
+	"\x05files\x18\t \x03(\tR\x05files\x12\x1b\n" +
+	"\tread_mode\x18\n" +
+	" \x01(\tR\breadMode\x12\x1e\n" +
+	"\n" +
+	"referenced\x18\v \x01(\bR\n" +
+	"referenced\"\xa0\x01\n" +
+	"\aMcpTool\x12\x12\n" +
+	"\x04name\x18\x01 \x01(\tR\x04name\x12\x19\n" +
+	"\bapp_mode\x18\x02 \x01(\tR\aappMode\x12 \n" +
+	"\vdescription\x18\x03 \x01(\tR\vdescription\x12'\n" +
+	"\x0fparameters_json\x18\x04 \x01(\tR\x0eparametersJson\x12\x1b\n" +
+	"\tread_only\x18\x05 \x01(\bR\breadOnly\"\xa3\x01\n" +
+	"\x11McpServerManifest\x12\x1b\n" +
+	"\tserver_id\x18\x01 \x01(\tR\bserverId\x12\x12\n" +
+	"\x04name\x18\x02 \x01(\tR\x04name\x12\x12\n" +
+	"\x04host\x18\x03 \x01(\tR\x04host\x12\x16\n" +
+	"\x06source\x18\x04 \x01(\tR\x06source\x121\n" +
+	"\x05tools\x18\x05 \x03(\v2\x1b.workbench.agent.v1.McpToolR\x05tools\"j\n" +
 	"\x0eAppToolRequest\x12 \n" +
 	"\ftool_call_id\x18\x01 \x01(\tR\n" +
 	"toolCallId\x12\x19\n" +
@@ -2720,7 +3048,7 @@ const file_runtime_proto_rawDesc = "" +
 	"request_id\x18\x01 \x01(\tR\trequestId\x12\x19\n" +
 	"\bbase_url\x18\x02 \x01(\tR\abaseUrl\x12\x14\n" +
 	"\x05token\x18\x03 \x01(\tR\x05token\x12\x14\n" +
-	"\x05error\x18\x04 \x01(\tR\x05error\"\xcc\x05\n" +
+	"\x05error\x18\x04 \x01(\tR\x05error\"\xcf\x06\n" +
 	"\x11ExecuteRunRequest\x12\x15\n" +
 	"\x06run_id\x18\x01 \x01(\tR\x05runId\x12\x1d\n" +
 	"\n" +
@@ -2741,7 +3069,10 @@ const file_runtime_proto_rawDesc = "" +
 	"checkpoint\x18\r \x01(\v2%.workbench.agent.v1.ContextCheckpointR\n" +
 	"checkpoint\x12.\n" +
 	"\x13last_context_tokens\x18\x0e \x01(\x03R\x11lastContextTokens\x12+\n" +
-	"\x11history_truncated\x18\x0f \x01(\bR\x10historyTruncated\"i\n" +
+	"\x11history_truncated\x18\x0f \x01(\bR\x10historyTruncated\x129\n" +
+	"\x06skills\x18\x10 \x03(\v2!.workbench.agent.v1.SkillManifestR\x06skills\x12F\n" +
+	"\vmcp_servers\x18\x11 \x03(\v2%.workbench.agent.v1.McpServerManifestR\n" +
+	"mcpServers\"i\n" +
 	"\x11ContextCheckpoint\x12\x1f\n" +
 	"\vsummary_seq\x18\x01 \x01(\x03R\n" +
 	"summarySeq\x12\x18\n" +
@@ -2883,7 +3214,7 @@ func file_runtime_proto_rawDescGZIP() []byte {
 	return file_runtime_proto_rawDescData
 }
 
-var file_runtime_proto_msgTypes = make([]protoimpl.MessageInfo, 36)
+var file_runtime_proto_msgTypes = make([]protoimpl.MessageInfo, 39)
 var file_runtime_proto_goTypes = []any{
 	(*HealthRequest)(nil),        // 0: workbench.agent.v1.HealthRequest
 	(*HealthResponse)(nil),       // 1: workbench.agent.v1.HealthResponse
@@ -2896,81 +3227,87 @@ var file_runtime_proto_goTypes = []any{
 	(*RunClientMessage)(nil),     // 8: workbench.agent.v1.RunClientMessage
 	(*AppTool)(nil),              // 9: workbench.agent.v1.AppTool
 	(*AppManifest)(nil),          // 10: workbench.agent.v1.AppManifest
-	(*AppToolRequest)(nil),       // 11: workbench.agent.v1.AppToolRequest
-	(*AppToolResponse)(nil),      // 12: workbench.agent.v1.AppToolResponse
-	(*SandboxLeaseRequest)(nil),  // 13: workbench.agent.v1.SandboxLeaseRequest
-	(*SandboxLeaseResponse)(nil), // 14: workbench.agent.v1.SandboxLeaseResponse
-	(*ExecuteRunRequest)(nil),    // 15: workbench.agent.v1.ExecuteRunRequest
-	(*ContextCheckpoint)(nil),    // 16: workbench.agent.v1.ContextCheckpoint
-	(*ContextMessage)(nil),       // 17: workbench.agent.v1.ContextMessage
-	(*ContextPart)(nil),          // 18: workbench.agent.v1.ContextPart
-	(*RuntimeEvent)(nil),         // 19: workbench.agent.v1.RuntimeEvent
-	(*RunStarted)(nil),           // 20: workbench.agent.v1.RunStarted
-	(*RunTextDelta)(nil),         // 21: workbench.agent.v1.RunTextDelta
-	(*RunMessageEnd)(nil),        // 22: workbench.agent.v1.RunMessageEnd
-	(*RunUsage)(nil),             // 23: workbench.agent.v1.RunUsage
-	(*RunCompleted)(nil),         // 24: workbench.agent.v1.RunCompleted
-	(*RunFailed)(nil),            // 25: workbench.agent.v1.RunFailed
-	(*RunCancelled)(nil),         // 26: workbench.agent.v1.RunCancelled
-	(*CancelRunRequest)(nil),     // 27: workbench.agent.v1.CancelRunRequest
-	(*CancelRunResponse)(nil),    // 28: workbench.agent.v1.CancelRunResponse
-	(*WorkspaceBinding)(nil),     // 29: workbench.agent.v1.WorkspaceBinding
-	(*RunToolStart)(nil),         // 30: workbench.agent.v1.RunToolStart
-	(*RunPlanStepUpdate)(nil),    // 31: workbench.agent.v1.RunPlanStepUpdate
-	(*RunToolUpdate)(nil),        // 32: workbench.agent.v1.RunToolUpdate
-	(*RunToolEnd)(nil),           // 33: workbench.agent.v1.RunToolEnd
-	(*ToolApprovalRequest)(nil),  // 34: workbench.agent.v1.ToolApprovalRequest
-	(*ToolApprovalDecision)(nil), // 35: workbench.agent.v1.ToolApprovalDecision
+	(*SkillManifest)(nil),        // 11: workbench.agent.v1.SkillManifest
+	(*McpTool)(nil),              // 12: workbench.agent.v1.McpTool
+	(*McpServerManifest)(nil),    // 13: workbench.agent.v1.McpServerManifest
+	(*AppToolRequest)(nil),       // 14: workbench.agent.v1.AppToolRequest
+	(*AppToolResponse)(nil),      // 15: workbench.agent.v1.AppToolResponse
+	(*SandboxLeaseRequest)(nil),  // 16: workbench.agent.v1.SandboxLeaseRequest
+	(*SandboxLeaseResponse)(nil), // 17: workbench.agent.v1.SandboxLeaseResponse
+	(*ExecuteRunRequest)(nil),    // 18: workbench.agent.v1.ExecuteRunRequest
+	(*ContextCheckpoint)(nil),    // 19: workbench.agent.v1.ContextCheckpoint
+	(*ContextMessage)(nil),       // 20: workbench.agent.v1.ContextMessage
+	(*ContextPart)(nil),          // 21: workbench.agent.v1.ContextPart
+	(*RuntimeEvent)(nil),         // 22: workbench.agent.v1.RuntimeEvent
+	(*RunStarted)(nil),           // 23: workbench.agent.v1.RunStarted
+	(*RunTextDelta)(nil),         // 24: workbench.agent.v1.RunTextDelta
+	(*RunMessageEnd)(nil),        // 25: workbench.agent.v1.RunMessageEnd
+	(*RunUsage)(nil),             // 26: workbench.agent.v1.RunUsage
+	(*RunCompleted)(nil),         // 27: workbench.agent.v1.RunCompleted
+	(*RunFailed)(nil),            // 28: workbench.agent.v1.RunFailed
+	(*RunCancelled)(nil),         // 29: workbench.agent.v1.RunCancelled
+	(*CancelRunRequest)(nil),     // 30: workbench.agent.v1.CancelRunRequest
+	(*CancelRunResponse)(nil),    // 31: workbench.agent.v1.CancelRunResponse
+	(*WorkspaceBinding)(nil),     // 32: workbench.agent.v1.WorkspaceBinding
+	(*RunToolStart)(nil),         // 33: workbench.agent.v1.RunToolStart
+	(*RunPlanStepUpdate)(nil),    // 34: workbench.agent.v1.RunPlanStepUpdate
+	(*RunToolUpdate)(nil),        // 35: workbench.agent.v1.RunToolUpdate
+	(*RunToolEnd)(nil),           // 36: workbench.agent.v1.RunToolEnd
+	(*ToolApprovalRequest)(nil),  // 37: workbench.agent.v1.ToolApprovalRequest
+	(*ToolApprovalDecision)(nil), // 38: workbench.agent.v1.ToolApprovalDecision
 }
 var file_runtime_proto_depIdxs = []int32{
 	2,  // 0: workbench.agent.v1.ModelSnapshot.provider:type_name -> workbench.agent.v1.ProviderSnapshot
 	4,  // 1: workbench.agent.v1.CatalogResponse.models:type_name -> workbench.agent.v1.CatalogModel
 	6,  // 2: workbench.agent.v1.TestResponse.checks:type_name -> workbench.agent.v1.TestCheck
-	15, // 3: workbench.agent.v1.RunClientMessage.start:type_name -> workbench.agent.v1.ExecuteRunRequest
-	14, // 4: workbench.agent.v1.RunClientMessage.sandbox_lease:type_name -> workbench.agent.v1.SandboxLeaseResponse
-	35, // 5: workbench.agent.v1.RunClientMessage.tool_approval:type_name -> workbench.agent.v1.ToolApprovalDecision
-	12, // 6: workbench.agent.v1.RunClientMessage.app_tool_response:type_name -> workbench.agent.v1.AppToolResponse
+	18, // 3: workbench.agent.v1.RunClientMessage.start:type_name -> workbench.agent.v1.ExecuteRunRequest
+	17, // 4: workbench.agent.v1.RunClientMessage.sandbox_lease:type_name -> workbench.agent.v1.SandboxLeaseResponse
+	38, // 5: workbench.agent.v1.RunClientMessage.tool_approval:type_name -> workbench.agent.v1.ToolApprovalDecision
+	15, // 6: workbench.agent.v1.RunClientMessage.app_tool_response:type_name -> workbench.agent.v1.AppToolResponse
 	9,  // 7: workbench.agent.v1.AppManifest.tools:type_name -> workbench.agent.v1.AppTool
-	3,  // 8: workbench.agent.v1.ExecuteRunRequest.model:type_name -> workbench.agent.v1.ModelSnapshot
-	17, // 9: workbench.agent.v1.ExecuteRunRequest.context:type_name -> workbench.agent.v1.ContextMessage
-	29, // 10: workbench.agent.v1.ExecuteRunRequest.workspace:type_name -> workbench.agent.v1.WorkspaceBinding
-	10, // 11: workbench.agent.v1.ExecuteRunRequest.apps:type_name -> workbench.agent.v1.AppManifest
-	16, // 12: workbench.agent.v1.ExecuteRunRequest.checkpoint:type_name -> workbench.agent.v1.ContextCheckpoint
-	18, // 13: workbench.agent.v1.ContextMessage.parts:type_name -> workbench.agent.v1.ContextPart
-	20, // 14: workbench.agent.v1.RuntimeEvent.started:type_name -> workbench.agent.v1.RunStarted
-	21, // 15: workbench.agent.v1.RuntimeEvent.text_delta:type_name -> workbench.agent.v1.RunTextDelta
-	22, // 16: workbench.agent.v1.RuntimeEvent.message_end:type_name -> workbench.agent.v1.RunMessageEnd
-	23, // 17: workbench.agent.v1.RuntimeEvent.usage:type_name -> workbench.agent.v1.RunUsage
-	24, // 18: workbench.agent.v1.RuntimeEvent.completed:type_name -> workbench.agent.v1.RunCompleted
-	25, // 19: workbench.agent.v1.RuntimeEvent.failed:type_name -> workbench.agent.v1.RunFailed
-	26, // 20: workbench.agent.v1.RuntimeEvent.cancelled:type_name -> workbench.agent.v1.RunCancelled
-	30, // 21: workbench.agent.v1.RuntimeEvent.tool_start:type_name -> workbench.agent.v1.RunToolStart
-	32, // 22: workbench.agent.v1.RuntimeEvent.tool_update:type_name -> workbench.agent.v1.RunToolUpdate
-	33, // 23: workbench.agent.v1.RuntimeEvent.tool_end:type_name -> workbench.agent.v1.RunToolEnd
-	13, // 24: workbench.agent.v1.RuntimeEvent.sandbox_lease_request:type_name -> workbench.agent.v1.SandboxLeaseRequest
-	34, // 25: workbench.agent.v1.RuntimeEvent.tool_approval_request:type_name -> workbench.agent.v1.ToolApprovalRequest
-	31, // 26: workbench.agent.v1.RuntimeEvent.plan_step_update:type_name -> workbench.agent.v1.RunPlanStepUpdate
-	11, // 27: workbench.agent.v1.RuntimeEvent.app_tool_request:type_name -> workbench.agent.v1.AppToolRequest
-	16, // 28: workbench.agent.v1.RuntimeEvent.checkpoint:type_name -> workbench.agent.v1.ContextCheckpoint
-	0,  // 29: workbench.agent.v1.ModelRuntime.Health:input_type -> workbench.agent.v1.HealthRequest
-	2,  // 30: workbench.agent.v1.ModelRuntime.ListModels:input_type -> workbench.agent.v1.ProviderSnapshot
-	2,  // 31: workbench.agent.v1.ModelRuntime.TestProvider:input_type -> workbench.agent.v1.ProviderSnapshot
-	3,  // 32: workbench.agent.v1.ModelRuntime.TestModel:input_type -> workbench.agent.v1.ModelSnapshot
-	8,  // 33: workbench.agent.v1.RunRuntime.ExecuteRun:input_type -> workbench.agent.v1.RunClientMessage
-	8,  // 34: workbench.agent.v1.RunRuntime.ExecutePlan:input_type -> workbench.agent.v1.RunClientMessage
-	27, // 35: workbench.agent.v1.RunRuntime.CancelRun:input_type -> workbench.agent.v1.CancelRunRequest
-	1,  // 36: workbench.agent.v1.ModelRuntime.Health:output_type -> workbench.agent.v1.HealthResponse
-	5,  // 37: workbench.agent.v1.ModelRuntime.ListModels:output_type -> workbench.agent.v1.CatalogResponse
-	7,  // 38: workbench.agent.v1.ModelRuntime.TestProvider:output_type -> workbench.agent.v1.TestResponse
-	7,  // 39: workbench.agent.v1.ModelRuntime.TestModel:output_type -> workbench.agent.v1.TestResponse
-	19, // 40: workbench.agent.v1.RunRuntime.ExecuteRun:output_type -> workbench.agent.v1.RuntimeEvent
-	19, // 41: workbench.agent.v1.RunRuntime.ExecutePlan:output_type -> workbench.agent.v1.RuntimeEvent
-	28, // 42: workbench.agent.v1.RunRuntime.CancelRun:output_type -> workbench.agent.v1.CancelRunResponse
-	36, // [36:43] is the sub-list for method output_type
-	29, // [29:36] is the sub-list for method input_type
-	29, // [29:29] is the sub-list for extension type_name
-	29, // [29:29] is the sub-list for extension extendee
-	0,  // [0:29] is the sub-list for field type_name
+	12, // 8: workbench.agent.v1.McpServerManifest.tools:type_name -> workbench.agent.v1.McpTool
+	3,  // 9: workbench.agent.v1.ExecuteRunRequest.model:type_name -> workbench.agent.v1.ModelSnapshot
+	20, // 10: workbench.agent.v1.ExecuteRunRequest.context:type_name -> workbench.agent.v1.ContextMessage
+	32, // 11: workbench.agent.v1.ExecuteRunRequest.workspace:type_name -> workbench.agent.v1.WorkspaceBinding
+	10, // 12: workbench.agent.v1.ExecuteRunRequest.apps:type_name -> workbench.agent.v1.AppManifest
+	19, // 13: workbench.agent.v1.ExecuteRunRequest.checkpoint:type_name -> workbench.agent.v1.ContextCheckpoint
+	11, // 14: workbench.agent.v1.ExecuteRunRequest.skills:type_name -> workbench.agent.v1.SkillManifest
+	13, // 15: workbench.agent.v1.ExecuteRunRequest.mcp_servers:type_name -> workbench.agent.v1.McpServerManifest
+	21, // 16: workbench.agent.v1.ContextMessage.parts:type_name -> workbench.agent.v1.ContextPart
+	23, // 17: workbench.agent.v1.RuntimeEvent.started:type_name -> workbench.agent.v1.RunStarted
+	24, // 18: workbench.agent.v1.RuntimeEvent.text_delta:type_name -> workbench.agent.v1.RunTextDelta
+	25, // 19: workbench.agent.v1.RuntimeEvent.message_end:type_name -> workbench.agent.v1.RunMessageEnd
+	26, // 20: workbench.agent.v1.RuntimeEvent.usage:type_name -> workbench.agent.v1.RunUsage
+	27, // 21: workbench.agent.v1.RuntimeEvent.completed:type_name -> workbench.agent.v1.RunCompleted
+	28, // 22: workbench.agent.v1.RuntimeEvent.failed:type_name -> workbench.agent.v1.RunFailed
+	29, // 23: workbench.agent.v1.RuntimeEvent.cancelled:type_name -> workbench.agent.v1.RunCancelled
+	33, // 24: workbench.agent.v1.RuntimeEvent.tool_start:type_name -> workbench.agent.v1.RunToolStart
+	35, // 25: workbench.agent.v1.RuntimeEvent.tool_update:type_name -> workbench.agent.v1.RunToolUpdate
+	36, // 26: workbench.agent.v1.RuntimeEvent.tool_end:type_name -> workbench.agent.v1.RunToolEnd
+	16, // 27: workbench.agent.v1.RuntimeEvent.sandbox_lease_request:type_name -> workbench.agent.v1.SandboxLeaseRequest
+	37, // 28: workbench.agent.v1.RuntimeEvent.tool_approval_request:type_name -> workbench.agent.v1.ToolApprovalRequest
+	34, // 29: workbench.agent.v1.RuntimeEvent.plan_step_update:type_name -> workbench.agent.v1.RunPlanStepUpdate
+	14, // 30: workbench.agent.v1.RuntimeEvent.app_tool_request:type_name -> workbench.agent.v1.AppToolRequest
+	19, // 31: workbench.agent.v1.RuntimeEvent.checkpoint:type_name -> workbench.agent.v1.ContextCheckpoint
+	0,  // 32: workbench.agent.v1.ModelRuntime.Health:input_type -> workbench.agent.v1.HealthRequest
+	2,  // 33: workbench.agent.v1.ModelRuntime.ListModels:input_type -> workbench.agent.v1.ProviderSnapshot
+	2,  // 34: workbench.agent.v1.ModelRuntime.TestProvider:input_type -> workbench.agent.v1.ProviderSnapshot
+	3,  // 35: workbench.agent.v1.ModelRuntime.TestModel:input_type -> workbench.agent.v1.ModelSnapshot
+	8,  // 36: workbench.agent.v1.RunRuntime.ExecuteRun:input_type -> workbench.agent.v1.RunClientMessage
+	8,  // 37: workbench.agent.v1.RunRuntime.ExecutePlan:input_type -> workbench.agent.v1.RunClientMessage
+	30, // 38: workbench.agent.v1.RunRuntime.CancelRun:input_type -> workbench.agent.v1.CancelRunRequest
+	1,  // 39: workbench.agent.v1.ModelRuntime.Health:output_type -> workbench.agent.v1.HealthResponse
+	5,  // 40: workbench.agent.v1.ModelRuntime.ListModels:output_type -> workbench.agent.v1.CatalogResponse
+	7,  // 41: workbench.agent.v1.ModelRuntime.TestProvider:output_type -> workbench.agent.v1.TestResponse
+	7,  // 42: workbench.agent.v1.ModelRuntime.TestModel:output_type -> workbench.agent.v1.TestResponse
+	22, // 43: workbench.agent.v1.RunRuntime.ExecuteRun:output_type -> workbench.agent.v1.RuntimeEvent
+	22, // 44: workbench.agent.v1.RunRuntime.ExecutePlan:output_type -> workbench.agent.v1.RuntimeEvent
+	31, // 45: workbench.agent.v1.RunRuntime.CancelRun:output_type -> workbench.agent.v1.CancelRunResponse
+	39, // [39:46] is the sub-list for method output_type
+	32, // [32:39] is the sub-list for method input_type
+	32, // [32:32] is the sub-list for extension type_name
+	32, // [32:32] is the sub-list for extension extendee
+	0,  // [0:32] is the sub-list for field type_name
 }
 
 func init() { file_runtime_proto_init() }
@@ -2984,7 +3321,7 @@ func file_runtime_proto_init() {
 		(*RunClientMessage_ToolApproval)(nil),
 		(*RunClientMessage_AppToolResponse)(nil),
 	}
-	file_runtime_proto_msgTypes[19].OneofWrappers = []any{
+	file_runtime_proto_msgTypes[22].OneofWrappers = []any{
 		(*RuntimeEvent_Started)(nil),
 		(*RuntimeEvent_TextDelta)(nil),
 		(*RuntimeEvent_MessageEnd)(nil),
@@ -3007,7 +3344,7 @@ func file_runtime_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_runtime_proto_rawDesc), len(file_runtime_proto_rawDesc)),
 			NumEnums:      0,
-			NumMessages:   36,
+			NumMessages:   39,
 			NumExtensions: 0,
 			NumServices:   2,
 		},

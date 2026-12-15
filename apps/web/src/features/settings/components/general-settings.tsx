@@ -87,7 +87,7 @@ export function GeneralSettings() {
                 role="radio"
                 aria-checked={active}
                 onClick={() => setTheme(value)}
-                className="group flex flex-col items-center gap-2 text-center outline-none focus-visible:ring-2 focus-visible:ring-ring rounded-lg"
+                className="group flex flex-col items-center gap-2 rounded-lg text-center outline-none focus-visible:ring-2 focus-visible:ring-ring"
               >
                 <div className="relative w-full rounded-lg p-0.5 transition-transform active:scale-[0.98] motion-reduce:transition-none">
                   {active && (

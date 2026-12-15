@@ -97,7 +97,11 @@ export function CodexLoginField({
             transition={transition}
           >
             {phase === "device" && device ? (
-              <Item variant="outline" size="sm" className="flex-col items-stretch gap-3">
+              <Item
+                variant="outline"
+                size="sm"
+                className="flex-col items-stretch gap-3"
+              >
                 <div className="flex items-center justify-between gap-2">
                   <ItemTitle>在 ChatGPT 中输入设备码</ItemTitle>
                   <span
@@ -168,7 +172,10 @@ export function CodexLoginField({
             ) : phase === "connected" ? (
               <Item variant="outline" size="sm">
                 <ItemMedia variant="icon">
-                  <ShieldCheckIcon aria-hidden="true" className="text-muted-foreground" />
+                  <ShieldCheckIcon
+                    aria-hidden="true"
+                    className="text-muted-foreground"
+                  />
                 </ItemMedia>
                 <ItemContent>
                   <ItemTitle>
@@ -206,7 +213,10 @@ export function CodexLoginField({
             ) : (
               <Item variant="outline" size="sm">
                 <ItemMedia variant="icon">
-                  <KeyRoundIcon aria-hidden="true" className="text-muted-foreground" />
+                  <KeyRoundIcon
+                    aria-hidden="true"
+                    className="text-muted-foreground"
+                  />
                 </ItemMedia>
                 <ItemContent>
                   <ItemTitle>ChatGPT 设备授权</ItemTitle>

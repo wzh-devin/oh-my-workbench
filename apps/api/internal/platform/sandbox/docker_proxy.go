@@ -4,7 +4,6 @@ import (
 	"bytes"
 	"context"
 	"crypto/rand"
-	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
@@ -43,20 +42,20 @@ var safeIdentifierRe = regexp.MustCompile(`^[a-zA-Z0-9][a-zA-Z0-9_-]{0,63}$`)
 
 // DockerProxyConfig 定义 DockerProxyProvider 的运行参数与资源隔离上限。
 type DockerProxyConfig struct {
-	ProxyBaseURL       string        // docker-socket-proxy 地址，如 http://docker-socket-proxy:2375
-	NetworkName        string        // 隔离网络名，如 sandbox-net
-	Image              string        // 默认沙箱镜像，如 omw-sandbox-daemon:latest
-	WorkspacesHostRoot string        // 宿主机/共享卷的工作区根目录，用于拼接单工作区 Bind 路径
-	DaemonPort         int           // 容器内 sandbox-daemon 监听端口，默认 19090
-	IdleTTL            time.Duration // 空闲自动销毁阈值，默认 10m
-	GCInterval         time.Duration // 后台回收扫描周期，默认 1m
-	ReadyTimeout       time.Duration // 容器拉起后等待 /healthz 就绪的最大时长，默认 15s
-	MemoryBytes        int64         // 内存上限，默认 1 GiB
-	NanoCPUs           int64         // CPU 上限（1e9 = 1 核），默认 1 核
-	PidsLimit          int64         // 进程数上限，默认 256
-	ManagedByLabel     string        // 容器归属标签值，用于启动 Reaper 精准识别孤儿容器
-	PublishLoopback    bool          // 仅本地宿主机调试开启：将 DaemonPort 映射到 127.0.0.1 随机端口
-	HTTPClient         *http.Client  // 可选自定义客户端，默认 30s 超时
+	ProxyBaseURL    string        // docker-socket-proxy 地址，如 http://docker-socket-proxy:2375
+	NetworkName     string        // 隔离网络名，如 sandbox-net
+	Image           string        // 默认沙箱镜像，如 omw-sandbox-daemon:latest
+	HomeHostRoot    string        // Docker 主机上的 OMW_HOME，工作区与任务目录都由它派生
+	DaemonPort      int           // 容器内 sandbox-daemon 监听端口，默认 19090
+	IdleTTL         time.Duration // 空闲自动销毁阈值，默认 10m
+	GCInterval      time.Duration // 后台回收扫描周期，默认 1m
+	ReadyTimeout    time.Duration // 容器拉起后等待 /healthz 就绪的最大时长，默认 15s
+	MemoryBytes     int64         // 内存上限，默认 1 GiB
+	NanoCPUs        int64         // CPU 上限（1e9 = 1 核），默认 1 核
+	PidsLimit       int64         // 进程数上限，默认 256
+	ManagedByLabel  string        // 容器归属标签值，用于启动 Reaper 精准识别孤儿容器
+	PublishLoopback bool          // 仅本地宿主机调试开启：将 DaemonPort 映射到 127.0.0.1 随机端口
+	HTTPClient      *http.Client  // 可选自定义客户端，默认 30s 超时
 	// EndpointURLBuilder 可选，用于将容器名和端口映射为访问地址；默认走 Docker 内网 DNS http://<name>:<port>。
 	EndpointURLBuilder func(containerName string, port int) string
 }
@@ -80,10 +79,10 @@ func NewDockerProxyProvider(cfg DockerProxyConfig) (*DockerProxyProvider, error)
 	cfg.ProxyBaseURL = strings.TrimRight(strings.TrimSpace(cfg.ProxyBaseURL), "/")
 	cfg.NetworkName = strings.TrimSpace(cfg.NetworkName)
 	cfg.Image = strings.TrimSpace(cfg.Image)
-	cfg.WorkspacesHostRoot = strings.TrimRight(strings.TrimSpace(cfg.WorkspacesHostRoot), "/")
+	cfg.HomeHostRoot = strings.TrimRight(strings.TrimSpace(cfg.HomeHostRoot), "/")
 
-	if cfg.ProxyBaseURL == "" || cfg.NetworkName == "" || cfg.Image == "" || cfg.WorkspacesHostRoot == "" {
-		return nil, errors.New("sandbox: ProxyBaseURL, NetworkName, Image and WorkspacesHostRoot are required")
+	if cfg.ProxyBaseURL == "" || cfg.NetworkName == "" || cfg.Image == "" || !path.IsAbs(cfg.HomeHostRoot) {
+		return nil, errors.New("sandbox: ProxyBaseURL, NetworkName, Image and an absolute HomeHostRoot are required")
 	}
 	if cfg.DaemonPort <= 0 {
 		cfg.DaemonPort = defaultDaemonPort
@@ -332,15 +331,23 @@ func (p *DockerProxyProvider) provision(ctx context.Context, opts AcquireOptions
 	}
 
 	containerName := fmt.Sprintf("omw-sandbox-%s-%s", strings.ToLower(opts.WorkspaceID), suffix)
-	bindSource := path.Join(p.cfg.WorkspacesHostRoot, opts.RootKey)
+	// Both binds come from the same validated rootKey. Storage creates them first, so Docker never creates them as root.
+	bindSource := path.Join(p.cfg.HomeHostRoot, "workspaces", opts.RootKey)
+	jobsSource := path.Join(p.cfg.HomeHostRoot, "state/jobs", opts.RootKey)
 	initTrue := true
 	pidsLimit := p.cfg.PidsLimit
 
 	hostConfig := map[string]any{
-		"Init":  &initTrue,
-		"Binds": []string{bindSource + ":/workspace:rw"},
-		// A replacement daemon recovers the ledger independently of the user-visible workspace.
-		"Mounts":      []map[string]string{{"Type": "volume", "Source": fmt.Sprintf("omw-jobs-%x", sha256.Sum256([]byte(bindSource))), "Target": "/var/lib/omw/jobs"}},
+		"Init": &initTrue,
+		// A replacement daemon recovers the job ledger independently of the user-visible workspace.
+		// Skill releases and revisions are frozen content shared by all workspaces. Read-only binds of their parent
+		// directories keep later installs visible without recreating the container, and expose no other home data.
+		"Binds": []string{
+			bindSource + ":/workspace:rw",
+			jobsSource + ":/var/lib/omw/jobs:rw",
+			path.Join(p.cfg.HomeHostRoot, "plugins") + ":" + path.Join(SkillHomeDir, "plugins") + ":ro",
+			path.Join(p.cfg.HomeHostRoot, "state/skill-revisions") + ":" + path.Join(SkillHomeDir, "state/skill-revisions") + ":ro",
+		},
 		"NetworkMode": p.cfg.NetworkName,
 		"Memory":      p.cfg.MemoryBytes,
 		"NanoCpus":    p.cfg.NanoCPUs,

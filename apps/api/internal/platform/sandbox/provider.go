@@ -15,6 +15,10 @@ var (
 	ErrDaemonNotReady = errors.New("sandbox: daemon did not become ready in time")
 )
 
+// SkillHomeDir mirrors the installed plugin releases and local skill revisions of OMW_HOME inside every sandbox,
+// read-only, so a home-relative release root maps to SkillHomeDir/<root>.
+const SkillHomeDir = "/opt/omw/home"
+
 // Endpoint 描述一个已就绪的工作区沙箱连接信息与租约快照。
 type Endpoint struct {
 	WorkspaceID  string

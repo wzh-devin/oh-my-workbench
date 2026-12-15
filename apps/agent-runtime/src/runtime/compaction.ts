@@ -1,6 +1,6 @@
 import type { AgentMessage } from "@mariozechner/pi-agent-core"
 import type { Api, AssistantMessage, Model } from "@mariozechner/pi-ai"
-import { APP_TOOL } from "@workbench/agent-tools/enums"
+import { APP_TOOL, MCP_TOOL, SKILL_TOOL } from "@workbench/agent-tools/enums"
 import {
   ContextTooLargeError,
   estimateTokens,
@@ -11,7 +11,7 @@ import {
   type HistoryTurn,
 } from "./context.ts"
 import type { ContextCheckpoint, RunContextMessage } from "./types.ts"
-import { COMPACTION_PROMPT } from "../prompt/templates.ts"
+import { COMPACTION_PROMPT } from "../prompt/index.ts"
 
 /**
  * 压缩窗口上限。超大窗口的模型也在此处压缩（与 Claude Code 在 1M 模型上的默认做法一致）：
@@ -53,7 +53,8 @@ export function compactionWindow(model: Model<Api>): number {
 /** 摘要请求的输出上限：小窗口至多取窗口的八分之一，给待摘要的对话留出空间；不超过模型声明的输出上限。 */
 export function summaryMaxTokens(model: Model<Api>): number {
   let limit = SUMMARY_MAX_TOKENS
-  if (model.contextWindow > 0) limit = Math.min(limit, Math.floor(model.contextWindow / 8))
+  if (model.contextWindow > 0)
+    limit = Math.min(limit, Math.floor(model.contextWindow / 8))
   if (model.maxTokens > 0) limit = Math.min(limit, model.maxTokens)
   return limit
 }
@@ -89,9 +90,14 @@ function isMasked(turn: HistoryTurn, checkpoint: ContextCheckpoint): boolean {
   return checkpoint.maskSeq > 0 && turn.seq <= checkpoint.maskSeq
 }
 
-/** 加载应用的结果是模型仍需要的接口定义，Run 内遮蔽时保留。 */
+/** 加载应用、技能与查询 MCP 工具的结果是模型仍需要的接口定义和说明，Run 内遮蔽时保留。 */
 function maskable(message: AgentMessage): boolean {
-  return message.role === "toolResult" && message.toolName !== APP_TOOL.LOAD
+  return (
+    message.role === "toolResult" &&
+    message.toolName !== APP_TOOL.LOAD &&
+    message.toolName !== SKILL_TOOL.LOAD &&
+    message.toolName !== MCP_TOOL.SEARCH
+  )
 }
 
 export type CompactorOptions = {
@@ -105,7 +111,10 @@ export type CompactorOptions = {
   lastContextTokens: number
   historyTruncated: boolean
   /** 调用模型生成摘要；供应商失败时返回 undefined，本次不建立摘要检查点。 */
-  summarize: (transcript: string, signal: AbortSignal) => Promise<string | undefined>
+  summarize: (
+    transcript: string,
+    signal: AbortSignal
+  ) => Promise<string | undefined>
   /** 持久化移动后的检查点。 */
   save?: (checkpoint: ContextCheckpoint) => Promise<void>
   /** Run 内摘要后重新渲染历史（此时历史只剩摘要轮）。 */
@@ -181,7 +190,12 @@ export class ContextCompactor {
       (this.window > 0 && projected > SUMMARY_TRIGGER * this.window) ||
       this.options.historyTruncated
     ) {
-      await this.summarizeTurns(turns, this.olderTurns(turns, next), next, signal)
+      await this.summarizeTurns(
+        turns,
+        this.olderTurns(turns, next),
+        next,
+        signal
+      )
     }
     await this.commit(next, "prepare")
   }
@@ -203,20 +217,32 @@ export class ContextCompactor {
    * 超阈值时遮蔽本次 Run 较早的工具结果，仍过大时把全部历史压缩为摘要。
    * Pi 约定该钩子不得抛错：压缩失败时记录并按原样发送，超窗由兜底处理。
    */
-  async transform(messages: AgentMessage[], signal: AbortSignal): Promise<AgentMessage[]> {
+  async transform(
+    messages: AgentMessage[],
+    signal: AbortSignal
+  ): Promise<AgentMessage[]> {
     const run = messages.slice(this.base)
     if (this.window > 0 && this.lastCallTokens > 0) {
       try {
-        const last = run.findLastIndex((message) => message.role === "assistant")
+        const last = run.findLastIndex(
+          (message) => message.role === "assistant"
+        )
         let projected = this.lastCallTokens
-        for (const message of run.slice(last + 1)) projected += estimateMessage(message)
+        for (const message of run.slice(last + 1))
+          projected += estimateMessage(message)
         if (projected > MASK_TRIGGER * this.window) {
-          projected -= this.maskRun(run, KEEP_TOOL_RESULTS, MIN_SAVINGS * this.window)
+          projected -= this.maskRun(
+            run,
+            KEEP_TOOL_RESULTS,
+            MIN_SAVINGS * this.window
+          )
         }
-        if (projected > SUMMARY_TRIGGER * this.window) await this.summarizeAll(signal)
+        if (projected > SUMMARY_TRIGGER * this.window)
+          await this.summarizeAll(signal)
       } catch (error) {
         // A cancelled run ends in Pi right after this request; only report real failures.
-        if (!signal.aborted) console.warn("[agent-runtime] context compaction failed", error)
+        if (!signal.aborted)
+          console.warn("[agent-runtime] context compaction failed", error)
       }
     }
     return [...this.rendered, ...this.maskedRun(run)]
@@ -226,7 +252,10 @@ export class ContextCompactor {
    * 供应商报告超窗后调用一次：只保留最新一个工具结果，并把全部历史压缩为摘要。
    * 有任何内容被压缩时返回 true，调用方据此重试。
    */
-  async recover(messages: AgentMessage[], signal: AbortSignal): Promise<boolean> {
+  async recover(
+    messages: AgentMessage[],
+    signal: AbortSignal
+  ): Promise<boolean> {
     if (this.recovered) return false
     this.recovered = true
     const before = this.masked
@@ -236,9 +265,13 @@ export class ContextCompactor {
   }
 
   /** 按检查点估算历史前缀（含系统提示与工具定义）。 */
-  private estimateHistory(turns: HistoryTurn[], checkpoint: ContextCheckpoint): number {
+  private estimateHistory(
+    turns: HistoryTurn[],
+    checkpoint: ContextCheckpoint
+  ): number {
     let tokens = this.options.reservedTokens
-    if (checkpoint.summary) tokens += estimateTokens(checkpoint.summary) + 2 * MESSAGE_OVERHEAD_TOKENS
+    if (checkpoint.summary)
+      tokens += estimateTokens(checkpoint.summary) + 2 * MESSAGE_OVERHEAD_TOKENS
     for (const turn of turns) {
       tokens += turnTokens(turn, isMasked(turn, checkpoint))
     }
@@ -246,7 +279,10 @@ export class ContextCompactor {
   }
 
   /** 最近 RECENT_SHARE 之外的较早轮次数；最新一轮单独超出时所有轮次都算较早。 */
-  private olderTurns(turns: HistoryTurn[], checkpoint: ContextCheckpoint): number {
+  private olderTurns(
+    turns: HistoryTurn[],
+    checkpoint: ContextCheckpoint
+  ): number {
     let recent = 0
     for (let i = turns.length - 1; i >= 0; i--) {
       const turn = turns[i]!
@@ -278,16 +314,26 @@ export class ContextCompactor {
     let selected = turns.slice(0, older)
     let masked = false
     const size = () =>
-      selected.reduce((sum, turn) => sum + turnTokens(turn, masked || isMasked(turn, next)), 0)
+      selected.reduce(
+        (sum, turn) => sum + turnTokens(turn, masked || isMasked(turn, next)),
+        0
+      )
     if (size() > limit) masked = true
     while (selected.length > 1 && size() > limit) selected = selected.slice(1)
     const conversation = selected
-      .map((turn) => `<turn>\n${turnText(turn, masked || isMasked(turn, next))}\n</turn>`)
+      .map(
+        (turn) =>
+          `<turn>\n${turnText(turn, masked || isMasked(turn, next))}\n</turn>`
+      )
       .join("\n")
     const transcript = [
-      ...(next.summary ? [`<previous_summary>\n${next.summary}\n</previous_summary>`] : []),
+      ...(next.summary
+        ? [`<previous_summary>\n${next.summary}\n</previous_summary>`]
+        : []),
       ...(selected.length < older
-        ? [`[${older - selected.length} earliest turn(s) did not fit and are not shown.]`]
+        ? [
+            `[${older - selected.length} earliest turn(s) did not fit and are not shown.]`,
+          ]
         : []),
       `<conversation>\n${conversation}\n</conversation>`,
     ].join("\n\n")
@@ -304,7 +350,8 @@ export class ContextCompactor {
   private async summarizeAll(signal: AbortSignal): Promise<boolean> {
     const turns = groupTurns(this.history)
     const next = { ...this.checkpoint }
-    if (!(await this.summarizeTurns(turns, turns.length, next, signal))) return false
+    if (!(await this.summarizeTurns(turns, turns.length, next, signal)))
+      return false
     await this.commit(next, "run")
     this.rendered = this.options.renderSummary(next.summary)
     return true
@@ -315,7 +362,9 @@ export class ContextCompactor {
    * 返回腾出的估算 token。
    */
   private maskRun(run: AgentMessage[], keep: number, minimum: number): number {
-    const results = run.flatMap((message, index) => (maskable(message) ? [index] : []))
+    const results = run.flatMap((message, index) =>
+      maskable(message) ? [index] : []
+    )
     const candidates = results.slice(0, Math.max(results.length - keep, 0))
     const end = (candidates.at(-1) ?? -1) + 1
     if (end <= this.masked) return 0
@@ -341,7 +390,10 @@ export class ContextCompactor {
   private maskedRun(run: AgentMessage[]): AgentMessage[] {
     return run.map((message, index) =>
       index < this.masked && maskable(message)
-        ? ({ ...message, content: [{ type: "text", text: MASKED_TOOL_RESULT }] } as AgentMessage)
+        ? ({
+            ...message,
+            content: [{ type: "text", text: MASKED_TOOL_RESULT }],
+          } as AgentMessage)
         : message
     )
   }
@@ -357,7 +409,10 @@ export class ContextCompactor {
     console.info("[agent-runtime] context checkpoint moved", {
       modelId: this.options.model.id,
       phase,
-      from: { summarySeq: this.checkpoint.summarySeq, maskSeq: this.checkpoint.maskSeq },
+      from: {
+        summarySeq: this.checkpoint.summarySeq,
+        maskSeq: this.checkpoint.maskSeq,
+      },
       to: { summarySeq: next.summarySeq, maskSeq: next.maskSeq },
     })
     this.checkpoint = next

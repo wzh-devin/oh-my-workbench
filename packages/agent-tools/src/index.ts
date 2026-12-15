@@ -43,10 +43,16 @@ import { applyPatch } from "./tools/apply-patch.ts"
 import { job } from "./tools/job.ts"
 import { deleteFile } from "./tools/delete-file.ts"
 
-export { createAppTools, type AppToolConnection } from "./apps.ts"
+export { createAppTools, type AppToolConnection } from "./apps/tools.ts"
+export { createSkillTools, type SkillToolConnection } from "./skills/tools.ts"
+export { createMcpTools, type McpToolConnection } from "./mcp/tools.ts"
+export type { ActionInvoker } from "./actions.ts"
 export {
   APP_TOOL,
   APPROVAL_MODE,
+  MCP_MODE,
+  MCP_TOOL,
+  SKILL_TOOL,
   OFFICE_FILE_KIND,
   OFFICE_PARSE_MODE,
   OFFICE_WARNING,
@@ -55,6 +61,7 @@ export {
   WORKSPACE_TOOL_NAME,
   WORKSPACE_LIMITS,
   type ApprovalMode,
+  type McpMode,
   type OfficeFileKind,
   type OfficeParseMode,
   type OfficeWarning,

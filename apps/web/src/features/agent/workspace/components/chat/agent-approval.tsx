@@ -57,7 +57,9 @@ export function AgentApproval({
                 strokeWidth={1.75}
                 aria-hidden="true"
               />
-              <span className="min-w-0 text-balance [overflow-wrap:anywhere]">{pending.title}</span>
+              <span className="min-w-0 text-balance [overflow-wrap:anywhere]">
+                {pending.title}
+              </span>
               <ChevronDownIcon
                 aria-hidden="true"
                 className={styles.chevron}

@@ -46,18 +46,61 @@ if [[ "$transport" == registry ]]; then
   docker login ghcr.io --username "$registry_user" --password-stdin
 fi
 
-# Persist the service credential on the deployment host and share the volume's real host path with Docker.
-if [[ ! -e "$agent_env" ]]; then
+# Persist the service credentials on the deployment host. The home token is distinct from the workspace token.
+new_token() {
+  local token
   token=$(od -An -v -N32 -tx1 /dev/urandom | tr -d '[:space:]')
   [[ "$token" =~ ^[0-9a-f]{64}$ ]]
-  token_file=$(mktemp "$agent_env.XXXXXX")
-  printf 'WORKSPACE_STORAGE_TOKEN=%s\n' "$token" > "$token_file"
-  mv -- "$token_file" "$agent_env"
+  printf '%s' "$token"
+}
+touch -- "$agent_env"
+for key in WORKSPACE_STORAGE_TOKEN AGENT_HOME_TOKEN; do
+  if ! grep -q "^$key=" "$agent_env"; then
+    token_file=$(mktemp "$agent_env.XXXXXX")
+    { cat -- "$agent_env"; printf '%s=%s\n' "$key" "$(new_token)"; } > "$token_file"
+    mv -- "$token_file" "$agent_env"
+  fi
+done
+
+# One agent home per instance. Docker binds subdirectories of this same host path into sandboxes.
+OMW_HOME_HOST=${OMW_HOME_HOST:-/srv/oh-my-workbench/omw}
+[[ "$OMW_HOME_HOST" == /* ]]
+export OMW_HOME_HOST
+storage_image="${image}-storage"
+if [[ "$transport" == registry ]]; then
+  docker pull "$storage_image"
 fi
-workspace_volume=${OMW_WORKSPACES_VOLUME:-oh-my-workbench-workspaces}
-docker volume create "$workspace_volume" >/dev/null
-WORKSPACES_HOST_ROOT=$(docker volume inspect "$workspace_volume" --format '{{.Mountpoint}}')
-export OMW_WORKSPACES_VOLUME="$workspace_volume" WORKSPACES_HOST_ROOT
+home_tool=(docker run --rm --user 0 --network none --entrypoint /bin/sh -v "$OMW_HOME_HOST:/data/omw" "$storage_image" -ec)
+"${home_tool[@]}" 'install -d -o 1000 -g 1000 -m 0750 /data/omw'
+
+# One-time move from the legacy workspaces volume. Old volumes stay untouched for rollback.
+legacy_volume=${OMW_WORKSPACES_VOLUME:-oh-my-workbench-workspaces}
+layout_marker=$("${home_tool[@]}" 'test -e /data/omw/.layout-v1 && echo present || true')
+if [[ "$layout_marker" != present ]] && docker volume inspect "$legacy_volume" >/dev/null 2>&1; then
+  "${compose[@]}" stop app workspace-storage || true
+  legacy_root=$(docker volume inspect "$legacy_volume" --format '{{.Mountpoint}}')
+  docker run --rm --user 0 --network none --entrypoint /bin/sh -v "$legacy_volume:/legacy:ro" -v "$OMW_HOME_HOST:/data/omw" "$storage_image" -ec '
+    install -d -o 1000 -g 1000 -m 0750 /data/omw/workspaces /data/omw/state /data/omw/state/jobs
+    for dir in /legacy/*/; do
+      key=$(basename "$dir")
+      test ! -e "/data/omw/workspaces/$key" || { echo "target exists: $key" >&2; exit 1; }
+      cp -a "$dir" "/data/omw/workspaces/$key"
+    done'
+  # Job volumes were named after the legacy bind path of each workspace.
+  # The volume mountpoint is root-owned on the host, so the keys are listed from inside a container.
+  legacy_keys=$(docker run --rm --user 0 --network none --entrypoint /bin/sh -v "$legacy_volume:/legacy:ro" "$storage_image" -ec 'for d in /legacy/*/; do basename "$d"; done')
+  for key in $legacy_keys; do
+    [[ "$key" =~ ^[A-Za-z0-9_-]+$ ]] || continue
+    job_volume="omw-jobs-$(printf '%s' "$legacy_root/$key" | sha256sum | cut -d' ' -f1)"
+    if docker volume inspect "$job_volume" >/dev/null 2>&1; then
+      docker run --rm --user 0 --network none --entrypoint /bin/sh -v "$job_volume:/jobs:ro" -v "$OMW_HOME_HOST:/data/omw" "$storage_image" -ec \
+        "install -d -o 1000 -g 1000 -m 0750 /data/omw/state/jobs/$key && cp -a /jobs/. /data/omw/state/jobs/$key/"
+    fi
+  done
+fi
+if [[ "$layout_marker" != present ]]; then
+  "${home_tool[@]}" 'touch /data/omw/.layout-v1 && chown 1000:1000 /data/omw/.layout-v1'
+fi
 
 "${compose[@]}" config --quiet
 if [[ "$transport" == registry ]]; then
@@ -70,7 +113,7 @@ fi
 expected_id=$(docker image inspect "$image" --format '{{.Id}}')
 expected_storage_id=$(docker image inspect "${image}-storage" --format '{{.Id}}')
 # Verify the storage user can write the same volume that the sandboxes will mount.
-"${compose[@]}" run --rm --no-deps --entrypoint /bin/sh workspace-storage -ec 'test -w /data/workspaces'
+"${compose[@]}" run --rm --no-deps --entrypoint /bin/sh workspace-storage -ec 'test -w /data/omw'
 # Validate persisted database keys before replacing the current application.
 "${compose[@]}" run --rm --no-deps --entrypoint /usr/local/bin/flowly-api app notes-key-check
 "${compose[@]}" up -d --no-build --pull never --wait --wait-timeout 180

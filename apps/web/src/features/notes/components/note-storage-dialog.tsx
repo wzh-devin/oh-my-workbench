@@ -357,9 +357,7 @@ function NoteStorageForm({
           </AnimatePresence>
           <DialogTitle>文件转存存储</DialogTitle>
           <Badge
-            variant={
-              storage?.configured ? "success-light" : "warning-light"
-            }
+            variant={storage?.configured ? "success-light" : "warning-light"}
           >
             {storage?.configured ? "已配置" : "未配置"}
           </Badge>
@@ -398,7 +396,10 @@ function NoteStorageForm({
                     className="pointer-events-none absolute inset-0 rounded-md bg-background shadow-2xs ring-1 ring-border/60"
                   />
                 )}
-                <Icon className="relative z-10 size-4 shrink-0" aria-hidden="true" />
+                <Icon
+                  className="relative z-10 size-4 shrink-0"
+                  aria-hidden="true"
+                />
                 <span className="relative z-10 truncate">{label}</span>
               </button>
             )

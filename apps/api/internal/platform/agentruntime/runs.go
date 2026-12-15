@@ -71,6 +71,22 @@ func (c *Client) ExecuteRun(ctx context.Context, input agent_dto.RunInput, emit 
 		}
 		startReq.Apps = append(startReq.Apps, manifest)
 	}
+	for _, skill := range input.Skills {
+		startReq.Skills = append(startReq.Skills, &runtime_v1.SkillManifest{
+			SkillId: skill.ID, Name: skill.Name, Description: skill.Description, Source: skill.Source, Version: skill.Version,
+			Digest: skill.Digest, Dir: skill.Dir, Instructions: skill.Instructions, Files: skill.Files, ReadMode: skill.ReadMode,
+			Referenced: skill.Referenced,
+		})
+	}
+	for _, server := range input.MCPServers {
+		manifest := &runtime_v1.McpServerManifest{ServerId: server.ID, Name: server.Name, Host: server.Host, Source: server.Source}
+		for _, tool := range server.Tools {
+			manifest.Tools = append(manifest.Tools, &runtime_v1.McpTool{
+				Name: tool.Name, AppMode: tool.AppMode, Description: tool.Description, ParametersJson: tool.ParametersJSON, ReadOnly: tool.ReadOnly,
+			})
+		}
+		startReq.McpServers = append(startReq.McpServers, manifest)
+	}
 	if err := stream.Send(&runtime_v1.RunClientMessage{
 		Payload: &runtime_v1.RunClientMessage_Start{Start: startReq},
 	}); err != nil {

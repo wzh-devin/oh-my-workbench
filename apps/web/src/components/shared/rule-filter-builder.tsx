@@ -158,13 +158,16 @@ function MultiSelectValueEditor<V, O>({
             )}
           >
             <span className="truncate">{summary}</span>
-            <ChevronDownIcon className="size-3.5 shrink-0 opacity-60" aria-hidden="true" />
+            <ChevronDownIcon
+              className="size-3.5 shrink-0 opacity-60"
+              aria-hidden="true"
+            />
           </Button>
         }
       />
       <PopoverContent align="start" className="w-52 p-1">
         {options.length ? (
-          <ul className="flex max-h-56 flex-col gap-0.5 overflow-y-auto scroll-content">
+          <ul className="flex max-h-56 scroll-content flex-col gap-0.5 overflow-y-auto">
             {options.map((option) => {
               const checked = selected.includes(option.value)
               return (
@@ -186,9 +189,13 @@ function MultiSelectValueEditor<V, O>({
                           : "border-input"
                       )}
                     >
-                      {checked && <CheckIcon className="size-3" aria-hidden="true" />}
+                      {checked && (
+                        <CheckIcon className="size-3" aria-hidden="true" />
+                      )}
                     </span>
-                    <span className="min-w-0 flex-1 truncate">{option.label}</span>
+                    <span className="min-w-0 flex-1 truncate">
+                      {option.label}
+                    </span>
                   </button>
                 </li>
               )
@@ -223,7 +230,10 @@ function RuleValueEditor<V, O>({
 
   if (field.editor) {
     const label =
-      field.valueText && operator && rule.value !== undefined && rule.value !== ""
+      field.valueText &&
+      operator &&
+      rule.value !== undefined &&
+      rule.value !== ""
         ? field.valueText({
             value: rule.value,
             values: Array.isArray(rule.value) ? rule.value : [rule.value],
@@ -251,7 +261,10 @@ function RuleValueEditor<V, O>({
             )}
           >
             <span className="truncate">{label}</span>
-            <ChevronDownIcon className="size-3.5 shrink-0 opacity-60" aria-hidden="true" />
+            <ChevronDownIcon
+              className="size-3.5 shrink-0 opacity-60"
+              aria-hidden="true"
+            />
           </Button>
         }
       />
@@ -298,9 +311,14 @@ function RuleValueEditor<V, O>({
         <SelectTrigger
           size="sm"
           aria-label={field.label}
-          className={cn("w-full font-normal", !current && "text-muted-foreground")}
+          className={cn(
+            "w-full font-normal",
+            !current && "text-muted-foreground"
+          )}
         >
-          <SelectValue placeholder={field.placeholder ?? labels.selectPlaceholder} />
+          <SelectValue
+            placeholder={field.placeholder ?? labels.selectPlaceholder}
+          />
         </SelectTrigger>
         <SelectContent align="start" alignItemWithTrigger={false}>
           <SelectGroup>
@@ -460,7 +478,9 @@ function RuleRow<V, O>({
   const actions = useFilterActions<V, O>()
   const field = getFilterField<V, O>(actions.index, rule.path)
   const operators = field
-    ? actions.resolveOperators(field).filter((op) => !op.hidden || op.value === rule.operator)
+    ? actions
+        .resolveOperators(field)
+        .filter((op) => !op.hidden || op.value === rule.operator)
     : []
   const operator = getFilterOperator(operators, rule.operator)
   const takesValue = Boolean(rule.operator) && operatorTakesValue(operator)
@@ -534,7 +554,11 @@ function RuleRow<V, O>({
             })
           }}
         >
-          <SelectTrigger size="sm" aria-label={actions.labels.fieldsLabel} className="w-full">
+          <SelectTrigger
+            size="sm"
+            aria-label={actions.labels.fieldsLabel}
+            className="w-full"
+          >
             <SelectValue />
           </SelectTrigger>
           <SelectContent align="start" alignItemWithTrigger={false}>
@@ -690,7 +714,7 @@ function RuleGroupView<V, O>({
       className={cn(
         "flex min-w-0 flex-col gap-2",
         !isRoot &&
-          "rounded-lg border border-border/80 border-l-2 border-l-foreground/25 bg-muted/25 p-2.5"
+          "rounded-lg border border-l-2 border-border/80 border-l-foreground/25 bg-muted/25 p-2.5"
       )}
     >
       {!isRoot && (
@@ -773,7 +797,9 @@ function RuleGroupView<V, O>({
               type="button"
               size="sm"
               variant="ghost"
-              onClick={() => onAddRule(undefined, isRoot ? undefined : group.id)}
+              onClick={() =>
+                onAddRule(undefined, isRoot ? undefined : group.id)
+              }
             >
               <PlusIcon aria-hidden="true" />
               {actions.labels.addCondition}
@@ -814,7 +840,10 @@ export function RuleFilterBuilder<V = unknown, O = unknown>() {
   const actions = useFilterActions<V, O>()
   const { query } = useFilterState<V>()
   const locked = isFilterLocked(actions)
-  const { pickableFields, addRuleFor, addGroupWithRule } = useRuleMutators<V, O>()
+  const { pickableFields, addRuleFor, addGroupWithRule } = useRuleMutators<
+    V,
+    O
+  >()
   const [quickExpanded, setQuickExpanded] = useState(false)
   const visibleQuickFields = quickExpanded
     ? pickableFields
@@ -860,7 +889,10 @@ export function RuleFilterBuilder<V = unknown, O = unknown>() {
                   onClick={() => addRuleFor(entry.path)}
                   className="font-normal"
                 >
-                  <PlusIcon className="text-muted-foreground" aria-hidden="true" />
+                  <PlusIcon
+                    className="text-muted-foreground"
+                    aria-hidden="true"
+                  />
                   {entry.field.label}
                 </Button>
               ))}

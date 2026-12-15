@@ -80,11 +80,51 @@ message AppTool {
   bool read_only = 7;
 }
 
-// Scoped to applications referenced in this conversation, never sent verbatim to the model.
+// Built-in workbench apps referenced in this conversation, never sent verbatim to the model.
 message AppManifest {
+  reserved 4, 5, 6;
   string app_id = 1;
   string instructions = 2;
   repeated AppTool tools = 3;
+}
+
+// An installed skill, offered to every run so the model can load it with load_skill. The API sends facts only;
+// the runtime renders the text around them.
+message SkillManifest {
+  string skill_id = 1;
+  string name = 2;
+  string description = 3;
+  string source = 4;
+  string version = 5;
+  string digest = 6;
+  // Absolute read-only directory of the skill's files inside the workspace sandbox.
+  string dir = 7;
+  // The SKILL.md body.
+  string instructions = 8;
+  // Bundled text files load_skill may read, SKILL.md first.
+  repeated string files = 9;
+  // Execution mode that reads one bundled file through AppToolRequest.
+  string read_mode = 10;
+  // The user referenced it in this conversation, so the runtime discloses it where it was mentioned.
+  bool referenced = 11;
+}
+
+// One granted tool of a remote MCP server. read_only is true for tools granted without approval.
+message McpTool {
+  string name = 1;
+  string app_mode = 2;
+  string description = 3;
+  string parameters_json = 4;
+  bool read_only = 5;
+}
+
+// An available remote MCP server with its granted tools. The runtime decides how the model reaches them.
+message McpServerManifest {
+  string server_id = 1;
+  string name = 2;
+  string host = 3;
+  string source = 4;
+  repeated McpTool tools = 5;
 }
 
 message AppToolRequest {
@@ -132,6 +172,8 @@ message ExecuteRunRequest {
   int64 last_context_tokens = 14;
   // Set when the history limits dropped older messages, so the Runtime installs a summary checkpoint.
   bool history_truncated = 15;
+  repeated SkillManifest skills = 16;
+  repeated McpServerManifest mcp_servers = 17;
 }
 
 // ContextCheckpoint is a session's persisted compaction boundary. Sequences are message_seq values.

@@ -119,10 +119,18 @@ export const geminiAdapter: ProviderAdapter = {
                   },
                   { text: probeVisionPrompt },
                 ]
-              : [{ text: input.check === "tools" ? probeToolPrompt : probePrompt }],
+              : [
+                  {
+                    text:
+                      input.check === "tools" ? probeToolPrompt : probePrompt,
+                  },
+                ],
         },
       ],
-      generationConfig: { ...config, maxOutputTokens: resolveOutputLimit(input) },
+      generationConfig: {
+        ...config,
+        maxOutputTokens: resolveOutputLimit(input),
+      },
       ...(input.check === "tools"
         ? {
             tools: [

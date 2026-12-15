@@ -1,6 +1,9 @@
 export { AgentWorkspace } from "./components/agent-workspace"
 export { AgentPanel } from "./components/agent-panel"
-export { AgentWorkspaceProvider, useAgentWorkspace } from "./hooks/agent-provider"
+export {
+  AgentWorkspaceProvider,
+  useAgentWorkspace,
+} from "./hooks/agent-provider"
 export type {
   AgentApprovalRequest,
   AgentMessage,

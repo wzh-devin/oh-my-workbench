@@ -1,5 +1,7 @@
 import type {
   AppToolConnection,
+  McpToolConnection,
+  SkillToolConnection,
   WorkspaceToolsConfig,
 } from "@workbench/agent-tools"
 import type { ModelSnapshot } from "../providers/types.ts"
@@ -136,7 +138,12 @@ export type RunInput = {
   planSteps?: string[]
   deadlineUnixMs: number
   workspace?: WorkspaceToolsConfig
+  /** 会话引用过的内置应用。 */
   apps?: AppToolConnection
+  /** 全部已安装的技能，模型可自行加载。 */
+  skills?: SkillToolConnection
+  /** 全部有已授权工具的 MCP 服务。 */
+  mcp?: McpToolConnection
   /** 会话当前的压缩检查点；Go 只发送 summarySeq 之后的历史。 */
   checkpoint?: ContextCheckpoint
   /** 会话上一次同模型调用的真实上下文 token（提示 + 输出）；0 表示未知。 */

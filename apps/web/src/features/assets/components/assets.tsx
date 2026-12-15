@@ -1052,9 +1052,7 @@ export function Assets() {
                   ? "加锁此存储下的全部文件"
                   : "加锁此文件夹下的全部文件"
           }
-          onClick={() =>
-            toggleLock(locationLock.target, !locationLock.locked)
-          }
+          onClick={() => toggleLock(locationLock.target, !locationLock.locked)}
         >
           {locationLock.locked || locationLock.inherited ? (
             <LockIcon className="size-3.5" aria-hidden="true" />
@@ -1225,7 +1223,11 @@ export function Assets() {
             onAdd={() => setConfiguring("new")}
             onToggleLock={(connection, locked) =>
               toggleLock(
-                { kind: "connection", id: connection.id, name: connection.name },
+                {
+                  kind: "connection",
+                  id: connection.id,
+                  name: connection.name,
+                },
                 locked
               )
             }

@@ -1,4 +1,4 @@
-import { useLayoutEffect, useRef, useState } from "react"
+import { Fragment, useLayoutEffect, useRef, useState } from "react"
 import { Popover } from "@base-ui/react/popover"
 import {
   AtSignIcon,
@@ -7,7 +7,13 @@ import {
   LinkIcon,
   UploadIcon,
 } from "lucide-react"
-import { animate, motion, useMotionValue, useReducedMotion } from "motion/react"
+import {
+  AnimatePresence,
+  animate,
+  motion,
+  useMotionValue,
+  useReducedMotion,
+} from "motion/react"
 import pickerStyles from "@/components/arc/model-picker/model-picker.module.css"
 import { Button } from "@/components/ui/button"
 import { Skeleton } from "@/components/ui/skeleton"
@@ -17,10 +23,18 @@ import {
   TooltipTrigger,
 } from "@/components/ui/tooltip"
 import { cn } from "@/lib/utils"
-import type { WorkbenchApp } from "../../api/chat-api"
+import {
+  MENTION_KIND,
+  mentionKind,
+  type MentionKind,
+  type WorkbenchApp,
+} from "../../api/chat-api"
 import { useAgentWorkspace } from "../../hooks/agent-provider"
 import { type AgentReference } from "../../model/agent-state"
-import { AGENT_PAGE_ICONS } from "../../model/composer-options"
+import {
+  AGENT_PAGE_ICONS,
+  MENTION_KIND_ICONS,
+} from "../../model/composer-options"
 import styles from "../../styles/agent-composer.module.css"
 
 const HIGHLIGHT_SPRING = {
@@ -29,7 +43,15 @@ const HIGHLIGHT_SPRING = {
   bounce: 0,
 }
 
+const REVEAL_EASE = [0.22, 1, 0.36, 1] as const
+
 export type MentionCandidate = WorkbenchApp
+
+const MENTION_GROUPS: Record<MentionKind, { label: string; order: number }> = {
+  [MENTION_KIND.APP]: { label: "应用", order: 0 },
+  [MENTION_KIND.SKILL]: { label: "技能", order: 1 },
+  [MENTION_KIND.MCP]: { label: "MCP", order: 2 },
+}
 
 /** 快捷入口与 @ 选择共用目录加载、重试和空态。 */
 export function AppDirectoryStatus() {
@@ -47,19 +69,26 @@ export function AppDirectoryStatus() {
   return null
 }
 
-/** 过滤可被 @ 引用的工作台页面候选列表。 */
+/** 过滤 @ 候选并按应用、技能、MCP 分组排序；键盘索引与弹层渲染共用这一顺序。 */
 export function filterMentionPages(
   query: string,
   apps: WorkbenchApp[]
 ): MentionCandidate[] {
   const keyword = query.trim().toLocaleLowerCase()
-  if (!keyword) return apps
-  return apps.filter(
-    (page) =>
-      page.name.toLocaleLowerCase().includes(keyword) ||
-      page.href.toLocaleLowerCase().includes(keyword) ||
-      page.id.includes(keyword) ||
-      page.keywords.toLocaleLowerCase().includes(keyword)
+  const matched = keyword
+    ? apps.filter(
+        (page) =>
+          page.name.toLocaleLowerCase().includes(keyword) ||
+          page.href.toLocaleLowerCase().includes(keyword) ||
+          page.id.includes(keyword) ||
+          page.keywords.toLocaleLowerCase().includes(keyword)
+      )
+    : apps
+  // sort 是稳定的，组内保持服务端给出的顺序。
+  return [...matched].sort(
+    (a, b) =>
+      MENTION_GROUPS[mentionKind(a.id)].order -
+      MENTION_GROUPS[mentionKind(b.id)].order
   )
 }
 
@@ -85,7 +114,7 @@ export function AgentMentionPopover({
   onSelectPage: (page: MentionCandidate) => void
   onUploadFile: () => void
 }) {
-  const { apps } = useAgentWorkspace()
+  const { apps, mentionApps } = useAgentWorkspace()
   const reduced = Boolean(useReducedMotion())
   const listRef = useRef<HTMLDivElement>(null)
   const hasMeasuredRef = useRef(false)
@@ -95,7 +124,7 @@ export function AgentMentionPopover({
   const selectionEpoch = `${open ? 1 : 0}:${query}:${activeIndex}`
   const [uploadHoverEpoch, setUploadHoverEpoch] = useState<string | null>(null)
   const uploadHovered = uploadHoverEpoch === selectionEpoch
-  const candidates = filterMentionPages(query, apps)
+  const candidates = filterMentionPages(query, mentionApps)
   const attachedHrefs = new Set(
     references
       .filter(
@@ -194,16 +223,36 @@ export function AgentMentionPopover({
             onMouseLeave={() => setUploadHoverEpoch(null)}
           >
             <div className="flex items-center justify-between gap-2 px-2.5 pt-2 pb-1">
-              <span className="truncate text-xs font-medium text-muted-foreground">
-                {query ? (
-                  <>
-                    匹配{" "}
-                    <span className="text-foreground">@{query}</span>
-                  </>
-                ) : (
-                  "引用工作台应用"
-                )}
-              </span>
+              <AnimatePresence mode="wait" initial={false}>
+                <motion.span
+                  key={query ? "filtered" : "all"}
+                  initial={reduced ? { opacity: 0 } : { opacity: 0, y: 3 }}
+                  animate={{ opacity: 1, y: 0 }}
+                  exit={
+                    reduced
+                      ? { opacity: 0, transition: { duration: 0 } }
+                      : {
+                          opacity: 0,
+                          y: -3,
+                          transition: { duration: 0.1, ease: REVEAL_EASE },
+                        }
+                  }
+                  transition={
+                    reduced
+                      ? { duration: 0 }
+                      : { duration: 0.2, ease: REVEAL_EASE }
+                  }
+                  className="truncate text-xs font-medium text-muted-foreground"
+                >
+                  {query ? (
+                    <>
+                      匹配 <span className="text-foreground">@{query}</span>
+                    </>
+                  ) : (
+                    "引用应用、技能或 MCP"
+                  )}
+                </motion.span>
+              </AnimatePresence>
               <span
                 aria-hidden="true"
                 className="hidden shrink-0 text-xs text-muted-foreground/70 sm:inline"
@@ -233,68 +282,85 @@ export function AgentMentionPopover({
                   </div>
                 ) : candidates.length > 0 ? (
                   candidates.map((page, index) => {
-                    const PageIcon = AGENT_PAGE_ICONS[page.href] ?? LinkIcon
+                    const kind = mentionKind(page.id)
+                    const PageIcon =
+                      kind === MENTION_KIND.APP
+                        ? (AGENT_PAGE_ICONS[page.href] ?? LinkIcon)
+                        : MENTION_KIND_ICONS[kind]
                     const attached = attachedHrefs.has(page.href)
                     const highlighted = highlightedKey === page.href
+                    // 候选已按类型排序，类型变化处即新分组的起点。
+                    const groupStart =
+                      index === 0 ||
+                      mentionKind(candidates[index - 1].id) !== kind
                     return (
-                      <button
-                        key={page.href}
-                        type="button"
-                        role="option"
-                        aria-selected={highlighted}
-                        data-mention-highlighted={highlighted || undefined}
-                        disabled={disabled && !attached}
-                        onMouseDown={(event) => event.preventDefault()}
-                        onPointerMove={() => {
-                          if (uploadHovered) setUploadHoverEpoch(null)
-                          if (activeIndex !== index)
-                            onActiveIndexChange?.(index)
-                        }}
-                        onClick={() => onSelectPage(page)}
-                        className={cn(
-                          pickerStyles.item,
-                          "w-full border-0 bg-transparent text-left disabled:pointer-events-none disabled:opacity-45"
+                      <Fragment key={page.href}>
+                        {groupStart && (
+                          <div
+                            role="presentation"
+                            className="px-2.5 pt-2 pb-1 text-xs font-medium text-muted-foreground"
+                          >
+                            {MENTION_GROUPS[kind].label}
+                          </div>
                         )}
-                      >
-                        <span
-                          aria-hidden="true"
+                        <button
+                          type="button"
+                          role="option"
+                          aria-selected={highlighted}
+                          data-mention-highlighted={highlighted || undefined}
+                          disabled={disabled && !attached}
+                          onMouseDown={(event) => event.preventDefault()}
+                          onPointerMove={() => {
+                            if (uploadHovered) setUploadHoverEpoch(null)
+                            if (activeIndex !== index)
+                              onActiveIndexChange?.(index)
+                          }}
+                          onClick={() => onSelectPage(page)}
                           className={cn(
-                            "relative z-10 flex size-7 shrink-0 items-center justify-center rounded-md border border-border/70 bg-background/80 transition-colors",
-                            highlighted || attached
-                              ? "text-foreground"
-                              : "text-muted-foreground"
+                            pickerStyles.item,
+                            "w-full border-0 bg-transparent text-left disabled:pointer-events-none disabled:opacity-45"
                           )}
                         >
-                          <PageIcon className="size-3.5" strokeWidth={1.75} />
-                        </span>
-                        <span className="relative z-10 flex min-w-0 flex-1 flex-col gap-0.5">
-                          <span className="truncate text-xs leading-snug font-medium text-foreground">
-                            {page.name}
-                          </span>
-                          <span className="truncate text-xs leading-snug text-muted-foreground">
-                            {page.summary}
-                          </span>
-                        </span>
-                        {attached ? (
-                          <CheckIcon
-                            aria-hidden="true"
-                            className="relative z-10 size-3.5 shrink-0 text-foreground"
-                          />
-                        ) : (
-                          <CornerDownLeftIcon
+                          <span
                             aria-hidden="true"
                             className={cn(
-                              "relative z-10 size-3 shrink-0 text-muted-foreground/70 transition-opacity",
-                              highlighted ? "opacity-100" : "opacity-0"
+                              "relative z-10 flex size-7 shrink-0 items-center justify-center rounded-md border border-border/70 bg-background/80 transition-colors",
+                              highlighted || attached
+                                ? "text-foreground"
+                                : "text-muted-foreground"
                             )}
-                          />
-                        )}
-                      </button>
+                          >
+                            <PageIcon className="size-3.5" strokeWidth={1.75} />
+                          </span>
+                          <span className="relative z-10 flex min-w-0 flex-1 flex-col gap-0.5">
+                            <span className="truncate text-xs leading-snug font-medium text-foreground">
+                              {page.name}
+                            </span>
+                            <span className="truncate text-xs leading-snug text-muted-foreground">
+                              {page.summary}
+                            </span>
+                          </span>
+                          {attached ? (
+                            <CheckIcon
+                              aria-hidden="true"
+                              className="relative z-10 size-3.5 shrink-0 text-foreground"
+                            />
+                          ) : (
+                            <CornerDownLeftIcon
+                              aria-hidden="true"
+                              className={cn(
+                                "relative z-10 size-3 shrink-0 text-muted-foreground/70 transition-opacity duration-200 ease-[cubic-bezier(0.22,1,0.36,1)] motion-reduce:transition-none",
+                                highlighted ? "opacity-100" : "opacity-0"
+                              )}
+                            />
+                          )}
+                        </button>
+                      </Fragment>
                     )
                   })
                 ) : (
                   <p className={pickerStyles.emptySearch}>
-                    未找到匹配“@{query}”的应用
+                    未找到匹配“@{query}”的应用、技能或 MCP
                   </p>
                 )}
               </div>

@@ -59,7 +59,10 @@ function normalizeOptions(options: Record<string, unknown>): void {
   if (typeof options.thinking === "number") {
     options.thinking = { type: "enabled", budget_tokens: options.thinking }
   } else if (effort && EFFORT_BUDGETS[effort]) {
-    options.thinking = { type: "enabled", budget_tokens: EFFORT_BUDGETS[effort] }
+    options.thinking = {
+      type: "enabled",
+      budget_tokens: EFFORT_BUDGETS[effort],
+    }
   }
 }
 

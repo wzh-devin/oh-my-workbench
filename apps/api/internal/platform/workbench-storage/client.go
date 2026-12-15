@@ -21,6 +21,7 @@ var (
 	ErrNotRegularFile = errors.New("workspacestorage: target path is not a regular file")
 	ErrInvalidRequest = errors.New("workspacestorage: invalid request")
 	ErrUnavailable    = errors.New("workspacestorage: service unavailable")
+	ErrConflict       = errors.New("workspacestorage: target exists with different content")
 )
 
 // FileEntry 表示工作区目录树中的单个文件或目录节点，与 workspace-storage 响应保持一致。
@@ -238,6 +239,8 @@ func parseStorageError(statusCode int, body io.Reader) error {
 		return ErrPathEscape
 	case statusCode == http.StatusNotFound:
 		return ErrNotFound
+	case statusCode == http.StatusConflict:
+		return ErrConflict
 	case statusCode == http.StatusRequestEntityTooLarge:
 		return ErrFileTooLarge
 	case statusCode == http.StatusUnsupportedMediaType:

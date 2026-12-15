@@ -26,6 +26,7 @@ const (
 
 type storageServer struct {
 	rootDir    string
+	homeDir    string
 	token      string
 	mutationMu sync.Mutex
 }
@@ -112,6 +113,11 @@ func (s *storageServer) handleInitWorkspace(c *gin.Context) {
 		abortStorageError(c, err)
 		return
 	}
+	// The sandbox binds this directory, so it must exist before any lease. Docker would otherwise create it as root.
+	if err := os.MkdirAll(jobsDir(s.homeDir, c.Param("rootKey")), 0o750); err != nil {
+		abortStorageError(c, err)
+		return
+	}
 	respondStorageSuccess(c, gin.H{"ok": true})
 }
 
@@ -119,6 +125,10 @@ func (s *storageServer) handleDeleteWorkspace(c *gin.Context) {
 	s.mutationMu.Lock()
 	defer s.mutationMu.Unlock()
 	if err := os.RemoveAll(c.GetString(ctxWorkspaceDirKey)); err != nil {
+		abortStorageError(c, err)
+		return
+	}
+	if err := os.RemoveAll(jobsDir(s.homeDir, c.Param("rootKey"))); err != nil {
 		abortStorageError(c, err)
 		return
 	}

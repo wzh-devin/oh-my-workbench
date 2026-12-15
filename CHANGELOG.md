@@ -4,6 +4,18 @@
 
 ## [Unreleased](https://github.com/wzh-devin/oh-my-workbench/compare/v1.3.0...HEAD)
 
+### Features
+
+- **插件市场：** 管理员可通过同一个“从 GitHub 添加”入口填写 GitHub 地址：仓库根目录带市场索引的添加为插件市场，可浏览并安装其中的技能与远程 MCP 服务，其他仓库或子目录直接进入安装预览；也可从 ZIP 包、MCP 配置或服务地址安装。支持 OMW、Claude 与 Codex 插件格式。安装前预览组件和检查结果，安装后可按组件启停、检查更新和回滚到上一版本。
+- **插件市场：** 远程 MCP 服务支持访问令牌，令牌加密保存且只发送给服务自身的地址。测试连接后逐个授权工具为直接调用或每次确认；工具定义变化后授权自动失效。插件流量可在代理设置中单独配置，默认拒绝访问内网地址；可用 `PLUGIN_ALLOWED_NETWORKS` 放行指定网段，用 `PLUGIN_CA_FILE` 信任内网服务的自签证书。
+- **智能助手：** 可用 @ 引用已安装的技能和 MCP 服务。未引用的技能会在任务需要时由助手自动加载，已授权的 MCP 工具无需引用即可直接调用（工具较多时先按需查找再调用），技能自带的脚本可在工作区沙箱中运行（按审批设置确认），沙箱镜像预装 LibreOffice、pandoc、PDF/OCR 工具、中文字体及常用 Python 与 Node 文档库，MCP 工具按授权调用（未授权工具的服务在列表中标为“未授权工具”，不出现在 @ 候选中），引用在会话中保持并显示在消息下方，工具调用显示所属技能或服务的名称，用量面板分别统计技能与 MCP 的上下文占用。
+- **智能助手：** 会话列表滚动到底部时自动加载更早的会话，移除“加载更多会话”按钮。
+- **界面：** 统一插件、模型设置、待办、邮件、智能体和工作流等右侧悬浮抽屉的公共组件与默认宽度（`680px`）。
+
+### BREAKING CHANGES
+
+- **部署：** 工作区与任务数据统一存放在 `OMW_HOME` 主目录（`workspaces/`、`state/jobs/`），不再使用 `WORKSPACES_ROOT`、`WORKSPACES_HOST_ROOT` 和按工作区创建的任务卷。工作区存储服务新增必填的 `AGENT_HOME_TOKEN`。`deploy.sh` 首次运行时自动生成令牌并迁移旧数据；本地开发需在 `.env.local` 中改用 `OMW_HOME` 并设置 `AGENT_HOME_TOKEN`。
+
 ## [v1.3.0](https://github.com/wzh-devin/oh-my-workbench/compare/v1.2.0...v1.3.0) - 2026-12-14
 
 ### Features

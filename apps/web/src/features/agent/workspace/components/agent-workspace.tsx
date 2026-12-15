@@ -280,8 +280,8 @@ export function AgentWorkspace() {
   )
   const shouldWatchServices = Boolean(
     active?.saved &&
-      serviceWorkspace?.id &&
-      (resourcesOpen || (showDocument && Boolean(activeServiceTab)))
+    serviceWorkspace?.id &&
+    (resourcesOpen || (showDocument && Boolean(activeServiceTab)))
   )
   const workspaceServices = useWorkspaceServices(
     serviceWorkspace?.id,

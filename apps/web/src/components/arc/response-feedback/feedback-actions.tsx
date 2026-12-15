@@ -425,7 +425,9 @@ export function FeedbackActions({
           size="sm"
           className={styles.headAction}
           onClick={(event) =>
-            reasons.length ? submit(event.detail === 0) : close(event.detail === 0)
+            reasons.length
+              ? submit(event.detail === 0)
+              : close(event.detail === 0)
           }
         >
           {reasons.length ? "发送" : "跳过"}
@@ -493,7 +495,10 @@ export function FeedbackActions({
                 ? ({ duration: motionTokens.duration.instant } as Transition)
                 : {
                     height: SPRING,
-                    opacity: { duration: motionTokens.duration.fast, ease: EASE },
+                    opacity: {
+                      duration: motionTokens.duration.fast,
+                      ease: EASE,
+                    },
                   }
             }
           >

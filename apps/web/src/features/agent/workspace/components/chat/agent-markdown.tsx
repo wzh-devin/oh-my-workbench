@@ -7,6 +7,11 @@ import {
   type ComponentProps,
   type ReactNode,
 } from "react"
+import { cjk } from "@streamdown/cjk"
+import { createCodePlugin } from "@streamdown/code"
+import { createMathPlugin } from "@streamdown/math"
+import { createMermaidPlugin } from "@streamdown/mermaid"
+import { useTheme } from "next-themes"
 import {
   defaultComponents,
   defaultRehypePlugins,
@@ -26,6 +31,7 @@ import {
   WORKSPACE_LINK_ORIGIN,
   type ParsedFileLink,
 } from "../../model/file-link"
+import styles from "../../styles/agent-markdown.module.css"
 
 type HastNode = {
   type?: string
@@ -266,7 +272,127 @@ const AGENT_MARKDOWN_COMPONENTS: StreamdownProps["components"] = {
   code: AgentMarkdownCode,
 }
 
-/** 面向 Agent 对话的 Markdown 渲染器：支持按文件类型渲染图标并点击在右侧抽屉打开预览。 */
+const MERMAID_BASE_CONFIG = {
+  fontFamily: '"Inter Variable", -apple-system, BlinkMacSystemFont, sans-serif',
+  flowchart: {
+    curve: "basis" as const,
+    nodeSpacing: 42,
+    rankSpacing: 48,
+    padding: 14,
+    htmlLabels: true,
+  },
+  sequence: {
+    actorMargin: 44,
+    messageMargin: 36,
+    boxMargin: 10,
+    mirrorActors: true,
+    useMaxWidth: true,
+  },
+}
+
+const LIGHT_MERMAID_CONFIG = {
+  ...MERMAID_BASE_CONFIG,
+  theme: "base" as const,
+  themeVariables: {
+    fontSize: "13px",
+    background: "#ffffff",
+    primaryColor: "#f8fafc",
+    primaryBorderColor: "#94a3b8",
+    primaryTextColor: "#0f172a",
+    secondaryColor: "#eff6ff",
+    secondaryBorderColor: "#60a5fa",
+    secondaryTextColor: "#1e3a8a",
+    tertiaryColor: "#f1f5f9",
+    tertiaryBorderColor: "#cbd5e1",
+    tertiaryTextColor: "#334155",
+    lineColor: "#475569",
+    textColor: "#0f172a",
+    mainBkg: "#f8fafc",
+    nodeBorder: "#94a3b8",
+    clusterBkg: "#f8fafc",
+    clusterBorder: "#cbd5e1",
+    edgeLabelBackground: "#ffffff",
+    actorBkg: "#f8fafc",
+    actorBorder: "#94a3b8",
+    actorTextColor: "#0f172a",
+    actorLineColor: "#cbd5e1",
+    signalColor: "#334155",
+    signalTextColor: "#0f172a",
+    labelBoxBkgColor: "#f8fafc",
+    labelBoxBorderColor: "#cbd5e1",
+    labelTextColor: "#334155",
+    noteBkgColor: "#fefce8",
+    noteBorderColor: "#facc15",
+    noteTextColor: "#713f12",
+    sequenceNumberColor: "#ffffff",
+  },
+}
+
+const LIGHT_MERMAID_OPTIONS: NonNullable<StreamdownProps["mermaid"]> = {
+  config: LIGHT_MERMAID_CONFIG,
+}
+
+const DARK_MERMAID_OPTIONS: NonNullable<StreamdownProps["mermaid"]> = {
+  config: {
+    ...MERMAID_BASE_CONFIG,
+    theme: "base",
+    themeVariables: {
+      fontSize: "13px",
+      background: "#171717",
+      primaryColor: "#1e293b",
+      primaryBorderColor: "#64748b",
+      primaryTextColor: "#f8fafc",
+      secondaryColor: "#172554",
+      secondaryBorderColor: "#3b82f6",
+      secondaryTextColor: "#dbeafe",
+      tertiaryColor: "#0f172a",
+      tertiaryBorderColor: "#334155",
+      tertiaryTextColor: "#cbd5e1",
+      lineColor: "#94a3b8",
+      textColor: "#f8fafc",
+      mainBkg: "#1e293b",
+      nodeBorder: "#64748b",
+      clusterBkg: "#0f172a",
+      clusterBorder: "#334155",
+      edgeLabelBackground: "#171717",
+      actorBkg: "#1e293b",
+      actorBorder: "#64748b",
+      actorTextColor: "#f8fafc",
+      actorLineColor: "#334155",
+      signalColor: "#cbd5e1",
+      signalTextColor: "#f8fafc",
+      labelBoxBkgColor: "#1e293b",
+      labelBoxBorderColor: "#475569",
+      labelTextColor: "#e2e8f0",
+      noteBkgColor: "#422006",
+      noteBorderColor: "#ca8a04",
+      noteTextColor: "#fef9c3",
+      sequenceNumberColor: "#0f172a",
+    },
+  },
+}
+
+const AGENT_MARKDOWN_PLUGINS: NonNullable<StreamdownProps["plugins"]> = {
+  code: createCodePlugin({ themes: ["github-light", "github-dark"] }),
+  mermaid: createMermaidPlugin({
+    config: LIGHT_MERMAID_CONFIG,
+  }),
+  math: createMathPlugin({ singleDollarTextMath: true }),
+  cjk,
+}
+
+const AGENT_MARKDOWN_CONTROLS: NonNullable<StreamdownProps["controls"]> = {
+  code: true,
+  table: true,
+  mermaid: {
+    copy: true,
+    download: true,
+    fullscreen: true,
+    panZoom: true,
+  },
+}
+
+/** 面向 Agent 对话的 Markdown 渲染器：集成 Shiki 高亮、Mermaid 交互图表、KaTeX 公式、CJK 排版与工作区文件预览链接。 */
 export function AgentMarkdown({
   children,
   className,
@@ -276,10 +402,17 @@ export function AgentMarkdown({
   className?: string
   mode?: StreamdownProps["mode"]
 }) {
+  const { resolvedTheme } = useTheme()
+  const mermaidOptions =
+    resolvedTheme === "dark" ? DARK_MERMAID_OPTIONS : LIGHT_MERMAID_OPTIONS
+
   return (
     <MessageResponse
       mode={mode}
-      className={className}
+      className={cn(styles.markdown, className)}
+      plugins={AGENT_MARKDOWN_PLUGINS}
+      controls={AGENT_MARKDOWN_CONTROLS}
+      mermaid={mermaidOptions}
       rehypePlugins={AGENT_REHYPE_PLUGINS}
       components={AGENT_MARKDOWN_COMPONENTS}
     >

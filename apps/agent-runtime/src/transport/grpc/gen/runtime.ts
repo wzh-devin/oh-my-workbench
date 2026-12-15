@@ -15,6 +15,8 @@ import type { ContextPart as _workbench_agent_v1_ContextPart, ContextPart__Outpu
 import type { ExecuteRunRequest as _workbench_agent_v1_ExecuteRunRequest, ExecuteRunRequest__Output as _workbench_agent_v1_ExecuteRunRequest__Output } from './workbench/agent/v1/ExecuteRunRequest.ts';
 import type { HealthRequest as _workbench_agent_v1_HealthRequest, HealthRequest__Output as _workbench_agent_v1_HealthRequest__Output } from './workbench/agent/v1/HealthRequest.ts';
 import type { HealthResponse as _workbench_agent_v1_HealthResponse, HealthResponse__Output as _workbench_agent_v1_HealthResponse__Output } from './workbench/agent/v1/HealthResponse.ts';
+import type { McpServerManifest as _workbench_agent_v1_McpServerManifest, McpServerManifest__Output as _workbench_agent_v1_McpServerManifest__Output } from './workbench/agent/v1/McpServerManifest.ts';
+import type { McpTool as _workbench_agent_v1_McpTool, McpTool__Output as _workbench_agent_v1_McpTool__Output } from './workbench/agent/v1/McpTool.ts';
 import type { ModelRuntimeClient as _workbench_agent_v1_ModelRuntimeClient, ModelRuntimeDefinition as _workbench_agent_v1_ModelRuntimeDefinition } from './workbench/agent/v1/ModelRuntime.ts';
 import type { ModelSnapshot as _workbench_agent_v1_ModelSnapshot, ModelSnapshot__Output as _workbench_agent_v1_ModelSnapshot__Output } from './workbench/agent/v1/ModelSnapshot.ts';
 import type { ProviderSnapshot as _workbench_agent_v1_ProviderSnapshot, ProviderSnapshot__Output as _workbench_agent_v1_ProviderSnapshot__Output } from './workbench/agent/v1/ProviderSnapshot.ts';
@@ -34,6 +36,7 @@ import type { RunUsage as _workbench_agent_v1_RunUsage, RunUsage__Output as _wor
 import type { RuntimeEvent as _workbench_agent_v1_RuntimeEvent, RuntimeEvent__Output as _workbench_agent_v1_RuntimeEvent__Output } from './workbench/agent/v1/RuntimeEvent.ts';
 import type { SandboxLeaseRequest as _workbench_agent_v1_SandboxLeaseRequest, SandboxLeaseRequest__Output as _workbench_agent_v1_SandboxLeaseRequest__Output } from './workbench/agent/v1/SandboxLeaseRequest.ts';
 import type { SandboxLeaseResponse as _workbench_agent_v1_SandboxLeaseResponse, SandboxLeaseResponse__Output as _workbench_agent_v1_SandboxLeaseResponse__Output } from './workbench/agent/v1/SandboxLeaseResponse.ts';
+import type { SkillManifest as _workbench_agent_v1_SkillManifest, SkillManifest__Output as _workbench_agent_v1_SkillManifest__Output } from './workbench/agent/v1/SkillManifest.ts';
 import type { TestCheck as _workbench_agent_v1_TestCheck, TestCheck__Output as _workbench_agent_v1_TestCheck__Output } from './workbench/agent/v1/TestCheck.ts';
 import type { TestResponse as _workbench_agent_v1_TestResponse, TestResponse__Output as _workbench_agent_v1_TestResponse__Output } from './workbench/agent/v1/TestResponse.ts';
 import type { ToolApprovalDecision as _workbench_agent_v1_ToolApprovalDecision, ToolApprovalDecision__Output as _workbench_agent_v1_ToolApprovalDecision__Output } from './workbench/agent/v1/ToolApprovalDecision.ts';
@@ -62,6 +65,8 @@ export interface ProtoGrpcType {
         ExecuteRunRequest: MessageTypeDefinition<_workbench_agent_v1_ExecuteRunRequest, _workbench_agent_v1_ExecuteRunRequest__Output>
         HealthRequest: MessageTypeDefinition<_workbench_agent_v1_HealthRequest, _workbench_agent_v1_HealthRequest__Output>
         HealthResponse: MessageTypeDefinition<_workbench_agent_v1_HealthResponse, _workbench_agent_v1_HealthResponse__Output>
+        McpServerManifest: MessageTypeDefinition<_workbench_agent_v1_McpServerManifest, _workbench_agent_v1_McpServerManifest__Output>
+        McpTool: MessageTypeDefinition<_workbench_agent_v1_McpTool, _workbench_agent_v1_McpTool__Output>
         ModelRuntime: SubtypeConstructor<typeof grpc.Client, _workbench_agent_v1_ModelRuntimeClient> & { service: _workbench_agent_v1_ModelRuntimeDefinition }
         ModelSnapshot: MessageTypeDefinition<_workbench_agent_v1_ModelSnapshot, _workbench_agent_v1_ModelSnapshot__Output>
         ProviderSnapshot: MessageTypeDefinition<_workbench_agent_v1_ProviderSnapshot, _workbench_agent_v1_ProviderSnapshot__Output>
@@ -81,6 +86,7 @@ export interface ProtoGrpcType {
         RuntimeEvent: MessageTypeDefinition<_workbench_agent_v1_RuntimeEvent, _workbench_agent_v1_RuntimeEvent__Output>
         SandboxLeaseRequest: MessageTypeDefinition<_workbench_agent_v1_SandboxLeaseRequest, _workbench_agent_v1_SandboxLeaseRequest__Output>
         SandboxLeaseResponse: MessageTypeDefinition<_workbench_agent_v1_SandboxLeaseResponse, _workbench_agent_v1_SandboxLeaseResponse__Output>
+        SkillManifest: MessageTypeDefinition<_workbench_agent_v1_SkillManifest, _workbench_agent_v1_SkillManifest__Output>
         TestCheck: MessageTypeDefinition<_workbench_agent_v1_TestCheck, _workbench_agent_v1_TestCheck__Output>
         TestResponse: MessageTypeDefinition<_workbench_agent_v1_TestResponse, _workbench_agent_v1_TestResponse__Output>
         ToolApprovalDecision: MessageTypeDefinition<_workbench_agent_v1_ToolApprovalDecision, _workbench_agent_v1_ToolApprovalDecision__Output>

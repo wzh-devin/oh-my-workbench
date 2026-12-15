@@ -20,7 +20,11 @@ import {
 import type { Edge } from "@xyflow/react"
 import { toast } from "sonner"
 
-import { isPreferredPath, TOAST_SUCCESS_ICON, type StepNodeType } from "../model/data"
+import {
+  isPreferredPath,
+  TOAST_SUCCESS_ICON,
+  type StepNodeType,
+} from "../model/data"
 
 /** How long a step holds the run, start to result. */
 const STEP_MS = 700

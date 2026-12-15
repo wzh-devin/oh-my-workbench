@@ -2,7 +2,12 @@ import { useRef, useState } from "react"
 import { EyeIcon, EyeOffIcon, KeyRoundIcon, LinkIcon } from "lucide-react"
 import { AnimatePresence, motion, useReducedMotion } from "motion/react"
 import { Button } from "@/components/ui/button"
-import { Field, FieldGroup, FieldLabel, FieldTitle } from "@/components/ui/field"
+import {
+  Field,
+  FieldGroup,
+  FieldLabel,
+  FieldTitle,
+} from "@/components/ui/field"
 import { Input } from "@/components/ui/input"
 import {
   InputGroup,
@@ -89,18 +94,13 @@ export function ProviderFields({
         items={PROTOCOLS}
         value={draft.protocol}
         onValueChange={(value) => {
-          if (typeof value === "string")
-            state.updateProvider("protocol", value)
+          if (typeof value === "string") state.updateProvider("protocol", value)
         }}
       >
         <SelectTrigger id={`${id}-protocol`} className="w-full">
           <SelectValue placeholder="选择接口协议" />
         </SelectTrigger>
-        <SelectContent
-          side="bottom"
-          align="start"
-          alignItemWithTrigger={false}
-        >
+        <SelectContent side="bottom" align="start" alignItemWithTrigger={false}>
           <SelectGroup>
             {PROTOCOLS.map((protocol) => (
               <SelectItem key={protocol.value} value={protocol.value}>
@@ -130,7 +130,10 @@ export function ProviderFields({
                 htmlFor={`${id}-preset-${preset.id}`}
                 className="cursor-pointer transition-colors"
               >
-                <Field orientation="horizontal" className="items-center gap-1.5">
+                <Field
+                  orientation="horizontal"
+                  className="items-center gap-1.5"
+                >
                   <ProviderIcon presetId={preset.id} className="size-4" />
                   <span className="min-w-0 flex-1 truncate text-sm font-medium">
                     {preset.name}

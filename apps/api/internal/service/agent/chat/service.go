@@ -53,6 +53,14 @@ type Service struct {
 	models           ModelResolver
 	executor         *runExecutor
 	workspaceRuntime WorkspaceRuntimeConfig
+	extensions       Extensions
+}
+
+// Extensions resolves installed skills and MCP connections as apps. Built-in apps never come from it, and its IDs
+// never overlap theirs, so one disclosure, approval and execution path serves both.
+type Extensions interface {
+	ExtensionName(ctx context.Context, id string) (string, error)
+	Extensions(ctx context.Context) ([]appaction.Skill, []appaction.MCPServer, error)
 }
 
 // StreamEvent 对外推送的标准 SSE 事件信封（字段与前端 chat-api.ts 对齐）。
@@ -95,6 +103,12 @@ func NewService(repos *repository.Store, models ModelResolver, runtime agent_dto
 }
 
 // WithRunConcurrency 设置本进程同时执行的 Run 上限；须在开始接收请求前调用，超出的 Run 保持 pending 排队。
+// WithExtensions enables user-installed toolsets in chat.
+func (s *Service) WithExtensions(extensions Extensions) *Service {
+	s.extensions = extensions
+	return s
+}
+
 func (s *Service) WithRunConcurrency(limit int) *Service {
 	s.executor.limit = limit
 	return s
@@ -317,7 +331,7 @@ func (s *Service) SendMessage(ctx context.Context, sessionID int64, input agent_
 	if input.DiscardPlan && (input.PlanMode || input.PlanRunID == nil) {
 		return agent_resp.SessionDetailResponse{}, agent_domain.ErrSessionInvalid
 	}
-	if err := s.resolveApps(input.Attachments); err != nil {
+	if err := s.resolveApps(ctx, input.Attachments); err != nil {
 		return agent_resp.SessionDetailResponse{}, err
 	}
 	if err := s.executor.recoverStaleRun(ctx, sessionID); err != nil {
@@ -696,7 +710,14 @@ func (s *Service) prepareRun(
 		if trimmed := trimContextBytes(contextMessages, contextBudgetBytes); len(trimmed) < len(contextMessages) {
 			runtimeInput.Context, runtimeInput.HistoryTruncated = trimmed, true
 		}
-		s.bindAppTools(&runtimeInput, input, selected)
+		var skills []appaction.Skill
+		var servers []appaction.MCPServer
+		if s.extensions != nil {
+			if skills, servers, err = s.extensions.Extensions(ctx); err != nil {
+				return err
+			}
+		}
+		s.bindAppTools(&runtimeInput, input, skills, servers, selected)
 		return nil
 	})
 	return runID, assistantID, runtimeInput, duplicated, err

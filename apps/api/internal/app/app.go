@@ -22,6 +22,7 @@ import (
 	agent_chat "github.com/devin/oh-my-workbench/api/internal/service/agent/chat"
 	asset_service "github.com/devin/oh-my-workbench/api/internal/service/assets"
 	mail_service "github.com/devin/oh-my-workbench/api/internal/service/mail"
+	plugin_service "github.com/devin/oh-my-workbench/api/internal/service/plugin"
 	settings_service "github.com/devin/oh-my-workbench/api/internal/service/settings"
 	workspace_service "github.com/devin/oh-my-workbench/api/internal/service/workspace"
 	"github.com/devin/oh-my-workbench/api/migrations"
@@ -97,13 +98,13 @@ func Run() error {
 		storageClient = client
 	}
 	var sandboxProvider sandbox.Provider
-	if conf.SandboxProxyURL != "" && conf.WorkspacesHostRoot != "" {
+	if conf.SandboxProxyURL != "" && conf.HomeHostRoot != "" {
 		provider, provErr := sandbox.NewDockerProxyProvider(sandbox.DockerProxyConfig{
-			ProxyBaseURL:       conf.SandboxProxyURL,
-			NetworkName:        conf.SandboxNetwork,
-			Image:              conf.SandboxImage,
-			WorkspacesHostRoot: conf.WorkspacesHostRoot,
-			PublishLoopback:    conf.SandboxPublishLoopback,
+			ProxyBaseURL:    conf.SandboxProxyURL,
+			NetworkName:     conf.SandboxNetwork,
+			Image:           conf.SandboxImage,
+			HomeHostRoot:    conf.HomeHostRoot,
+			PublishLoopback: conf.SandboxPublishLoopback,
 		})
 		if provErr != nil {
 			stop()
@@ -132,11 +133,32 @@ func Run() error {
 	chatService := agent_chat.NewService(repos, agentService, runtimeClient).
 		WithWorkspaceRuntime(workspaceRuntime).
 		WithRunConcurrency(conf.AgentRunConcurrency)
+	// Plugins need the agent home API, which only the API process may call with its own token.
+	var pluginService *plugin_service.Service
+	if conf.WorkspaceStorageURL != "" && conf.AgentHomeToken != "" {
+		home, homeErr := workbench_storage.NewHomeClient(conf.WorkspaceStorageURL, conf.AgentHomeToken)
+		if homeErr == nil {
+			pluginService, homeErr = plugin_service.NewService(repos, plugin_service.Options{
+				Home: home, Routes: routes, Allowed: conf.PluginAllowedNetworks, RootCAs: conf.PluginRootCAs, EncryptionKey: runtime.CredentialEncryptionKey,
+			})
+		}
+		if homeErr != nil {
+			stop()
+			return homeErr
+		}
+		chatService.WithExtensions(pluginService)
+		// Re-parsing reads installed files over the home API, so it runs beside startup instead of delaying it.
+		go func() {
+			if err := pluginService.RefreshParsed(ctx); err != nil {
+				slog.Warn("plugin: failed to refresh parse results", "error", err)
+			}
+		}()
+	}
 	// 先收敛上一进程遗留的活动 Run，再开放 HTTP，避免新请求看到无人执行的 running 状态。
 	if err := chatService.RecoverRuns(ctx); err != nil {
 		return err
 	}
-	router, err := newRouter(repos, mailbox, proxySettings, systemSettings, runtime.JWTSecret, agentService, chatService, workspaceService, assetService)
+	router, err := newRouter(repos, mailbox, proxySettings, systemSettings, runtime.JWTSecret, agentService, chatService, workspaceService, pluginService, assetService)
 	if err != nil {
 		return err
 	}

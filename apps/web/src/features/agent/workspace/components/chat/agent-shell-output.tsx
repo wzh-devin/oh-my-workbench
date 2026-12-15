@@ -30,7 +30,8 @@ const COMMAND_COLLAPSE_THRESHOLD = 100
 /** 命令区折叠态固定 2 行高度（font-size 12px / line-height 18px），避免与展开态切换产生跳变。 */
 const COLLAPSED_COMMAND_HEIGHT = 36
 
-type AnsiTokenStyle = CSSProperties & Partial<Record<"--cb-c" | "--cb-cd", string>>
+type AnsiTokenStyle = CSSProperties &
+  Partial<Record<"--cb-c" | "--cb-cd", string>>
 
 function buildAnsiTokenStyle(token: CodeBlockToken): CSSProperties | undefined {
   if (!token.color && !token.colorDark && !token.fontStyle) return undefined
@@ -44,13 +45,7 @@ function buildAnsiTokenStyle(token: CodeBlockToken): CSSProperties | undefined {
 }
 
 /** 轻量复制按钮：复制成功后短暂切换为勾选图标，卸载时清理定时器。 */
-function ShellCopyButton({
-  text,
-  label,
-}: {
-  text: string
-  label: string
-}) {
+function ShellCopyButton({ text, label }: { text: string; label: string }) {
   const [copied, setCopied] = useState(false)
   const timerRef = useRef<number | null>(null)
 
@@ -104,7 +99,9 @@ function ShellStatusFooter({
   jobStatus?: JobStatus
 }) {
   if (jobStatus && jobStatus !== JOB_STATUS.COMPLETED) {
-    return <span className={styles.shellStatus}>{JOB_STATUS_LABEL[jobStatus]}</span>
+    return (
+      <span className={styles.shellStatus}>{JOB_STATUS_LABEL[jobStatus]}</span>
+    )
   }
   if (state === "output-available") {
     return (
@@ -174,10 +171,7 @@ export function AgentShellOutput({
   const [commandClamped, setCommandClamped] = useState(true)
   const scrollRootRef = useRef<HTMLDivElement>(null)
 
-  const ansiLines = useMemo(
-    () => (output ? ansiToLines(output) : []),
-    [output]
-  )
+  const ansiLines = useMemo(() => (output ? ansiToLines(output) : []), [output])
 
   // 运行中流式追加输出时自动滚动到底部。
   useEffect(() => {
@@ -318,7 +312,10 @@ export function AgentShellOutput({
               正在执行命令…
             </div>
           ) : (
-            <div role="alert" className={`${styles.shellEmptyOutput} text-destructive`}>
+            <div
+              role="alert"
+              className={`${styles.shellEmptyOutput} text-destructive`}
+            >
               命令执行失败，未返回输出内容。
             </div>
           )}

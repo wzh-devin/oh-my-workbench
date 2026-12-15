@@ -44,16 +44,6 @@ import {
 // connection drawer) and sheet-23 (the connection setup). Frames in those
 // blocks are set on Card here.
 
-/** Floats inside the viewport at `--sheet-width`; only the body scrolls.
- *  The base sheet pins a right sheet edge to edge through its
- *  data-[side=right] classes, so the float overrides those. */
-export const SHEET_SHELL =
-  "flex-col gap-0 overflow-hidden rounded-xl border p-0 outline-none data-[side=right]:inset-y-4 data-[side=right]:right-4 data-[side=right]:h-[calc(100svh-2rem)] data-[side=right]:w-[min(var(--sheet-width),calc(100vw-2rem))] data-[side=right]:sm:max-w-none"
-
-/** Pinned under the scrolling body; px-5 keeps it on the band's spine. */
-export const SHEET_FOOTER =
-  "bg-muted flex shrink-0 flex-wrap items-center gap-2 border-t px-5 py-3"
-
 export const TAB_TRIGGER = "h-full flex-none px-0 py-2 after:-bottom-px!"
 
 /** Ends stay focusable while disabled, so focus never drops to the page. */

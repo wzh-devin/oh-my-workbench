@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"os"
 	"os/signal"
+	"path/filepath"
 	"syscall"
 	"time"
 
@@ -22,20 +23,35 @@ func main() {
 	}
 
 	listenAddr := firstEnv("WORKSPACE_STORAGE_LISTEN_ADDR", "LISTEN_ADDR", ":19080")
-	rootDir := firstEnv("WORKSPACES_ROOT", "WORKSPACES_HOST_ROOT", "/data/workspaces")
+	homeDir, err := filepath.Abs(firstEnv("OMW_HOME", "", "/data/omw"))
+	if err != nil {
+		slog.Error("invalid OMW_HOME", "error", err)
+		os.Exit(1)
+	}
+	rootDir := filepath.Join(homeDir, homeWorkspacesDir)
+	// The workspace root is derived from OMW_HOME. A legacy setting pointing elsewhere means an unmigrated layout.
+	if legacy := firstEnv("WORKSPACES_ROOT", "", ""); legacy != "" {
+		if abs, absErr := filepath.Abs(legacy); absErr != nil || abs != rootDir {
+			slog.Error("WORKSPACES_ROOT conflicts with OMW_HOME; migrate the workspaces into OMW_HOME/workspaces and remove it", "legacy", legacy, "home", homeDir)
+			os.Exit(1)
+		}
+	}
 	token := firstEnv("STORAGE_TOKEN", "WORKSPACE_STORAGE_TOKEN", "")
-
-	if token == "" {
-		slog.Error("STORAGE_TOKEN or WORKSPACE_STORAGE_TOKEN is required")
+	homeToken := firstEnv("AGENT_HOME_TOKEN", "", "")
+	if token == "" || homeToken == "" || homeToken == token {
+		slog.Error("STORAGE_TOKEN and a distinct AGENT_HOME_TOKEN are required")
 		os.Exit(1)
 	}
-	if err := os.MkdirAll(rootDir, 0o750); err != nil {
-		slog.Error("failed to prepare workspaces root", "root", rootDir, "error", err)
+	home, err := prepareHome(homeDir)
+	if err != nil {
+		slog.Error("failed to prepare agent home", "home", homeDir, "error", err)
 		os.Exit(1)
 	}
+	defer home.Close()
 
 	srv := &storageServer{
 		rootDir: rootDir,
+		homeDir: homeDir,
 		token:   token,
 	}
 
@@ -44,7 +60,7 @@ func main() {
 	r.Use(gin.CustomRecovery(func(ctx *gin.Context, recovered any) {
 		slog.Error("workspace storage panic", "error", recovered)
 		respondStorageFailure(ctx, http.StatusInternalServerError, "存储操作异常，请核对文件状态")
-	}), srv.requireAuth())
+	}))
 	r.HandleMethodNotAllowed = true
 	r.NoRoute(func(ctx *gin.Context) {
 		respondStorageFailure(ctx, http.StatusNotFound, "接口不存在")
@@ -53,8 +69,9 @@ func main() {
 		respondStorageFailure(ctx, http.StatusMethodNotAllowed, "请求方法不支持")
 	})
 
-	r.GET("/healthz", srv.handleHealthz)
-	ws := r.Group("/workspaces/:rootKey", srv.resolveWorkspace())
+	r.GET("/healthz", srv.requireAuth(), srv.handleHealthz)
+	(&homeServer{storageServer: srv, home: home, token: homeToken}).registerHomeRoutes(r)
+	ws := r.Group("/workspaces/:rootKey", srv.requireAuth(), srv.resolveWorkspace())
 	{
 		ws.POST("/init", srv.handleInitWorkspace)
 		ws.DELETE("", srv.handleDeleteWorkspace)
@@ -83,7 +100,7 @@ func main() {
 	defer stop()
 
 	go func() {
-		slog.Info("workspace-storage listening", "addr", listenAddr, "root", rootDir)
+		slog.Info("workspace-storage listening", "addr", listenAddr, "home", homeDir)
 		if err := httpServer.ListenAndServe(); err != nil && err != http.ErrServerClosed {
 			slog.Error("workspace-storage server failed", "error", err)
 			os.Exit(1)

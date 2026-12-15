@@ -1,6 +1,8 @@
 import {
+  BookOpenIcon,
   BrainIcon,
   CircleOffIcon,
+  DatabaseIcon,
   GaugeIcon,
   ListTodoIcon,
   MailIcon,
@@ -19,7 +21,12 @@ import {
   type ApprovalMode,
   type ReasoningEffort,
 } from "./agent-state"
-import type { ChatModel, ChatProvider } from "../api/chat-api"
+import {
+  MENTION_KIND,
+  type ChatModel,
+  type ChatProvider,
+  type MentionKind,
+} from "../api/chat-api"
 
 export type ReasoningProfile = {
   levels: ReasoningEffort[]
@@ -145,6 +152,15 @@ export const AGENT_PAGE_ICONS: Record<string, LucideIcon> = {
   "/notes": NotebookPenIcon,
 }
 
+/** Icons of @ references that are not built-in apps, keyed by mention kind. */
+export const MENTION_KIND_ICONS: Record<
+  Exclude<MentionKind, typeof MENTION_KIND.APP>,
+  LucideIcon
+> = {
+  [MENTION_KIND.SKILL]: BookOpenIcon,
+  [MENTION_KIND.MCP]: DatabaseIcon,
+}
+
 export type ProviderModelGroup = {
   providerId: string
   providerName: string
@@ -158,7 +174,10 @@ export type ProviderModelGroup = {
 }
 
 /** 在缺少供应商列表时，根据模型标识保守推断对应供应商预设以展示图标。 */
-export function inferProviderPreset(modelId: string, name: string): {
+export function inferProviderPreset(
+  modelId: string,
+  name: string
+): {
   presetId: string
   providerName: string
 } {
@@ -177,7 +196,11 @@ export function inferProviderPreset(modelId: string, name: string): {
     return { presetId: "gemini", providerName: "Gemini" }
   if (token.includes("openrouter"))
     return { presetId: "openrouter", providerName: "OpenRouter" }
-  if (token.includes("ollama") || token.includes("llama") || token.includes("qwen"))
+  if (
+    token.includes("ollama") ||
+    token.includes("llama") ||
+    token.includes("qwen")
+  )
     return { presetId: "ollama", providerName: "Ollama" }
   return { presetId: "custom", providerName: "默认供应商" }
 }

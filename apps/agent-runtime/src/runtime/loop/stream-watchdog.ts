@@ -14,7 +14,7 @@ export type StreamIdleWatchdog = {
 export function createStreamIdleWatchdog(
   idleTimeoutMs: number,
   outerSignals: AbortSignal[],
-  onTimeout: () => void,
+  onTimeout: () => void
 ): StreamIdleWatchdog {
   const idleController = new AbortController()
   let timer: ReturnType<typeof setTimeout> | undefined

@@ -48,10 +48,17 @@ import {
 import { AgentModelPicker } from "./agent-model-picker"
 import { AgentContextUsage } from "../chat/agent-usage"
 import { snapReasoningEffort } from "../../model/composer-options"
-import { AGENT_PAGE_ICONS } from "../../model/composer-options"
+import {
+  AGENT_PAGE_ICONS,
+  MENTION_KIND_ICONS,
+} from "../../model/composer-options"
 import { useAgentWorkspace } from "../../hooks/agent-provider"
 import { workspaceApi } from "../../api/workspace-api"
-import type { ChatMessageAttachment } from "../../api/chat-api"
+import {
+  MENTION_KIND,
+  mentionKind,
+  type ChatMessageAttachment,
+} from "../../api/chat-api"
 import type { AgentReference, AgentSteerItem } from "../../model/agent-state"
 import styles from "../../styles/agent-composer.module.css"
 
@@ -81,7 +88,9 @@ function toMessageAttachments(
             ? { path: ref.workspacePath, sha256: ref.sha256 }
             : {}),
           ...(ref.mediaType ? { mediaType: ref.mediaType } : {}),
-          ...(!ref.workspacePath && ref.content ? { content: ref.content } : {}),
+          ...(!ref.workspacePath && ref.content
+            ? { content: ref.content }
+            : {}),
           ...(typeof ref.size === "number" ? { size: ref.size } : {}),
         }
   )
@@ -131,10 +140,16 @@ function ComposerAttachmentChip({
   const isImage =
     reference.kind === "file" &&
     Boolean(reference.mediaType?.startsWith("image/") && reference.previewUrl)
+  const kind =
+    reference.kind === "page" && reference.appId
+      ? mentionKind(reference.appId)
+      : MENTION_KIND.APP
   const PageIcon =
-    reference.kind === "page"
-      ? (AGENT_PAGE_ICONS[reference.href] ?? LinkIcon)
-      : FileTextIcon
+    reference.kind !== "page"
+      ? FileTextIcon
+      : kind === MENTION_KIND.APP
+        ? (AGENT_PAGE_ICONS[reference.href] ?? LinkIcon)
+        : MENTION_KIND_ICONS[kind]
 
   return (
     <motion.li
@@ -144,7 +159,11 @@ function ComposerAttachmentChip({
       exit={
         reduced
           ? { opacity: 0, transition: { duration: 0 } }
-          : { opacity: 0, scale: 0.94, transition: { duration: motionTokens.duration.exit } }
+          : {
+              opacity: 0,
+              scale: 0.94,
+              transition: { duration: motionTokens.duration.exit },
+            }
       }
       transition={reduced ? { duration: 0 } : motionTokens.spring.snappy}
       className={styles.chip}
@@ -212,7 +231,11 @@ function ArcSendButton({
   onSend: () => void
   onStop: () => void
 }) {
-  const state = generating ? "generating" : canSend && !disabled ? "ready" : "empty"
+  const state = generating
+    ? "generating"
+    : canSend && !disabled
+      ? "ready"
+      : "empty"
   const label = generating ? "停止生成" : "发送消息"
 
   return (
@@ -280,9 +303,15 @@ function ArcSendButton({
               exit={
                 reduced
                   ? { opacity: 0, transition: { duration: 0 } }
-                  : { opacity: 0, scale: 0.7, transition: { duration: motionTokens.duration.exit } }
+                  : {
+                      opacity: 0,
+                      scale: 0.7,
+                      transition: { duration: motionTokens.duration.exit },
+                    }
               }
-              transition={reduced ? { duration: 0 } : motionTokens.spring.snappy}
+              transition={
+                reduced ? { duration: 0 } : motionTokens.spring.snappy
+              }
             >
               <span className={styles.stopSquare} />
             </motion.span>
@@ -295,9 +324,15 @@ function ArcSendButton({
               exit={
                 reduced
                   ? { opacity: 0, transition: { duration: 0 } }
-                  : { opacity: 0, y: -4, transition: { duration: motionTokens.duration.exit } }
+                  : {
+                      opacity: 0,
+                      y: -4,
+                      transition: { duration: motionTokens.duration.exit },
+                    }
               }
-              transition={reduced ? { duration: 0 } : motionTokens.spring.snappy}
+              transition={
+                reduced ? { duration: 0 } : motionTokens.spring.snappy
+              }
             >
               <ArrowUpIcon aria-hidden="true" className="size-4" />
             </motion.span>
@@ -333,7 +368,7 @@ export function AgentComposer({
 }) {
   const {
     active,
-    apps,
+    mentionApps,
     activeRun,
     creating,
     dispatch,
@@ -352,7 +387,9 @@ export function AgentComposer({
   const wasGeneratingRef = useRef(false)
   const manualStopRef = useRef(false)
   const steeringItemIdRef = useRef<string | null>(null)
-  const sendRef = useRef<(text: string, options?: SendOptions) => void>(() => {})
+  const sendRef = useRef<(text: string, options?: SendOptions) => void>(
+    () => {}
+  )
   const [dismissedPlanId, setDismissedPlanId] = useState<string | null>(null)
   const [reading, setReading] = useState(0)
   const [dragging, setDragging] = useState(false)
@@ -378,9 +415,8 @@ export function AgentComposer({
       : Boolean(activeRun)
     : false
   const planning = live.sessionId === sessionId && live.activeRun?.planMode
-  const pendingPlanId = active?.saved && live.sessionId === sessionId
-    ? live.pendingPlanRunId
-    : null
+  const pendingPlanId =
+    active?.saved && live.sessionId === sessionId ? live.pendingPlanRunId : null
   const steeringId =
     generating && steeringState?.sessionId === sessionId
       ? steeringState.itemId
@@ -389,7 +425,7 @@ export function AgentComposer({
   /** 普通聊天、规划与确认共用发送入口，发送前自动去除首尾空白并随消息上传/附带当前引用附件。 */
   const sendMessageText = async (text: string, options?: SendOptions) => {
     const clearDraft = options?.clearDraft ?? true
-    const attachedReferences = clearDraft ? active?.references ?? [] : []
+    const attachedReferences = clearDraft ? (active?.references ?? []) : []
     const trimmed = text.trim()
     if (!active || (!trimmed && attachedReferences.length === 0)) return false
     if (reading > 0) {
@@ -460,10 +496,13 @@ export function AgentComposer({
       active.reasoningEffort
     )
     const discardPlan =
-      !planMode && !options?.planRunId && pendingPlanId !== null &&
+      !planMode &&
+      !options?.planRunId &&
+      pendingPlanId !== null &&
       pendingPlanId === dismissedPlanId
     const planRunId =
-      options?.planRunId ?? ((discardPlan || planMode) ? pendingPlanId ?? undefined : undefined)
+      options?.planRunId ??
+      (discardPlan || planMode ? (pendingPlanId ?? undefined) : undefined)
     const runOptions = {
       ...(attachments.length > 0 ? { attachments } : {}),
       approvalMode,
@@ -481,7 +520,8 @@ export function AgentComposer({
     if (active.saved) {
       const accepted = await live.send(modelId, trimmed, undefined, runOptions)
       if (accepted)
-        for (const reference of resolvedReferences) pendingUploadFiles.current.delete(reference.id)
+        for (const reference of resolvedReferences)
+          pendingUploadFiles.current.delete(reference.id)
       if (!accepted && clearDraft) {
         dispatch({ type: "draft", id: active.id, value: trimmed })
         if (resolvedReferences.length > 0) {
@@ -520,7 +560,8 @@ export function AgentComposer({
     }
     const accepted = await live.send(modelId, trimmed, createdId, runOptions)
     if (accepted)
-      for (const reference of resolvedReferences) pendingUploadFiles.current.delete(reference.id)
+      for (const reference of resolvedReferences)
+        pendingUploadFiles.current.delete(reference.id)
     if (!accepted && clearDraft) {
       dispatch({ type: "draft", id: createdId, value: trimmed })
       if (resolvedReferences.length > 0) {
@@ -571,13 +612,14 @@ export function AgentComposer({
 
   const atLimit = active.references.length + reading >= 8
   const canSend =
-    Boolean(active.draft.trim() || active.references.length > 0) && reading === 0
+    Boolean(active.draft.trim() || active.references.length > 0) &&
+    reading === 0
   const liveBlocked = Boolean(
     active.saved &&
-      (live.loading ||
-        live.modelsLoading ||
-        !live.models.length ||
-        (live.sending && !live.activeRun))
+    (live.loading ||
+      live.modelsLoading ||
+      !live.models.length ||
+      (live.sending && !live.activeRun))
   )
 
   /** 异步读取并上传文件到当前工作区 uploads/：支持图片缩略图、Office/PDF 与文本代码文件。 */
@@ -669,7 +711,9 @@ export function AgentComposer({
             throw new Error("请选择不超过 128 KB 的文本或代码文件")
           const content = await file.text()
           if (content.length > 40000 || content.includes("\u0000"))
-            throw new Error("请选择不超过 4 万字符的文本文件，或上传支持的图片/Office/PDF 文件")
+            throw new Error(
+              "请选择不超过 4 万字符的文本文件，或上传支持的图片/Office/PDF 文件"
+            )
           let workspacePath: string | undefined
           let sha256: string | undefined
           if (targetWorkspaceId) {
@@ -850,7 +894,10 @@ export function AgentComposer({
   /** 键盘选择与 @ 浮层使用同一份候选列表。 */
   const handleTextareaKeyDown = (event: KeyboardEvent<HTMLTextAreaElement>) => {
     if (mentionOpen) {
-      const candidates = filterMentionPages(mentionTrigger?.query ?? "", apps)
+      const candidates = filterMentionPages(
+        mentionTrigger?.query ?? "",
+        mentionApps
+      )
       if (event.key === "Escape") {
         event.preventDefault()
         setMentionOpen(false)
@@ -1009,255 +1056,261 @@ export function AgentComposer({
             />
 
             <div className={styles.card}>
-          <AnimatePresence initial={false}>
-            {active.references.length > 0 && (
-              <motion.div
-                key="attachments"
-                className={styles.attachmentsClip}
-                initial={reduced ? { opacity: 0 } : { opacity: 0, height: 0 }}
-                animate={{ opacity: 1, height: "auto" }}
-                exit={
-                  reduced
-                    ? { opacity: 0, transition: { duration: 0 } }
-                    : {
-                        opacity: 0,
-                        height: 0,
-                        transition: { duration: motionTokens.duration.exit },
-                      }
+              <AnimatePresence initial={false}>
+                {active.references.length > 0 && (
+                  <motion.div
+                    key="attachments"
+                    className={styles.attachmentsClip}
+                    initial={
+                      reduced ? { opacity: 0 } : { opacity: 0, height: 0 }
+                    }
+                    animate={{ opacity: 1, height: "auto" }}
+                    exit={
+                      reduced
+                        ? { opacity: 0, transition: { duration: 0 } }
+                        : {
+                            opacity: 0,
+                            height: 0,
+                            transition: {
+                              duration: motionTokens.duration.exit,
+                            },
+                          }
+                    }
+                    transition={
+                      reduced ? { duration: 0 } : motionTokens.spring.smooth
+                    }
+                  >
+                    <ul
+                      className={styles.attachmentsList}
+                      aria-label="已上传文件与引用"
+                    >
+                      <AnimatePresence initial={false} mode="popLayout">
+                        {active.references.map((reference) => (
+                          <ComposerAttachmentChip
+                            key={reference.id}
+                            reference={reference}
+                            reduced={reduced}
+                            onPreview={onPreview}
+                            onRemove={(referenceId) =>
+                              dispatch({
+                                type: "detach",
+                                id: active.id,
+                                referenceId,
+                              })
+                            }
+                          />
+                        ))}
+                      </AnimatePresence>
+                    </ul>
+                  </motion.div>
+                )}
+              </AnimatePresence>
+
+              <label htmlFor={inputId} className="sr-only">
+                发送给 Agent 的消息
+              </label>
+              <textarea
+                ref={inputRef}
+                id={inputId}
+                rows={2}
+                value={active.draft}
+                maxLength={8000}
+                className={styles.textarea}
+                onChange={(event) =>
+                  handleTextareaChange(
+                    event.target.value,
+                    event.currentTarget.selectionStart
+                  )
                 }
-                transition={
-                  reduced ? { duration: 0 } : motionTokens.spring.smooth
+                onKeyDown={handleTextareaKeyDown}
+                onPaste={handlePaste}
+                placeholder={
+                  generating
+                    ? "输入引导指令，Enter 加入队列，⌘Enter 立即引导…"
+                    : active.messages.length
+                      ? "补充要求，输入 @ 引用应用，或拖入文件…"
+                      : "输入消息，使用 @ 引用应用或上传文件…"
                 }
-              >
-                <ul
-                  className={styles.attachmentsList}
-                  aria-label="已上传文件与引用"
-                >
-                  <AnimatePresence initial={false} mode="popLayout">
-                    {active.references.map((reference) => (
-                      <ComposerAttachmentChip
-                        key={reference.id}
-                        reference={reference}
-                        reduced={reduced}
-                        onPreview={onPreview}
-                        onRemove={(referenceId) =>
-                          dispatch({
-                            type: "detach",
-                            id: active.id,
-                            referenceId,
-                          })
+              />
+
+              <div className={styles.toolbar}>
+                <div className={styles.toolGroup}>
+                  <AgentComposerPlusMenu
+                    uploadDisabled={atLimit}
+                    planMode={planMode}
+                    planDisabled={generating || live.sending}
+                    onUploadFile={() => fileInputRef.current?.click()}
+                    onTogglePlanMode={togglePlanMode}
+                  />
+
+                  <AgentMentionPopover
+                    open={mentionOpen}
+                    onOpenChange={(open) => {
+                      setMentionOpen(open)
+                      if (!open) setMentionTrigger(null)
+                    }}
+                    query={mentionTrigger?.query ?? ""}
+                    activeIndex={mentionIndex}
+                    onActiveIndexChange={setMentionIndex}
+                    references={active.references}
+                    disabled={atLimit}
+                    onSelectPage={handleSelectMention}
+                    onUploadFile={() => fileInputRef.current?.click()}
+                  />
+
+                  <AgentApprovalPicker />
+
+                  <AnimatePresence initial={false}>
+                    {planMode && (
+                      <motion.div
+                        key="plan-mode-active"
+                        initial={
+                          reduced ? { opacity: 0 } : { opacity: 0, scale: 0.94 }
                         }
-                      />
-                    ))}
+                        animate={{ opacity: 1, scale: 1 }}
+                        exit={
+                          reduced
+                            ? { opacity: 0, transition: { duration: 0 } }
+                            : {
+                                opacity: 0,
+                                scale: 0.94,
+                                transition: {
+                                  duration: motionTokens.duration.exit,
+                                },
+                              }
+                        }
+                        transition={
+                          reduced ? { duration: 0 } : motionTokens.spring.snappy
+                        }
+                      >
+                        <Tooltip>
+                          <TooltipTrigger
+                            render={
+                              <button
+                                type="button"
+                                className={styles.pillBtn}
+                                disabled={generating || live.sending}
+                                aria-pressed={true}
+                                aria-label="关闭计划模式"
+                                onClick={togglePlanMode}
+                              />
+                            }
+                          >
+                            <ListChecksIcon
+                              aria-hidden="true"
+                              className="size-4 shrink-0"
+                            />
+                            <span>计划模式</span>
+                            <XIcon
+                              aria-hidden="true"
+                              className="size-3.5 shrink-0 opacity-65"
+                            />
+                          </TooltipTrigger>
+                          <TooltipContent side="top">
+                            点击关闭计划模式
+                          </TooltipContent>
+                        </Tooltip>
+                      </motion.div>
+                    )}
                   </AnimatePresence>
-                </ul>
-              </motion.div>
-            )}
-          </AnimatePresence>
+                </div>
 
-          <label htmlFor={inputId} className="sr-only">
-            发送给 Agent 的消息
-          </label>
-          <textarea
-            ref={inputRef}
-            id={inputId}
-            rows={2}
-            value={active.draft}
-            maxLength={8000}
-            className={styles.textarea}
-            onChange={(event) =>
-              handleTextareaChange(
-                event.target.value,
-                event.currentTarget.selectionStart
-              )
-            }
-            onKeyDown={handleTextareaKeyDown}
-            onPaste={handlePaste}
-            placeholder={
-              generating
-                ? "输入引导指令，Enter 加入队列，⌘Enter 立即引导…"
-                : active.messages.length
-                  ? "补充要求，输入 @ 引用应用，或拖入文件…"
-                  : "输入消息，使用 @ 引用应用或上传文件…"
-            }
-          />
+                <div className={styles.toolGroup}>
+                  <AgentContextUsage />
+                  <AgentModelPicker />
+                  <AnimatePresence initial={false}>
+                    {generating && canSend && (
+                      <motion.div
+                        key="steer-submit"
+                        initial={
+                          reduced ? { opacity: 0 } : { opacity: 0, scale: 0.92 }
+                        }
+                        animate={{ opacity: 1, scale: 1 }}
+                        exit={
+                          reduced
+                            ? { opacity: 0, transition: { duration: 0 } }
+                            : {
+                                opacity: 0,
+                                scale: 0.92,
+                                transition: {
+                                  duration: motionTokens.duration.exit,
+                                },
+                              }
+                        }
+                        transition={
+                          reduced ? { duration: 0 } : motionTokens.spring.snappy
+                        }
+                      >
+                        <Tooltip>
+                          <TooltipTrigger
+                            render={
+                              <button
+                                type="button"
+                                className={styles.steerSubmitBtn}
+                                disabled={liveBlocked}
+                                onClick={() => enqueueSteer(active.draft)}
+                              />
+                            }
+                          >
+                            <CornerDownRightIcon
+                              aria-hidden="true"
+                              className="size-3.5"
+                            />
+                            <span>排队</span>
+                          </TooltipTrigger>
+                          <TooltipContent side="top">
+                            Enter 加入队列 · ⌘Enter 立即引导
+                          </TooltipContent>
+                        </Tooltip>
+                      </motion.div>
+                    )}
+                  </AnimatePresence>
+                  <ArcSendButton
+                    generating={generating}
+                    canSend={canSend}
+                    disabled={liveBlocked}
+                    reduced={reduced}
+                    onSend={submitCurrentDraft}
+                    onStop={handleStop}
+                  />
+                </div>
+              </div>
+            </div>
 
-          <div className={styles.toolbar}>
-            <div className={styles.toolGroup}>
-              <AgentComposerPlusMenu
-                uploadDisabled={atLimit}
-                planMode={planMode}
-                planDisabled={generating || live.sending}
-                onUploadFile={() => fileInputRef.current?.click()}
-                onTogglePlanMode={togglePlanMode}
-              />
+            <AgentComposerTray />
 
-              <AgentMentionPopover
-                open={mentionOpen}
-                onOpenChange={(open) => {
-                  setMentionOpen(open)
-                  if (!open) setMentionTrigger(null)
-                }}
-                query={mentionTrigger?.query ?? ""}
-                activeIndex={mentionIndex}
-                onActiveIndexChange={setMentionIndex}
-                references={active.references}
-                disabled={atLimit}
-                onSelectPage={handleSelectMention}
-                onUploadFile={() => fileInputRef.current?.click()}
-              />
-
-              <AgentApprovalPicker />
-
-              <AnimatePresence initial={false}>
-                {planMode && (
+            <AnimatePresence>
+              {dragging && (
+                <motion.div
+                  key="drop"
+                  className={styles.dropOverlay}
+                  initial={{ opacity: 0 }}
+                  animate={{ opacity: 1 }}
+                  exit={{ opacity: 0 }}
+                  transition={{ duration: motionTokens.duration.fast }}
+                >
                   <motion.div
-                    key="plan-mode-active"
-                    initial={
-                      reduced ? { opacity: 0 } : { opacity: 0, scale: 0.94 }
-                    }
-                    animate={{ opacity: 1, scale: 1 }}
-                    exit={
-                      reduced
-                        ? { opacity: 0, transition: { duration: 0 } }
-                        : {
-                            opacity: 0,
-                            scale: 0.94,
-                            transition: {
-                              duration: motionTokens.duration.exit,
-                            },
-                          }
-                    }
+                    className="flex flex-col items-center gap-1 text-center"
+                    initial={reduced ? false : { y: 6 }}
+                    animate={{ y: 0 }}
                     transition={
                       reduced ? { duration: 0 } : motionTokens.spring.snappy
                     }
                   >
-                    <Tooltip>
-                      <TooltipTrigger
-                        render={
-                          <button
-                            type="button"
-                            className={styles.pillBtn}
-                            disabled={generating || live.sending}
-                            aria-pressed={true}
-                            aria-label="关闭计划模式"
-                            onClick={togglePlanMode}
-                          />
-                        }
-                      >
-                        <ListChecksIcon
-                          aria-hidden="true"
-                          className="size-4 shrink-0"
-                        />
-                        <span>计划模式</span>
-                        <XIcon
-                          aria-hidden="true"
-                          className="size-3.5 shrink-0 opacity-65"
-                        />
-                      </TooltipTrigger>
-                      <TooltipContent side="top">点击关闭计划模式</TooltipContent>
-                    </Tooltip>
+                    <UploadIcon
+                      aria-hidden="true"
+                      className="size-5 text-muted-foreground"
+                    />
+                    <span className="text-sm font-medium text-foreground">
+                      松开以添加文件
+                    </span>
+                    <span className="text-xs text-muted-foreground">
+                      支持文本、代码及图片，自动显示在上方预览
+                    </span>
                   </motion.div>
-                )}
-              </AnimatePresence>
-            </div>
-
-            <div className={styles.toolGroup}>
-              <AgentContextUsage />
-              <AgentModelPicker />
-              <AnimatePresence initial={false}>
-                {generating && canSend && (
-                  <motion.div
-                    key="steer-submit"
-                    initial={
-                      reduced ? { opacity: 0 } : { opacity: 0, scale: 0.92 }
-                    }
-                    animate={{ opacity: 1, scale: 1 }}
-                    exit={
-                      reduced
-                        ? { opacity: 0, transition: { duration: 0 } }
-                        : {
-                            opacity: 0,
-                            scale: 0.92,
-                            transition: {
-                              duration: motionTokens.duration.exit,
-                            },
-                          }
-                    }
-                    transition={
-                      reduced ? { duration: 0 } : motionTokens.spring.snappy
-                    }
-                  >
-                    <Tooltip>
-                      <TooltipTrigger
-                        render={
-                          <button
-                            type="button"
-                            className={styles.steerSubmitBtn}
-                            disabled={liveBlocked}
-                            onClick={() => enqueueSteer(active.draft)}
-                          />
-                        }
-                      >
-                        <CornerDownRightIcon
-                          aria-hidden="true"
-                          className="size-3.5"
-                        />
-                        <span>排队</span>
-                      </TooltipTrigger>
-                      <TooltipContent side="top">
-                        Enter 加入队列 · ⌘Enter 立即引导
-                      </TooltipContent>
-                    </Tooltip>
-                  </motion.div>
-                )}
-              </AnimatePresence>
-              <ArcSendButton
-                generating={generating}
-                canSend={canSend}
-                disabled={liveBlocked}
-                reduced={reduced}
-                onSend={submitCurrentDraft}
-                onStop={handleStop}
-              />
-            </div>
-          </div>
-        </div>
-
-        <AgentComposerTray />
-
-        <AnimatePresence>
-          {dragging && (
-            <motion.div
-              key="drop"
-              className={styles.dropOverlay}
-              initial={{ opacity: 0 }}
-              animate={{ opacity: 1 }}
-              exit={{ opacity: 0 }}
-              transition={{ duration: motionTokens.duration.fast }}
-            >
-              <motion.div
-                className="flex flex-col items-center gap-1 text-center"
-                initial={reduced ? false : { y: 6 }}
-                animate={{ y: 0 }}
-                transition={
-                  reduced ? { duration: 0 } : motionTokens.spring.snappy
-                }
-              >
-                <UploadIcon
-                  aria-hidden="true"
-                  className="size-5 text-muted-foreground"
-                />
-                <span className="text-sm font-medium text-foreground">
-                  松开以添加文件
-                </span>
-                <span className="text-xs text-muted-foreground">
-                  支持文本、代码及图片，自动显示在上方预览
-                </span>
-              </motion.div>
-            </motion.div>
-          )}
-        </AnimatePresence>
+                </motion.div>
+              )}
+            </AnimatePresence>
           </div>
         </div>
       )}

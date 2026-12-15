@@ -4,7 +4,9 @@ import {
   APP_TOOL,
   APP_RECEIPT_STATUS,
   JOB_STATUS,
+  MCP_TOOL,
   READ_KIND,
+  SKILL_TOOL,
   WORKSPACE_TOOL_NAME,
 } from "@workbench/agent-tools/enums"
 import {
@@ -23,7 +25,13 @@ import { FileTypeIcon } from "@/components/shared/file-type-icon"
 import { motionTokens } from "@/components/arc/lib/motion-tokens"
 import { ArcTextShimmer } from "@/components/arc/text-shimmer/text-shimmer"
 import type { ToolPart } from "@/components/ai-elements/tool"
-import type { ChatMessagePart, ChatPlanStep } from "../../api/chat-api"
+import { mcpToolOf } from "@workbench/agent-tools/mcp-names"
+import {
+  MENTION_KIND,
+  mentionKind,
+  type ChatMessagePart,
+  type ChatPlanStep,
+} from "../../api/chat-api"
 import {
   TOOL_TITLES,
   JOB_STATUS_LABEL,
@@ -45,6 +53,18 @@ const APP_FAILURE_TEXT: Record<string, string> = {
   [APP_FAILURE.NOT_LOADED]: "操作参数尚未加载，此次请求未执行。",
   [APP_FAILURE.APP_ERROR]: "应用拒绝了这次操作或执行出错。",
   [APP_FAILURE.CANCELLED]: "调用已取消。",
+}
+
+/** Map an MCP tool name back to the mode of its granted action, using the current server labels keyed by ID. */
+function mcpActionMode(
+  toolName: string,
+  labels: ReadonlyMap<string, string>
+): string | undefined {
+  for (const [id, name] of labels) {
+    if (mentionKind(id) !== MENTION_KIND.MCP) continue
+    const tool = mcpToolOf(toolName, { id, name })
+    if (tool) return `${id}.${tool}`
+  }
 }
 
 /** Project one tool, linking a corrected attempt only after the Runtime's matching retry succeeds. */
@@ -194,18 +214,41 @@ export function projectToolCall(
     (value) => value === recordedStatus
   )
   let title = TOOL_TITLES[name] ?? name
+  const appTool =
+    name === APP_TOOL.LOAD ||
+    name === APP_TOOL.CALL ||
+    name.startsWith(APP_TOOL.PREFIX)
+  const mcpTool =
+    name === MCP_TOOL.SEARCH ||
+    name === MCP_TOOL.CALL ||
+    name.startsWith(MCP_TOOL.PREFIX)
+  // App calls record their mode; an MCP call is named by its tool, either directly or in mcp_call's tool argument.
+  const mcpName =
+    name === MCP_TOOL.CALL
+      ? typeof args.tool === "string"
+        ? args.tool
+        : undefined
+      : name.startsWith(MCP_TOOL.PREFIX)
+        ? name
+        : undefined
   const appMode =
-    (name === APP_TOOL.CALL || name.startsWith(APP_TOOL.PREFIX)) &&
-    typeof args.appMode === "string"
+    appTool && name !== APP_TOOL.LOAD && typeof args.appMode === "string"
       ? args.appMode
-      : undefined
+      : mcpName && appLabels
+        ? mcpActionMode(mcpName, appLabels)
+        : undefined
   if (name === APP_TOOL.LOAD && typeof args.appId === "string") {
     const app = appLabels?.get(args.appId) ?? args.appId
     title = Array.isArray(args.modes)
       ? `加载操作 · ${args.modes.map((mode) => appLabels?.get(mode) ?? mode).join("、")}`
       : `加载应用 · ${app}`
+  } else if (name === SKILL_TOOL.LOAD && typeof args.skill === "string") {
+    // The file path shows as the detail.
+    title = `${typeof args.path === "string" ? "读取技能文件" : "加载技能"} · ${appLabels?.get(args.skill) ?? args.skill}`
   } else if (appMode) {
     title = appLabels?.get(appMode) ?? appMode
+  } else if (mcpName) {
+    title = mcpName
   }
   const tool: AgentToolCall = {
     id: part.toolCallId,
@@ -221,12 +264,7 @@ export function projectToolCall(
     readFile,
     fileChange,
   }
-  if (
-    name !== APP_TOOL.LOAD &&
-    name !== APP_TOOL.CALL &&
-    !name.startsWith(APP_TOOL.PREFIX)
-  )
-    return tool
+  if (!appTool && !mcpTool && name !== SKILL_TOOL.LOAD) return tool
 
   if (
     part.output &&
@@ -306,7 +344,13 @@ export function partitionMessageTimeline(
       }
       continue
     }
-    const tool = projectToolCall(part, knownFiles, filePaths, appLabels, blocked)
+    const tool = projectToolCall(
+      part,
+      knownFiles,
+      filePaths,
+      appLabels,
+      blocked
+    )
     if (tool) processItems.push({ kind: "tool", tool })
   }
 
