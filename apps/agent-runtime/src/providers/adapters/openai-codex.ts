@@ -17,10 +17,19 @@ import {
 import type { ProviderAdapter } from "../types.ts"
 
 const parameterMap = { reasoningEffort: "reasoning" } as const
-const EFFORT_ORDER = ["off", "minimal", "low", "medium", "high", "xhigh"] as const
+const EFFORT_ORDER = [
+  "off",
+  "minimal",
+  "low",
+  "medium",
+  "high",
+  "xhigh",
+] as const
 
 /** 将供应商目录中的推理档位标准化为 Pi Agent 支持的 6 档集合。 */
-function normalizeEffort(value: unknown): (typeof EFFORT_ORDER)[number] | undefined {
+function normalizeEffort(
+  value: unknown
+): (typeof EFFORT_ORDER)[number] | undefined {
   if (typeof value !== "string") return undefined
   switch (value.trim().toLowerCase()) {
     case "none":
@@ -134,7 +143,12 @@ export const openaiCodexAdapter: ProviderAdapter = {
                   detail: "low",
                 },
               ]
-            : [{ type: "input_text", text: tools ? probeToolPrompt : probePrompt }],
+            : [
+                {
+                  type: "input_text",
+                  text: tools ? probeToolPrompt : probePrompt,
+                },
+              ],
         },
       ],
       stream: true,

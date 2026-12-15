@@ -176,10 +176,7 @@ export function ArchivedWorkspaces() {
               )}
             </div>
           ) : (
-            <ul
-              className="divide-y divide-border"
-              aria-label="归档工作区列表"
-            >
+            <ul className="divide-y divide-border" aria-label="归档工作区列表">
               {items.map((workspace) => (
                 <li
                   key={workspace.id}

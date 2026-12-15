@@ -54,9 +54,15 @@ export function AgentSettings() {
         data-agent-model-settings={section === "models" || undefined}
         data-agent-settings
         aria-label={item.label}
-        className={`mx-auto flex w-full max-w-3xl flex-col py-4 ${section === "models" ? "gap-4" : "gap-6"}`}
+        className={`mx-auto flex w-full flex-col py-4 ${
+          section === "plugins"
+            ? "max-w-5xl gap-5"
+            : section === "models"
+              ? "max-w-3xl gap-4"
+              : "max-w-3xl gap-6"
+        }`}
       >
-        {section !== "models" && (
+        {section !== "models" && section !== "plugins" && (
           <div className="flex flex-wrap items-center gap-2">
             <h1 className="text-base font-semibold tracking-tight">
               {item.label}

@@ -134,7 +134,9 @@ export function Notes() {
   const [pendingCreate, setPendingCreate] = useState<Draft | null>(null)
   const [bookDialog, setBookDialog] = useState<Notebook | "new" | null>(null)
   const diaryDateId = useId()
-  const [unlockOpen, setUnlockOpen] = useState(params.get("action") === "unlock")
+  const [unlockOpen, setUnlockOpen] = useState(
+    params.get("action") === "unlock"
+  )
   const [unlockPurpose, setUnlockPurpose] = useState<
     "read" | "export" | { protectionTarget: string } | { notebook: Notebook }
   >("read")

@@ -2,6 +2,8 @@ import { z } from "zod"
 import {
   APP_TOOL,
   JOB_STATUS,
+  MCP_TOOL,
+  SKILL_TOOL,
   WORKSPACE_TOOL_NAME,
 } from "@workbench/agent-tools/enums"
 import type { ToolPart } from "@/components/ai-elements/tool"
@@ -10,6 +12,9 @@ import type { ToolPart } from "@/components/ai-elements/tool"
 export const TOOL_TITLES: Record<string, string> = {
   [APP_TOOL.LOAD]: "加载应用",
   [APP_TOOL.CALL]: "调用应用操作",
+  [SKILL_TOOL.LOAD]: "加载技能",
+  [MCP_TOOL.SEARCH]: "查找 MCP 工具",
+  [MCP_TOOL.CALL]: "调用 MCP 工具",
   [WORKSPACE_TOOL_NAME.DISCOVER]: "加载工作区工具",
   [WORKSPACE_TOOL_NAME.READ]: "读取",
   [WORKSPACE_TOOL_NAME.READ_IMAGE]: "读取图片",
@@ -57,7 +62,10 @@ const referenceSchema = z.discriminatedUnion("kind", [
     mediaType: z.string().max(120).optional(),
     previewUrl: z.string().optional(),
     workspacePath: z.string().max(500).optional(),
-    sha256: z.string().regex(/^[a-f0-9]{64}$/).optional(),
+    sha256: z
+      .string()
+      .regex(/^[a-f0-9]{64}$/)
+      .optional(),
     size: z.number().int().nonnegative().optional(),
   }),
 ])

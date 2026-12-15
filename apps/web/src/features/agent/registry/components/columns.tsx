@@ -25,7 +25,11 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu"
 
-import { type AgentModel, type AgentRecord, type AgentStatus } from "../model/data"
+import {
+  type AgentModel,
+  type AgentRecord,
+  type AgentStatus,
+} from "../model/data"
 
 export type AgentRowAction =
   "view" | "edit" | "builder" | "duplicate" | "copy" | "delete"

@@ -208,9 +208,7 @@ export const workspaceApi = {
     signal?: AbortSignal,
     sessionId?: string
   ) => {
-    const query = sessionId
-      ? `?sessionId=${encodeURIComponent(sessionId)}`
-      : ""
+    const query = sessionId ? `?sessionId=${encodeURIComponent(sessionId)}` : ""
     const data = await request(
       `${servicesPath(id)}${query}`,
       z.object({ jobs: z.array(serviceSchema) }),

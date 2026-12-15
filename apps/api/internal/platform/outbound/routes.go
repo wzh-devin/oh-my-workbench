@@ -16,6 +16,7 @@ const (
 	Push      = "push"
 	Storage   = "storage"
 	Converter = "converter"
+	Plugins   = "plugins"
 )
 
 type Resolver func(context.Context, int64, string) (string, error)

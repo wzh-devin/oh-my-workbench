@@ -223,8 +223,7 @@ export function UploadTransfers({
     records:
       group.records ?? filtered.filter((task) => groupOf(task) === group.value),
   }))
-  const activeGroup =
-    groups.find((group) => group.value === tab) ?? groups[0]
+  const activeGroup = groups.find((group) => group.value === tab) ?? groups[0]
   const hasFilters = !!search || query.rules.length > 0
   const dragging = dragDepth > 0
 
@@ -254,9 +253,7 @@ export function UploadTransfers({
       try {
         await onDirectDrop(files)
       } catch (error) {
-        toast.error(
-          error instanceof Error ? error.message : "加入上传队列失败"
-        )
+        toast.error(error instanceof Error ? error.message : "加入上传队列失败")
       } finally {
         setDropping(false)
       }
@@ -345,7 +342,9 @@ export function UploadTransfers({
         {uploading ? (
           <span className="tabular-nums">{percent}%</span>
         ) : attentionCount > 0 ? (
-          <span className="text-destructive tabular-nums">{attentionCount}</span>
+          <span className="text-destructive tabular-nums">
+            {attentionCount}
+          </span>
         ) : unfinished.length > 0 ? (
           <span className="tabular-nums">{unfinished.length}</span>
         ) : null}

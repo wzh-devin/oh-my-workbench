@@ -305,7 +305,9 @@ export function ConnectionDialog({
                 )}
               </motion.span>
             </AnimatePresence>
-            <DialogTitle>{source ? "管理存储连接" : "添加存储连接"}</DialogTitle>
+            <DialogTitle>
+              {source ? "管理存储连接" : "添加存储连接"}
+            </DialogTitle>
             <AnimatePresence mode="wait" initial={false}>
               <motion.span
                 key={form.enabled ? "enabled" : "disabled"}
@@ -349,7 +351,7 @@ export function ConnectionDialog({
                     disabled={busy}
                     onClick={() => applyPreset(preset)}
                     className={cn(
-                      "group relative flex items-center justify-between gap-2 rounded-lg border px-2.5 py-2 text-left transition-[color,background-color,border-color,scale] outline-none active:scale-[0.98] focus-visible:ring-2 focus-visible:ring-ring motion-reduce:transition-none",
+                      "group relative flex items-center justify-between gap-2 rounded-lg border px-2.5 py-2 text-left transition-[color,background-color,border-color,scale] outline-none focus-visible:ring-2 focus-visible:ring-ring active:scale-[0.98] motion-reduce:transition-none",
                       active
                         ? "border-foreground/30 bg-muted/50"
                         : "border-border bg-card hover:border-foreground/20 hover:bg-muted/30"
@@ -364,7 +366,10 @@ export function ConnectionDialog({
                       />
                     )}
                     <span className="flex min-w-0 items-center gap-2">
-                      <BrandIcon className="size-4 shrink-0" aria-hidden="true" />
+                      <BrandIcon
+                        className="size-4 shrink-0"
+                        aria-hidden="true"
+                      />
                       <span className="truncate text-xs font-medium text-foreground">
                         {preset.label}
                       </span>
@@ -635,7 +640,9 @@ export function ConnectionDialog({
                 <InputGroupAddon align="inline-end">
                   <InputGroupButton
                     size="icon-xs"
-                    aria-label={showSecret ? "隐藏 Secret Key" : "显示 Secret Key"}
+                    aria-label={
+                      showSecret ? "隐藏 Secret Key" : "显示 Secret Key"
+                    }
                     onClick={() => setShowSecret((prev) => !prev)}
                   >
                     {showSecret ? (
@@ -713,7 +720,10 @@ export function ConnectionDialog({
               checked={form.enabled}
               disabled={busy}
               onCheckedChange={(enabled) =>
-                setForm((current) => ({ ...current, enabled: Boolean(enabled) }))
+                setForm((current) => ({
+                  ...current,
+                  enabled: Boolean(enabled),
+                }))
               }
             />
           </div>

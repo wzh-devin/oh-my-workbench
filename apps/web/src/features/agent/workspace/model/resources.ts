@@ -35,7 +35,10 @@ export function projectMessageReferences(
       part.type === "page_reference" &&
       part.name &&
       part.href &&
-      /^\/(todos|mail|notes|assets|workflows)(?:[/?]|$)/.test(part.href)
+      // Built-in apps link to their page; skills and MCP servers carry the server-set settings link.
+      /^\/(?:(?:todos|mail|notes|assets|workflows)(?:[/?]|$)|agent\/settings\/plugins\?ext=)/.test(
+        part.href
+      )
     ) {
       refs.push({
         id: `${messageId}:page:${index}`,

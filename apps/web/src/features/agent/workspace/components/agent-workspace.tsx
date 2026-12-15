@@ -20,8 +20,11 @@ import {
   DropdownMenuItem,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu"
+import { Separator } from "@/components/ui/separator"
 import { Sheet, SheetContent, SheetTitle } from "@/components/ui/sheet"
 import { Spinner } from "@/components/ui/spinner"
+import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs"
+import { TraceWorkbench } from "@/features/trace"
 import { useIsMobile } from "@/hooks/use-mobile"
 import { useSidebar } from "@/components/ui/sidebar"
 import { AgentConversation } from "./chat/agent-conversation"
@@ -140,6 +143,19 @@ export function AgentWorkspace() {
   const resourcesOpen = Boolean(active && resourcesSession === active.id)
   const setResourcesOpen = (open: boolean) =>
     setResourcesSession(open ? (active?.id ?? null) : null)
+  const [sessionTabState, setSessionTabState] = useState<{
+    sessionId: string
+    tab: "chat" | "trace" | "graph"
+  } | null>(null)
+  const sessionTab: "chat" | "trace" | "graph" =
+    active?.saved && sessionTabState?.sessionId === active.id
+      ? sessionTabState.tab
+      : "chat"
+  const setSessionTab = (tab: "chat" | "trace" | "graph") => {
+    if (active?.saved) {
+      setSessionTabState({ sessionId: active.id, tab })
+    }
+  }
   const changes =
     activePreview?.kind === "changes" ? activePreview.repository : null
   const activeServiceTab =
@@ -280,8 +296,8 @@ export function AgentWorkspace() {
   )
   const shouldWatchServices = Boolean(
     active?.saved &&
-      serviceWorkspace?.id &&
-      (resourcesOpen || (showDocument && Boolean(activeServiceTab)))
+    serviceWorkspace?.id &&
+    (resourcesOpen || (showDocument && Boolean(activeServiceTab)))
   )
   const workspaceServices = useWorkspaceServices(
     serviceWorkspace?.id,
@@ -417,6 +433,31 @@ export function AgentWorkspace() {
       </InnerPanel>
       <HeaderActions>
         {active?.saved && (
+          <>
+            <Tabs
+              value={sessionTab}
+              onValueChange={(next) => {
+                if (next === "chat" || next === "trace" || next === "graph") {
+                  setSessionTab(next)
+                }
+              }}
+            >
+              <TabsList className="h-7">
+                <TabsTrigger value="chat" className="px-2.5 text-xs">
+                  对话
+                </TabsTrigger>
+                <TabsTrigger value="trace" className="px-2.5 text-xs">
+                  轨迹
+                </TabsTrigger>
+                <TabsTrigger value="graph" className="px-2.5 text-xs">
+                  拓扑
+                </TabsTrigger>
+              </TabsList>
+            </Tabs>
+            <Separator orientation="vertical" className="my-auto h-4" />
+          </>
+        )}
+        {active?.saved && (
           <Button
             ref={workspaceTrigger}
             type="button"
@@ -504,10 +545,25 @@ export function AgentWorkspace() {
           {Boolean(active?.messages.length) && (
             <h1 className="sr-only">{active?.title}</h1>
           )}
-          <AgentConversation
-            onPreview={preview}
-            onOpenDocument={openDocument}
-          />
+          {active?.saved && sessionTab !== "chat" ? (
+            <div className="min-h-0 flex-1 animate-in overflow-hidden duration-200 ease-[cubic-bezier(0.22,1,0.36,1)] fade-in-0 motion-reduce:animate-none">
+              <TraceWorkbench
+                key={active.id}
+                sessionId={active.id}
+                embedded
+                viewMode={sessionTab}
+                onSwitchToChat={() => setSessionTab("chat")}
+              />
+            </div>
+          ) : (
+            // Wrapper replays the shared fade when switching back from 轨迹 / 拓扑.
+            <div className="flex min-h-0 flex-1 animate-in flex-col duration-200 ease-[cubic-bezier(0.22,1,0.36,1)] fade-in-0 motion-reduce:animate-none">
+              <AgentConversation
+                onPreview={preview}
+                onOpenDocument={openDocument}
+              />
+            </div>
+          )}
         </section>
         {!isMobile && (
           <SidePanel

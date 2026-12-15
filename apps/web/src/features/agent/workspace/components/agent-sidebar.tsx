@@ -216,6 +216,18 @@ export function AgentSidebar({
     return () => window.removeEventListener("keydown", onKeyDown)
   }, [])
 
+  // 列表滚到底部时自动拉取下一页会话，代替显式的"加载更多"按钮
+  const historyEndRef = useRef<HTMLDivElement>(null)
+  useEffect(() => {
+    const target = historyEndRef.current
+    if (!target || historyLoading || historyError) return
+    const observer = new IntersectionObserver((entries) => {
+      if (entries.some((entry) => entry.isIntersecting)) onLoadMoreHistory()
+    })
+    observer.observe(target)
+    return () => observer.disconnect()
+  }, [hasMoreHistory, historyLoading, historyError, onLoadMoreHistory])
+
   const isRunning = (session: SidebarSessionItem) =>
     session.id === liveRunningSessionId ||
     Boolean(session.messages?.some(isAgentMessageRunning))
@@ -659,17 +671,7 @@ export function AgentSidebar({
               </Button>
             </div>
           )}
-          {!historyLoading && !historyError && hasMoreHistory && (
-            <Button
-              type="button"
-              variant="ghost"
-              size="sm"
-              className="justify-start text-muted-foreground"
-              onClick={onLoadMoreHistory}
-            >
-              加载更多会话
-            </Button>
-          )}
+          {hasMoreHistory && <div ref={historyEndRef} aria-hidden />}
           {hasSearch &&
             !sessions.length &&
             !historyLoading &&

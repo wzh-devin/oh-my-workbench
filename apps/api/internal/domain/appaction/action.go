@@ -38,6 +38,21 @@ type App struct {
 	Preload []string `json:"-"`
 }
 
+// Skill is an installed skill chat offers to every run. It carries facts only: the frozen release, where its
+// files are mounted in the sandbox, its SKILL.md body and the read action for its bundled files.
+type Skill struct {
+	ID, Name, Description, Instructions string
+	Source, Version, Digest, Dir        string
+	Files                               []string
+	Read                                Action
+}
+
+// MCPServer is an available remote MCP server and the actions of its granted tools.
+type MCPServer struct {
+	ID, Name, Host, Source string
+	Tools                  []Action
+}
+
 // Result.Data 仅发给本轮模型，Receipt 只放适合保存到历史的短回执。
 type Result struct {
 	Data    any

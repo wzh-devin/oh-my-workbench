@@ -77,10 +77,7 @@ export function ProxySettings({
               onClick={reload}
             >
               <RefreshCwIcon
-                className={cn(
-                  "size-3",
-                  status === "loading" && "animate-spin"
-                )}
+                className={cn("size-3", status === "loading" && "animate-spin")}
                 aria-hidden="true"
               />
               {status === "error" ? "重试" : "刷新"}

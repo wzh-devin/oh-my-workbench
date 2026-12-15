@@ -4,7 +4,8 @@
   "type": "module",
   "exports": {
     ".": "./src/index.ts",
-    "./enums": "./src/enums.ts"
+    "./enums": "./src/enums.ts",
+    "./mcp-names": "./src/mcp/names.ts"
   },
   "scripts": {
     "typecheck": "tsc --noEmit"

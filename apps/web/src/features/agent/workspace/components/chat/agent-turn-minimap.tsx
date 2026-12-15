@@ -1,10 +1,4 @@
-import {
-  useEffect,
-  useMemo,
-  useRef,
-  useState,
-  type RefObject,
-} from "react"
+import { useEffect, useMemo, useRef, useState, type RefObject } from "react"
 import { BookmarkIcon } from "lucide-react"
 import { AnimatePresence, motion, useReducedMotion } from "motion/react"
 import type { StickToBottomContext } from "use-stick-to-bottom"
@@ -104,8 +98,7 @@ export function AgentTurnMinimap({
       const current = messages[index]
       if (current.role !== "user") continue
       const next = messages[index + 1]
-      const replyRaw =
-        next && next.role === "assistant" ? next.text : ""
+      const replyRaw = next && next.role === "assistant" ? next.text : ""
       result.push({
         id: current.id,
         prompt: current.text.trim() || "（无文本提问）",
@@ -157,10 +150,13 @@ export function AgentTurnMinimap({
         let end = nodes.length
         while (first < end) {
           const middle = Math.floor((first + end) / 2)
-          if (nodes[middle].getBoundingClientRect().top <= anchorY) first = middle + 1
+          if (nodes[middle].getBoundingClientRect().top <= anchorY)
+            first = middle + 1
           else end = middle
         }
-        setActiveTurnId(nodes[Math.max(0, first - 1)].dataset.turnId ?? turns[0].id)
+        setActiveTurnId(
+          nodes[Math.max(0, first - 1)].dataset.turnId ?? turns[0].id
+        )
       }
 
       const scheduleSync = () => {
@@ -222,7 +218,10 @@ export function AgentTurnMinimap({
     const estimatedHalfHeight = 58
     const clamped = Math.max(
       -20,
-      Math.min(railRect.height - estimatedHalfHeight * 2 + 20, centerY - estimatedHalfHeight)
+      Math.min(
+        railRect.height - estimatedHalfHeight * 2 + 20,
+        centerY - estimatedHalfHeight
+      )
     )
     setPopoverTop(clamped)
   }
@@ -270,7 +269,12 @@ export function AgentTurnMinimap({
           const isHovered = hoveredIndex === index
           const isActive = activeTurnId === turn.id
           const isBookmarked = bookmarkSet.has(turn.id)
-          const width = getTickWidth(index, hoveredIndex, isActive, isBookmarked)
+          const width = getTickWidth(
+            index,
+            hoveredIndex,
+            isActive,
+            isBookmarked
+          )
 
           return (
             <button
@@ -279,7 +283,9 @@ export function AgentTurnMinimap({
               className={styles.tickBtn}
               aria-label={`跳转到第 ${index + 1} 轮：${turn.prompt.slice(0, 40)}`}
               aria-current={isActive ? "location" : undefined}
-              onMouseEnter={(event) => handleHoverTick(index, event.currentTarget)}
+              onMouseEnter={(event) =>
+                handleHoverTick(index, event.currentTarget)
+              }
               onFocus={(event) => handleHoverTick(index, event.currentTarget)}
               onClick={() => jumpToTurn(turn.id)}
             >
@@ -303,7 +309,9 @@ export function AgentTurnMinimap({
             aria-label="轮次内容预览"
             className={styles.popover}
             style={{ top: popoverTop }}
-            initial={reduced ? { opacity: 0 } : { opacity: 0, x: 6, scale: 0.98 }}
+            initial={
+              reduced ? { opacity: 0 } : { opacity: 0, x: 6, scale: 0.98 }
+            }
             animate={{ opacity: 1, x: 0, scale: 1 }}
             exit={
               reduced
@@ -340,7 +348,9 @@ export function AgentTurnMinimap({
                     bookmarkSet.has(hoveredTurn.id) ? "true" : undefined
                   }
                   aria-label={
-                    bookmarkSet.has(hoveredTurn.id) ? "取消收藏" : "收藏此轮对话"
+                    bookmarkSet.has(hoveredTurn.id)
+                      ? "取消收藏"
+                      : "收藏此轮对话"
                   }
                   aria-pressed={bookmarkSet.has(hoveredTurn.id)}
                   onClick={() => toggleBookmark(hoveredTurn.id)}

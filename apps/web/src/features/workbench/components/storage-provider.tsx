@@ -59,7 +59,8 @@ export function detectStorageProvider(
   if (!lower) return null
   if (lower.includes("aliyuncs.com")) return STORAGE_PROVIDER_PRESETS[3]
   if (lower.includes("amazonaws.com")) return STORAGE_PROVIDER_PRESETS[2]
-  if (lower.includes("cloudflarestorage.com")) return STORAGE_PROVIDER_PRESETS[1]
+  if (lower.includes("cloudflarestorage.com"))
+    return STORAGE_PROVIDER_PRESETS[1]
   if (
     lower.includes("localhost:9000") ||
     lower.includes("127.0.0.1:9000") ||

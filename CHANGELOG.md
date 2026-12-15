@@ -2,7 +2,34 @@
 
 记录个人工作台每个版本中值得关注的变化，最新版本在前。未发布内容归入 `Unreleased`，发布前更新版本号和日期。
 
-## [Unreleased](https://github.com/wzh-devin/oh-my-workbench/compare/v1.3.0...HEAD)
+## [Unreleased](https://github.com/wzh-devin/oh-my-workbench/compare/v1.4.0...HEAD)
+
+## [v1.4.0](https://github.com/wzh-devin/oh-my-workbench/compare/v1.3.0...v1.4.0) - 2026-12-15
+
+### Features
+
+- **插件市场：** 管理员可从 GitHub 添加插件市场，或直接预览并安装仓库、子目录、ZIP 包中的技能和远程 MCP 服务。支持 OMW、Claude 和 Codex 插件格式，也可通过 MCP 配置或服务地址接入。
+- **插件市场：** 安装前可预览组件和检查结果，安装后可单独启停组件、检查更新或回滚到上一版本。
+- **智能助手：** 输入 `@` 可引用技能和 MCP 服务，后续对话会保留引用。助手也能按需加载技能、查找并调用已授权工具。消息会标明工具所属的技能或服务，用量面板分别显示两者占用的上下文。
+- **智能助手：** 技能脚本可按审批设置在工作区沙箱中运行。沙箱预装 LibreOffice、pandoc、PDF 和 OCR 工具、中文字体及常用 Python 和 Node.js 文档处理库。
+- **智能助手：** 会话列表滚动到底部时自动加载更早的会话。
+- **执行轨迹：** 在会话顶部切换「对话」「轨迹」和「拓扑」，查看每轮执行的模型调用、工具审批、计划进度、上下文压缩与重试。可按轮次、状态、类型和工具筛选步骤，在拓扑图中全屏查看、拖动节点或重置布局。
+- **执行轨迹：** 步骤详情展示模型参数、生成速率、缓存用量、预估成本、压缩前后的 token 数，以及工具审批和执行各自的耗时。停止对话、执行失败或服务重启后，未完成的步骤会标明取消、失败或中断。
+- **执行轨迹：** 可为每次执行标记是否有帮助、打 1–5 分并添加备注。看板按会话汇总成本、错误、告警与反馈，支持筛选有告警或没帮助的执行，以及设置单次和每日成本告警阈值。
+- **界面：** 插件、模型设置、待办、邮件、智能体和工作流等右侧悬浮面板的默认宽度统一为 680px。
+
+### Bug Fixes
+
+- **部署：** 首次迁移前会先拉取镜像并完成预检，避免下载或预检失败导致旧服务停机。尚未创建工作区的实例也能从空卷升级。
+
+### Security
+
+- **插件市场：** 远程 MCP 服务的访问令牌加密保存，仅发送给对应服务。测试连接后可逐个授权工具直接调用或每次确认，工具定义变化后原授权自动失效。
+- **插件市场：** 插件流量可单独设置代理，默认禁止访问内网。可通过 `PLUGIN_ALLOWED_NETWORKS` 放行指定网段，通过 `PLUGIN_CA_FILE` 配置额外信任的证书。
+
+### BREAKING CHANGES
+
+- **部署：** 工作区和任务数据迁入 `OMW_HOME` 下的 `workspaces/` 和 `state/jobs/`。首次升级时，`deploy.sh` 会复制旧卷数据、保留原卷并生成独立的 `AGENT_HOME_TOKEN`。本地开发需在 `.env.local` 中用 `OMW_HOME` 替换 `WORKSPACES_ROOT`，将原工作区移入 `OMW_HOME/workspaces/`，并设置与 `WORKSPACE_STORAGE_TOKEN` 不同的 `AGENT_HOME_TOKEN`。若 Docker 宿主机路径不同，请用 `OMW_HOME_HOST` 替换 `WORKSPACES_HOST_ROOT`。
 
 ## [v1.3.0](https://github.com/wzh-devin/oh-my-workbench/compare/v1.2.0...v1.3.0) - 2026-12-14
 

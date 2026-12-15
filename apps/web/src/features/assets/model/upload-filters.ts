@@ -2,7 +2,10 @@ import type {
   FilterField,
   FilterQuery,
 } from "@/components/reui/filters/filters-types"
-import { EQUALITY_OPERATORS, matchesQuery } from "@/features/workbench/model/filters"
+import {
+  EQUALITY_OPERATORS,
+  matchesQuery,
+} from "@/features/workbench/model/filters"
 import type { UploadTask } from "./upload-queue"
 
 export const uploadStatusLabels: Record<UploadTask["status"], string> = {

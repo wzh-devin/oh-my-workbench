@@ -1,6 +1,10 @@
 import crypto from "node:crypto"
 import * as grpc from "@grpc/grpc-js"
-import { APPROVAL_MODE, type ApprovalMode } from "@workbench/agent-tools"
+import {
+  APPROVAL_MODE,
+  type ActionInvoker,
+  type ApprovalMode,
+} from "@workbench/agent-tools"
 import {
   RUN_ERROR_KIND,
   RUN_EVENT_SCHEMA_VERSION,
@@ -16,6 +20,7 @@ import type { RunClientMessage__Output } from "./gen/workbench/agent/v1/RunClien
 import type { RunRuntimeHandlers } from "./gen/workbench/agent/v1/RunRuntime.ts"
 import type { RuntimeEvent } from "./gen/workbench/agent/v1/RuntimeEvent.ts"
 import { bindCallAbort } from "./model-handler.ts"
+import { appInstructions, skillBlock } from "../../prompt/index.ts"
 
 function toRunInput(request: ExecuteRunRequest__Output): RunInput {
   if (!request.model || !request.model.provider) {
@@ -119,7 +124,10 @@ function toProtoEvent(event: RunEvent): RuntimeEvent {
         },
       }
     case RUN_EVENT_TYPE.PLAN_STEP:
-      return { ...base, planStepUpdate: { step: event.step, status: event.status } }
+      return {
+        ...base,
+        planStepUpdate: { step: event.step, status: event.status },
+      }
     case RUN_EVENT_TYPE.TOOL_UPDATE:
       return {
         ...base,
@@ -307,40 +315,106 @@ export function createRunHandlers(runtime: AgentRuntime): RunRuntimeHandlers {
                 },
                 signal
               )
+            /** 单向旁路控制帧：上报执行 Trace Span，发送失败静默忽略，绝不阻断 Run。 */
+            input.emitTraceSpan = (span) => {
+              if (signal.aborted || call.cancelled) return
+              const encode = (value: unknown): Buffer | undefined =>
+                value === undefined
+                  ? undefined
+                  : Buffer.from(JSON.stringify(value), "utf-8")
+              void writeEvent(
+                call,
+                {
+                  schemaVersion: RUN_EVENT_SCHEMA_VERSION,
+                  runId: input.runId,
+                  runtimeSeq: "0",
+                  traceSpan: {
+                    spanId: span.spanId,
+                    parentSpanId: span.parentSpanId ?? "",
+                    phase: span.phase,
+                    turnIndex: span.turnIndex,
+                    lane: span.lane,
+                    kind: span.kind,
+                    name: span.name,
+                    status: span.status,
+                    startedAtUnixMs: String(span.startedAtUnixMs),
+                    endedAtUnixMs: String(span.endedAtUnixMs ?? 0),
+                    ttftMs: String(span.ttftMs ?? 0),
+                    summary: span.summary ?? "",
+                    attrsJson: encode(span.attrs),
+                    payloadJson: encode(span.payload),
+                    systemPromptJson:
+                      span.systemPrompt !== undefined
+                        ? encode(span.systemPrompt)
+                        : undefined,
+                    toolSchemasJson:
+                      span.toolSchemas !== undefined
+                        ? encode(span.toolSchemas)
+                        : undefined,
+                  },
+                },
+                signal
+              ).catch(() => {})
+            }
+            /** 应用、技能与 MCP 的调用共用这条通道，独立于工作区，不申请沙箱和工作区授权。 */
+            const invoke: ActionInvoker = async (
+              toolCallId,
+              appMode,
+              argsJson,
+              reqSignal
+            ) => {
+              signal.throwIfAborted()
+              reqSignal?.throwIfAborted()
+              const aborted = () =>
+                pendingApps
+                  .get(toolCallId)
+                  ?.reject(new Error("app tool cancelled"))
+              try {
+                return await new Promise((resolve, reject) => {
+                  pendingApps.set(toolCallId, { resolve, reject })
+                  reqSignal?.addEventListener("abort", aborted, {
+                    once: true,
+                  })
+                  void writeEvent(
+                    call,
+                    {
+                      schemaVersion: RUN_EVENT_SCHEMA_VERSION,
+                      runId: input.runId,
+                      runtimeSeq: "0",
+                      appToolRequest: { toolCallId, appMode, argsJson },
+                    },
+                    signal
+                  ).catch(reject)
+                })
+              } finally {
+                reqSignal?.removeEventListener("abort", aborted)
+                pendingApps.delete(toolCallId)
+              }
+            }
             if (startReq.apps.length) {
               input.apps = {
-                manifests: startReq.apps,
-                /** 业务调用独立于工作区，不申请沙箱和工作区授权。 */
-                async invoke(toolCallId, appMode, argsJson, reqSignal) {
-                  signal.throwIfAborted()
-                  reqSignal?.throwIfAborted()
-                  const aborted = () =>
-                    pendingApps
-                      .get(toolCallId)
-                      ?.reject(new Error("app tool cancelled"))
-                  try {
-                    return await new Promise((resolve, reject) => {
-                      pendingApps.set(toolCallId, { resolve, reject })
-                      reqSignal?.addEventListener("abort", aborted, {
-                        once: true,
-                      })
-                      void writeEvent(
-                        call,
-                        {
-                          schemaVersion: RUN_EVENT_SCHEMA_VERSION,
-                          runId: input.runId,
-                          runtimeSeq: "0",
-                          appToolRequest: { toolCallId, appMode, argsJson },
-                        },
-                        signal
-                      ).catch(reject)
-                    })
-                  } finally {
-                    reqSignal?.removeEventListener("abort", aborted)
-                    pendingApps.delete(toolCallId)
-                  }
-                },
+                manifests: startReq.apps.map((manifest) => ({
+                  ...manifest,
+                  instructions: appInstructions(
+                    manifest.instructions,
+                    planMode
+                  ),
+                })),
+                invoke,
               }
+            }
+            // Skills arrive as facts; the prompt layer wraps their instructions.
+            if (startReq.skills.length) {
+              input.skills = {
+                skills: startReq.skills.map((skill) => ({
+                  ...skill,
+                  instructions: skillBlock(skill, skill.instructions),
+                })),
+                invoke,
+              }
+            }
+            if (startReq.mcpServers.length) {
+              input.mcp = { servers: startReq.mcpServers, invoke }
             }
             if (input.workspace && !planMode) {
               input.workspace.approvalMode = parseApprovalMode(

@@ -102,10 +102,21 @@ const useWorkspaceState = () => {
   const [apps, setApps] = useState<WorkbenchApp[]>([])
   const [appsError, setAppsError] = useState(false)
   const [appsLoading, setAppsLoading] = useState(true)
+  const [extensions, setExtensions] = useState<WorkbenchApp[]>([])
   const [appsRevision, reloadApps] = useReducer((v: number) => v + 1, 0)
+  const mentionApps = [...apps, ...extensions]
   useEffect(() => {
     if (!user) return
     const controller = new AbortController()
+    // 外部扩展是可选目录：加载失败不影响内置应用的引用。
+    void chatApi
+      .extensions(controller.signal)
+      .then((result) => {
+        if (!controller.signal.aborted) setExtensions(result)
+      })
+      .catch(() => {
+        if (!controller.signal.aborted) setExtensions([])
+      })
     void chatApi
       .apps(controller.signal)
       .then((result) => {
@@ -415,6 +426,7 @@ const useWorkspaceState = () => {
     openService,
     clearPreview,
     apps,
+    mentionApps,
     appsLoading,
     appsError,
     retryApps,

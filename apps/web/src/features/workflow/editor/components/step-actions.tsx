@@ -93,7 +93,11 @@ import {
   type StepNodeType,
   type StepTemplate,
 } from "../model/data"
-import { stepDefaultValues, stepSchema, type StepValues } from "../model/step-schema"
+import {
+  stepDefaultValues,
+  stepSchema,
+  type StepValues,
+} from "../model/step-schema"
 import { useTestRun, type RunState } from "./test-run"
 import {
   ArrowRightIcon,

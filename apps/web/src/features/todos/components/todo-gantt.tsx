@@ -63,7 +63,13 @@ const SCALE_CONFIG: Record<
   }
 > = {
   day: { label: "日", dayWidth: 56, totalDays: 42, leadDays: 7, jumpDays: 7 },
-  week: { label: "周", dayWidth: 38, totalDays: 84, leadDays: 14, jumpDays: 14 },
+  week: {
+    label: "周",
+    dayWidth: 38,
+    totalDays: 84,
+    leadDays: 14,
+    jumpDays: 14,
+  },
   month: {
     label: "月",
     dayWidth: 14,
@@ -182,7 +188,10 @@ function GanttSkeleton() {
         </div>
         <div className="flex flex-col gap-3 p-3.5">
           {Array.from({ length: 6 }).map((_, index) => (
-            <div key={index} className="flex items-center justify-between gap-3">
+            <div
+              key={index}
+              className="flex items-center justify-between gap-3"
+            >
               <div className="flex min-w-0 flex-1 items-center gap-2">
                 <Skeleton className="size-4 shrink-0 rounded-sm" />
                 <Skeleton className="h-4 w-3/4" />
@@ -334,7 +343,8 @@ export function TodoGantt({
       differenceInCalendarDays(span.start, timelineStart) * config.dayWidth
     scrollTimelineTo(left, "smooth")
     setHighlightedId(todo.id)
-    if (highlightTimerRef.current) window.clearTimeout(highlightTimerRef.current)
+    if (highlightTimerRef.current)
+      window.clearTimeout(highlightTimerRef.current)
     highlightTimerRef.current = window.setTimeout(() => {
       setHighlightedId(null)
     }, 1200)
@@ -701,7 +711,9 @@ export function TodoGantt({
                       type="button"
                       size="icon-sm"
                       variant="ghost"
-                      aria-label={allCollapsed ? "展开全部分组" : "折叠全部分组"}
+                      aria-label={
+                        allCollapsed ? "展开全部分组" : "折叠全部分组"
+                      }
                       onClick={toggleAllGroups}
                     />
                   }
@@ -747,11 +759,7 @@ export function TodoGantt({
               className="inline-flex items-center rounded-lg bg-muted/80 p-0.5"
             >
               {(
-                [
-                  GANTT_SCALE.DAY,
-                  GANTT_SCALE.WEEK,
-                  GANTT_SCALE.MONTH,
-                ] as const
+                [GANTT_SCALE.DAY, GANTT_SCALE.WEEK, GANTT_SCALE.MONTH] as const
               ).map((item) => {
                 const active = scale === item
                 return (
@@ -839,79 +847,149 @@ export function TodoGantt({
               }}
               className="relative flex min-h-0 min-w-0 flex-1 overflow-hidden"
             >
-            {/* 贯通全高的左侧栏调宽分割线 */}
-            {panelOpen && (
-              <div
-                role="separator"
-                aria-orientation="vertical"
-                aria-label="调整任务列表宽度"
-                style={{ left: "var(--gantt-left)" }}
-                onPointerDown={startPanelResize}
-                className="group/resize absolute inset-y-0 z-50 -ml-1 flex w-2 cursor-col-resize justify-center"
-              >
-                <span
-                  className={cn(
-                    "h-full w-0.5 transition-colors",
-                    isResizingPanel
-                      ? "bg-primary/60"
-                      : "bg-transparent group-hover/resize:bg-primary/45"
-                  )}
-                />
-              </div>
-            )}
-
-            <div
-              ref={scrollRef}
-              onPointerDown={startCanvasPan}
-              className={cn(
-                "relative min-h-0 min-w-0 flex-1 overflow-auto scroll-content select-none",
-                isPanning ? "cursor-grabbing" : "cursor-default"
+              {/* 贯通全高的左侧栏调宽分割线 */}
+              {panelOpen && (
+                <div
+                  role="separator"
+                  aria-orientation="vertical"
+                  aria-label="调整任务列表宽度"
+                  style={{ left: "var(--gantt-left)" }}
+                  onPointerDown={startPanelResize}
+                  className="group/resize absolute inset-y-0 z-50 -ml-1 flex w-2 cursor-col-resize justify-center"
+                >
+                  <span
+                    className={cn(
+                      "h-full w-0.5 transition-colors",
+                      isResizingPanel
+                        ? "bg-primary/60"
+                        : "bg-transparent group-hover/resize:bg-primary/45"
+                    )}
+                  />
+                </div>
               )}
-            >
+
               <div
-                style={{
-                  width: effectiveLeftWidth + totalWidth,
-                }}
-                className="relative flex min-h-full flex-col"
+                ref={scrollRef}
+                onPointerDown={startCanvasPan}
+                className={cn(
+                  "relative min-h-0 min-w-0 flex-1 scroll-content overflow-auto select-none",
+                  isPanning ? "cursor-grabbing" : "cursor-default"
+                )}
               >
-                {/* 粘性顶栏：左侧表头 + 右侧双层时间标尺 */}
-                <div className="sticky top-0 z-30 flex h-16 shrink-0 border-b border-border bg-card">
-                  {panelOpen && (
+                <div
+                  style={{
+                    width: effectiveLeftWidth + totalWidth,
+                  }}
+                  className="relative flex min-h-full flex-col"
+                >
+                  {/* 粘性顶栏：左侧表头 + 右侧双层时间标尺 */}
+                  <div className="sticky top-0 z-30 flex h-16 shrink-0 border-b border-border bg-card">
+                    {panelOpen && (
+                      <div
+                        data-gantt-interactive="true"
+                        style={{ width: "var(--gantt-left)" }}
+                        className="sticky left-0 z-40 grid shrink-0 grid-cols-[minmax(0,1fr)_4.25rem_3.25rem] items-center gap-2 border-r border-border bg-card px-3.5 text-xs font-medium text-muted-foreground"
+                      >
+                        <span>任务</span>
+                        <span>状态</span>
+                        <span className="text-right">工期</span>
+                      </div>
+                    )}
+
                     <div
-                      data-gantt-interactive="true"
-                      style={{ width: "var(--gantt-left)" }}
-                      className="sticky left-0 z-40 grid shrink-0 grid-cols-[minmax(0,1fr)_4.25rem_3.25rem] items-center gap-2 border-r border-border bg-card px-3.5 text-xs font-medium text-muted-foreground"
+                      style={{ width: totalWidth }}
+                      className="relative flex shrink-0 flex-col bg-card"
                     >
-                      <span>任务</span>
-                      <span>状态</span>
-                      <span className="text-right">工期</span>
-                    </div>
-                  )}
+                      {/* 顶层：年月分组 */}
+                      <div className="flex h-6 items-center border-b border-border/50">
+                        {months.map((month) => (
+                          <div
+                            key={month.key}
+                            style={{ width: month.width }}
+                            className="shrink-0 truncate border-r border-border/50 px-2.5 text-xs font-medium text-foreground/80"
+                          >
+                            {month.label}
+                          </div>
+                        ))}
+                      </div>
 
-                  <div
-                    style={{ width: totalWidth }}
-                    className="relative flex shrink-0 flex-col bg-card"
-                  >
-                    {/* 顶层：年月分组 */}
-                    <div className="flex h-6 items-center border-b border-border/50">
-                      {months.map((month) => (
+                      {/* 底层：日/周清晰标出星期几 + 日期，月视图按周展示（刻度切换平滑过渡） */}
+                      <motion.div
+                        key={scale}
+                        initial={{ opacity: 0 }}
+                        animate={{ opacity: 1 }}
+                        transition={SWAP_TRANSITION}
+                        className="flex h-10 items-center"
+                      >
+                        {scale === GANTT_SCALE.MONTH
+                          ? monthWeeks.map((col) => (
+                              <div
+                                key={col.key}
+                                style={{ width: col.width }}
+                                className={cn(
+                                  "flex h-full shrink-0 items-center justify-center border-r border-border/40 text-xs tabular-nums",
+                                  col.isTodayWeek
+                                    ? "bg-primary/[0.06] font-semibold text-foreground"
+                                    : "text-muted-foreground"
+                                )}
+                              >
+                                {col.label}
+                              </div>
+                            ))
+                          : days.map((day) => (
+                              <div
+                                key={day.key}
+                                style={{ width: config.dayWidth }}
+                                className={cn(
+                                  "flex h-full shrink-0 flex-col items-center justify-center gap-0.5 border-r text-xs tabular-nums",
+                                  day.isWeekEnd
+                                    ? "border-border/70"
+                                    : "border-border/30",
+                                  day.isWeekendDay && "bg-muted/45"
+                                )}
+                              >
+                                <span
+                                  className={cn(
+                                    "leading-none",
+                                    day.isToday
+                                      ? "font-semibold text-foreground"
+                                      : "text-muted-foreground"
+                                  )}
+                                >
+                                  {day.weekday}
+                                </span>
+                                <span
+                                  className={cn(
+                                    "inline-flex size-5 items-center justify-center rounded-full leading-none",
+                                    day.isToday
+                                      ? "bg-primary font-semibold text-primary-foreground"
+                                      : day.isWeekendDay
+                                        ? "text-muted-foreground"
+                                        : "font-medium text-foreground/85"
+                                  )}
+                                >
+                                  {day.dayNum}
+                                </span>
+                              </div>
+                            ))}
+                      </motion.div>
+
+                      {/* 今日标尺锚点 */}
+                      {todayOffset >= 0 && todayOffset <= totalWidth && (
                         <div
-                          key={month.key}
-                          style={{ width: month.width }}
-                          className="shrink-0 truncate border-r border-border/50 px-2.5 text-xs font-medium text-foreground/80"
-                        >
-                          {month.label}
-                        </div>
-                      ))}
+                          style={{ left: todayOffset }}
+                          className="pointer-events-none absolute bottom-0 z-30 size-2 -translate-x-1/2 translate-y-1/2 rounded-full bg-primary ring-2 ring-card"
+                        />
+                      )}
                     </div>
+                  </div>
 
-                    {/* 底层：日/周清晰标出星期几 + 日期，月视图按周展示（刻度切换平滑过渡） */}
-                    <motion.div
-                      key={scale}
-                      initial={{ opacity: 0 }}
-                      animate={{ opacity: 1 }}
-                      transition={SWAP_TRANSITION}
-                      className="flex h-10 items-center"
+                  {/* 浅灰时间轴底面网格 + 主体行区域 */}
+                  <div className="relative flex flex-1 flex-col">
+                    {/* 时间轴背景网格层（浅灰底面衬托白色任务卡片） */}
+                    <div
+                      style={{ left: "var(--gantt-left)", width: totalWidth }}
+                      className="pointer-events-none absolute top-0 bottom-0 z-0 flex bg-muted/25 dark:bg-background/60"
                     >
                       {scale === GANTT_SCALE.MONTH
                         ? monthWeeks.map((col) => (
@@ -919,158 +997,90 @@ export function TodoGantt({
                               key={col.key}
                               style={{ width: col.width }}
                               className={cn(
-                                "flex h-full shrink-0 items-center justify-center border-r border-border/40 text-xs tabular-nums",
-                                col.isTodayWeek
-                                  ? "bg-primary/[0.06] font-semibold text-foreground"
-                                  : "text-muted-foreground"
+                                "h-full shrink-0 border-r border-border/40",
+                                col.alt ? "bg-muted/35" : "bg-transparent"
                               )}
-                            >
-                              {col.label}
-                            </div>
+                            />
                           ))
                         : days.map((day) => (
                             <div
                               key={day.key}
                               style={{ width: config.dayWidth }}
                               className={cn(
-                                "flex h-full shrink-0 flex-col items-center justify-center gap-0.5 border-r text-xs tabular-nums",
+                                "h-full shrink-0 border-r",
                                 day.isWeekEnd
-                                  ? "border-border/70"
+                                  ? "border-border/65"
                                   : "border-border/30",
-                                day.isWeekendDay && "bg-muted/45"
+                                day.isToday
+                                  ? "bg-primary/[0.04]"
+                                  : day.isWeekendDay
+                                    ? "bg-muted/50 dark:bg-muted/25"
+                                    : "bg-transparent"
                               )}
-                            >
-                              <span
-                                className={cn(
-                                  "leading-none",
-                                  day.isToday
-                                    ? "font-semibold text-foreground"
-                                    : "text-muted-foreground"
-                                )}
-                              >
-                                {day.weekday}
-                              </span>
-                              <span
-                                className={cn(
-                                  "inline-flex size-5 items-center justify-center rounded-full leading-none",
-                                  day.isToday
-                                    ? "bg-primary font-semibold text-primary-foreground"
-                                    : day.isWeekendDay
-                                      ? "text-muted-foreground"
-                                      : "font-medium text-foreground/85"
-                                )}
-                              >
-                                {day.dayNum}
-                              </span>
-                            </div>
+                            />
                           ))}
-                    </motion.div>
 
-                    {/* 今日标尺锚点 */}
-                    {todayOffset >= 0 && todayOffset <= totalWidth && (
-                      <div
-                        style={{ left: todayOffset }}
-                        className="pointer-events-none absolute bottom-0 z-30 size-2 -translate-x-1/2 translate-y-1/2 rounded-full bg-primary ring-2 ring-card"
-                      />
-                    )}
-                  </div>
-                </div>
+                      {/* 今日垂直指示线 */}
+                      {todayOffset >= 0 && todayOffset <= totalWidth && (
+                        <div
+                          style={{ left: todayOffset }}
+                          className="absolute top-0 bottom-0 z-10 w-0.5 -translate-x-px bg-primary/55"
+                        />
+                      )}
+                    </div>
 
-                {/* 浅灰时间轴底面网格 + 主体行区域 */}
-                <div className="relative flex flex-1 flex-col">
-                  {/* 时间轴背景网格层（浅灰底面衬托白色任务卡片） */}
-                  <div
-                    style={{ left: "var(--gantt-left)", width: totalWidth }}
-                    className="pointer-events-none absolute top-0 bottom-0 z-0 flex bg-muted/25 dark:bg-background/60"
-                  >
-                    {scale === GANTT_SCALE.MONTH
-                      ? monthWeeks.map((col) => (
-                          <div
-                            key={col.key}
-                            style={{ width: col.width }}
-                            className={cn(
-                              "h-full shrink-0 border-r border-border/40",
-                              col.alt ? "bg-muted/35" : "bg-transparent"
-                            )}
-                          />
-                        ))
-                      : days.map((day) => (
-                          <div
-                            key={day.key}
-                            style={{ width: config.dayWidth }}
-                            className={cn(
-                              "h-full shrink-0 border-r",
-                              day.isWeekEnd
-                                ? "border-border/65"
-                                : "border-border/30",
-                              day.isToday
-                                ? "bg-primary/[0.04]"
-                                : day.isWeekendDay
-                                  ? "bg-muted/50 dark:bg-muted/25"
-                                  : "bg-transparent"
-                            )}
-                          />
-                        ))}
+                    {/* 分组与任务行（左右严格同行同步） */}
+                    <div className="relative z-10 flex flex-1 flex-col">
+                      {groups.map((group) => {
+                        const isCollapsed = !!collapsed[group.id]
+                        const groupDone = group.items.filter(
+                          (i) => i.done
+                        ).length
+                        const groupPercent = group.items.length
+                          ? Math.round((groupDone / group.items.length) * 100)
+                          : 0
+                        const spans = group.items
+                          .map((i) => snappedSpanFor(i))
+                          .filter((s): s is TodoSpan => s !== null)
+                        const groupSpan: TodoSpan | null = spans.length
+                          ? (() => {
+                              const start = spans.reduce(
+                                (min, s) => (s.start < min ? s.start : min),
+                                spans[0].start
+                              )
+                              const end = spans.reduce(
+                                (max, s) => (s.end > max ? s.end : max),
+                                spans[0].end
+                              )
+                              return {
+                                start,
+                                end,
+                                days: Math.max(
+                                  1,
+                                  differenceInCalendarDays(end, start) + 1
+                                ),
+                              }
+                            })()
+                          : null
+                        const groupLeft = groupSpan
+                          ? differenceInCalendarDays(
+                              groupSpan.start,
+                              timelineStart
+                            ) * config.dayWidth
+                          : 0
+                        const groupWidth = groupSpan
+                          ? (differenceInCalendarDays(
+                              groupSpan.end,
+                              groupSpan.start
+                            ) +
+                              1) *
+                            config.dayWidth
+                          : 0
 
-                    {/* 今日垂直指示线 */}
-                    {todayOffset >= 0 && todayOffset <= totalWidth && (
-                      <div
-                        style={{ left: todayOffset }}
-                        className="absolute top-0 bottom-0 z-10 w-0.5 -translate-x-px bg-primary/55"
-                      />
-                    )}
-                  </div>
-
-                  {/* 分组与任务行（左右严格同行同步） */}
-                  <div className="relative z-10 flex flex-1 flex-col">
-                    {groups.map((group) => {
-                      const isCollapsed = !!collapsed[group.id]
-                      const groupDone = group.items.filter((i) => i.done).length
-                      const groupPercent = group.items.length
-                        ? Math.round((groupDone / group.items.length) * 100)
-                        : 0
-                      const spans = group.items
-                        .map((i) => snappedSpanFor(i))
-                        .filter((s): s is TodoSpan => s !== null)
-                      const groupSpan: TodoSpan | null = spans.length
-                        ? (() => {
-                            const start = spans.reduce(
-                              (min, s) => (s.start < min ? s.start : min),
-                              spans[0].start
-                            )
-                            const end = spans.reduce(
-                              (max, s) => (s.end > max ? s.end : max),
-                              spans[0].end
-                            )
-                            return {
-                              start,
-                              end,
-                              days: Math.max(
-                                1,
-                                differenceInCalendarDays(end, start) + 1
-                              ),
-                            }
-                          })()
-                        : null
-                      const groupLeft = groupSpan
-                        ? differenceInCalendarDays(
-                            groupSpan.start,
-                            timelineStart
-                          ) * config.dayWidth
-                        : 0
-                      const groupWidth = groupSpan
-                        ? (differenceInCalendarDays(
-                            groupSpan.end,
-                            groupSpan.start
-                          ) +
-                            1) *
-                          config.dayWidth
-                        : 0
-
-                      return (
-                        <div key={group.id} className="flex flex-col">
-                          {/* 分组汇总行 */}
-                          <div className="group/row flex h-10 shrink-0 border-b border-border/60">
+                        return (
+                          <div key={group.id} className="flex flex-col">
+                            {/* 分组汇总行 */}
+                            <div className="group/row flex h-10 shrink-0 border-b border-border/60">
                               {panelOpen && (
                                 <div
                                   data-gantt-interactive="true"
@@ -1153,457 +1163,480 @@ export function TodoGantt({
                               </div>
                             </div>
 
-                          {/* 分组内任务行（min-h-0 让 0fr 真正收起至 0px，overflow-clip 保留 sticky left-0） */}
-                          <div
-                            className={cn(
-                              "grid transition-[grid-template-rows,opacity] duration-200 ease-[cubic-bezier(0.22,1,0.36,1)] motion-reduce:transition-none",
-                              isCollapsed
-                                ? "grid-rows-[0fr] opacity-0"
-                                : "grid-rows-[1fr] opacity-100"
-                            )}
-                          >
-                            <div className="min-h-0 overflow-clip">
-                              {group.items.map((todo) => {
-                              const meta = statusMetaFor(todo, today)
-                              const baseSpan = spanFor(todo)
-                              const snappedSpan = snappedSpanFor(todo)
-                              const priority = priorityMap.get(todo.priority)
-                              const barColor =
-                                priority?.color ?? FALLBACK_BAR_COLOR
-                              const prog = progressFor(todo)
-                              const isDraggingThis = drag?.todo.id === todo.id
-                              const isHighlighted = highlightedId === todo.id
-                              const stepsDone = todo.steps.filter(
-                                (s) => s.done
-                              ).length
-
-                              const baseLeft = baseSpan
-                                ? differenceInCalendarDays(
-                                    baseSpan.start,
-                                    timelineStart
-                                  ) * config.dayWidth
-                                : 0
-                              const snapLeft = snappedSpan
-                                ? differenceInCalendarDays(
-                                    snappedSpan.start,
-                                    timelineStart
-                                  ) * config.dayWidth
-                                : 0
-                              const snapWidth = snappedSpan
-                                ? Math.max(
-                                    config.dayWidth,
-                                    snappedSpan.days * config.dayWidth
+                            {/* 分组内任务行（min-h-0 让 0fr 真正收起至 0px，overflow-clip 保留 sticky left-0） */}
+                            <div
+                              className={cn(
+                                "grid transition-[grid-template-rows,opacity] duration-200 ease-[cubic-bezier(0.22,1,0.36,1)] motion-reduce:transition-none",
+                                isCollapsed
+                                  ? "grid-rows-[0fr] opacity-0"
+                                  : "grid-rows-[1fr] opacity-100"
+                              )}
+                            >
+                              <div className="min-h-0 overflow-clip">
+                                {group.items.map((todo) => {
+                                  const meta = statusMetaFor(todo, today)
+                                  const baseSpan = spanFor(todo)
+                                  const snappedSpan = snappedSpanFor(todo)
+                                  const priority = priorityMap.get(
+                                    todo.priority
                                   )
-                                : 0
-                              const isMovingThis =
-                                isDraggingThis && drag?.kind === "move"
-                              const isShort = snapWidth < 110
+                                  const barColor =
+                                    priority?.color ?? FALLBACK_BAR_COLOR
+                                  const prog = progressFor(todo)
+                                  const isDraggingThis =
+                                    drag?.todo.id === todo.id
+                                  const isHighlighted =
+                                    highlightedId === todo.id
+                                  const stepsDone = todo.steps.filter(
+                                    (s) => s.done
+                                  ).length
 
-                              return (
-                                <div
-                                  key={todo.id}
-                                  className="group/row flex h-12 shrink-0 border-b border-border/45"
-                                >
-                                  {/* 左侧粘性任务行（双击行可定位到时间轴） */}
-                                  {panelOpen && (
+                                  const baseLeft = baseSpan
+                                    ? differenceInCalendarDays(
+                                        baseSpan.start,
+                                        timelineStart
+                                      ) * config.dayWidth
+                                    : 0
+                                  const snapLeft = snappedSpan
+                                    ? differenceInCalendarDays(
+                                        snappedSpan.start,
+                                        timelineStart
+                                      ) * config.dayWidth
+                                    : 0
+                                  const snapWidth = snappedSpan
+                                    ? Math.max(
+                                        config.dayWidth,
+                                        snappedSpan.days * config.dayWidth
+                                      )
+                                    : 0
+                                  const isMovingThis =
+                                    isDraggingThis && drag?.kind === "move"
+                                  const isShort = snapWidth < 110
+
+                                  return (
                                     <div
-                                      data-gantt-interactive="true"
-                                      style={{ width: "var(--gantt-left)" }}
-                                      className="sticky left-0 z-20 shrink-0 border-r border-border bg-card"
+                                      key={todo.id}
+                                      className="group/row flex h-12 shrink-0 border-b border-border/45"
                                     >
-                                      <div
-                                        onDoubleClick={(event) => {
-                                          if (
-                                            !baseSpan ||
-                                            (
-                                              event.target as HTMLElement
-                                            ).closest("[data-slot='checkbox']")
-                                          ) {
-                                            return
-                                          }
-                                          locateTodo(todo)
-                                        }}
-                                        className="grid h-full grid-cols-[minmax(0,1fr)_4.25rem_3.25rem] items-center gap-2 pr-3.5 pl-7 transition-colors group-hover/row:bg-muted/40"
-                                      >
-                                        <div className="flex min-w-0 items-center gap-2">
-                                          <Checkbox
-                                            aria-label={`${todo.done ? "取消完成" : "完成"}：${todo.title}`}
-                                            checked={todo.done}
-                                            onCheckedChange={(done) =>
-                                              onToggleDone(todo, Boolean(done))
-                                            }
-                                          />
-
-                                          <button
-                                            type="button"
-                                            onClick={() => onSelectTodo(todo)}
-                                            className={cn(
-                                              "min-w-0 truncate text-left text-sm transition-colors hover:text-foreground",
-                                              todo.done
-                                                ? "text-muted-foreground line-through"
-                                                : "text-foreground"
-                                            )}
-                                            title={todo.title}
-                                          >
-                                            {todo.title}
-                                          </button>
-
-                                          {todo.steps.length > 0 && (
-                                            <span className="inline-flex shrink-0 items-center gap-0.5 text-xs text-muted-foreground tabular-nums">
-                                              <ListChecksIcon
-                                                className="size-3.5"
-                                                aria-hidden="true"
-                                              />
-                                              {stepsDone}/{todo.steps.length}
-                                            </span>
-                                          )}
-                                        </div>
-
-                                        <div className="min-w-0">
-                                          <Badge variant={meta.variant}>
-                                            {meta.label}
-                                          </Badge>
-                                        </div>
-
-                                        <span
-                                          className={cn(
-                                            "truncate text-right text-xs tabular-nums",
-                                            snappedSpan
-                                              ? "text-muted-foreground"
-                                              : "text-muted-foreground/60"
-                                          )}
-                                        >
-                                          {snappedSpan
-                                            ? `${snappedSpan.days}天`
-                                            : "未排期"}
-                                        </span>
-                                      </div>
-                                    </div>
-                                  )}
-
-                                  {/* 右侧时间轴任务条行 */}
-                                  <div
-                                    style={{ width: totalWidth }}
-                                    className="relative flex h-full shrink-0 items-center transition-colors group-hover/row:bg-foreground/[0.02]"
-                                  >
-                                    {!baseSpan || !snappedSpan ? (
-                                      <button
-                                        type="button"
-                                        data-gantt-interactive="true"
-                                        aria-label={`为「${todo.title}」点击时间轴排期`}
-                                        className="group/unscheduled relative flex h-full w-full items-center text-left outline-none focus-visible:ring-2 focus-visible:ring-ring"
-                                        onClick={(event) => {
-                                          const rect =
-                                            event.currentTarget.getBoundingClientRect()
-                                          onReschedule(
-                                            todo,
-                                            datesFromClick(
-                                              event.clientX,
-                                              rect.left
-                                            )
-                                          )
-                                        }}
-                                      >
-                                        <span
-                                          style={{
-                                            left: Math.max(
-                                              12,
-                                              todayOffset - 72
-                                            ),
-                                          }}
-                                          className="pointer-events-none absolute inline-flex items-center gap-1.5 rounded-lg border border-dashed border-border bg-card/95 px-2.5 py-1 text-xs text-muted-foreground opacity-0 shadow-xs transition-opacity group-hover/unscheduled:opacity-100 group-focus-visible/unscheduled:opacity-100"
-                                        >
-                                          <CalendarPlusIcon
-                                            className="size-3.5"
-                                            aria-hidden="true"
-                                          />
-                                          点击时间轴任意位置快速排期
-                                        </span>
-                                      </button>
-                                    ) : (
-                                      <div className="group/bar-wrap relative flex h-full w-full items-center">
-                                        {/* 拖拽移动时的网格吸附落点虚线框与实时日期浮标平滑显隐 */}
-                                        <AnimatePresence>
-                                          {isMovingThis && (
-                                            <motion.div
-                                              key="snap-ghost"
-                                              initial={{ opacity: 0 }}
-                                              animate={{ opacity: 1 }}
-                                              exit={{ opacity: 0 }}
-                                              transition={HUD_TRANSITION}
-                                              style={{
-                                                left: snapLeft,
-                                                width: snapWidth,
-                                              }}
-                                              className="pointer-events-none absolute h-9 rounded-lg border border-dashed border-foreground/35 bg-card/60"
-                                            />
-                                          )}
-                                          {isDraggingThis && (
-                                            <motion.div
-                                              key="drag-hud"
-                                              initial={{ opacity: 0, y: 4 }}
-                                              animate={{ opacity: 1, y: 0 }}
-                                              exit={{ opacity: 0, y: 4 }}
-                                              transition={HUD_TRANSITION}
-                                              style={{
-                                                left: snapLeft + snapWidth / 2,
-                                              }}
-                                              className="pointer-events-none absolute -top-6 z-30 -translate-x-1/2 whitespace-nowrap rounded-md bg-foreground px-2 py-0.5 text-xs font-medium text-background tabular-nums"
-                                            >
-                                              {format(
-                                                snappedSpan.start,
-                                                "MM/dd"
-                                              )}{" "}
-                                              →{" "}
-                                              {format(snappedSpan.end, "MM/dd")}{" "}
-                                              ({snappedSpan.days}天)
-                                            </motion.div>
-                                          )}
-                                        </AnimatePresence>
-
-                                        {/* Notion / Linear 白色质感卡片任务条 */}
+                                      {/* 左侧粘性任务行（双击行可定位到时间轴） */}
+                                      {panelOpen && (
                                         <div
                                           data-gantt-interactive="true"
-                                          style={{
-                                            left: isMovingThis
-                                              ? baseLeft
-                                              : snapLeft,
-                                            width: snapWidth,
-                                          }}
-                                          onPointerDown={(event) =>
-                                            startDrag(
-                                              event,
-                                              todo,
-                                              baseSpan,
-                                              "move",
-                                              event.currentTarget
-                                            )
-                                          }
-                                          onClick={() => {
-                                            if (!didDragRef.current)
-                                              onSelectTodo(todo)
-                                          }}
-                                          className={cn(
-                                            "group/bar absolute flex h-9 cursor-grab items-center overflow-hidden rounded-lg border border-border/90 bg-card shadow-xs transition-colors hover:border-foreground/25 active:cursor-grabbing",
-                                            todo.done && "opacity-65",
-                                            isDraggingThis &&
-                                              "z-20 border-foreground/35 ring-2 ring-ring/40",
-                                            isHighlighted &&
-                                              !isDraggingThis &&
-                                              "border-primary/60 ring-2 ring-primary/35"
-                                          )}
+                                          style={{ width: "var(--gantt-left)" }}
+                                          className="sticky left-0 z-20 shrink-0 border-r border-border bg-card"
                                         >
-                                          {/* 底部精致进度条（按优先级色展示完成进度） */}
-                                          {prog > 0 && (
-                                            <div className="pointer-events-none absolute inset-x-0 bottom-0 h-0.5 bg-muted">
-                                              <div
-                                                style={{
-                                                  width: `${prog}%`,
-                                                  backgroundColor: barColor,
-                                                }}
-                                                className="h-full"
-                                              />
-                                            </div>
-                                          )}
-
-                                          {/* 左侧拖拽拉伸把手 */}
                                           <div
-                                            data-gantt-interactive="true"
-                                            onPointerDown={(event) =>
-                                              startDrag(
-                                                event,
-                                                todo,
-                                                baseSpan,
-                                                "resize-start",
-                                                null
-                                              )
-                                            }
-                                            className="group/handle absolute inset-y-0 left-0 z-20 flex w-3 cursor-ew-resize items-center justify-center"
-                                          >
-                                            <span className="h-4 w-1 rounded-full bg-muted-foreground/45 opacity-0 transition-opacity duration-200 ease-[cubic-bezier(0.22,1,0.36,1)] group-hover/bar:opacity-100 group-hover/handle:bg-foreground motion-reduce:transition-none" />
-                                          </div>
-
-                                          {/* 卡片内容：内置优先级彩色竖条 + 标题 + 步骤数 + 进度 */}
-                                          {!isShort ? (
-                                            <div className="relative z-10 flex min-w-0 flex-1 items-center justify-between gap-2 px-3 text-xs">
-                                              <div className="flex min-w-0 items-center gap-2">
-                                                <span
-                                                  aria-hidden="true"
-                                                  style={{
-                                                    backgroundColor: barColor,
-                                                  }}
-                                                  className="h-4 w-1 shrink-0 rounded-full"
-                                                />
-                                                {todo.done && (
-                                                  <CheckIcon
-                                                    className="size-3.5 shrink-0 text-muted-foreground"
-                                                    aria-hidden="true"
-                                                  />
-                                                )}
-                                                <span
-                                                  className={cn(
-                                                    "truncate font-medium",
-                                                    todo.done
-                                                      ? "text-muted-foreground line-through"
-                                                      : "text-foreground"
-                                                  )}
-                                                >
-                                                  {todo.title}
-                                                </span>
-                                              </div>
-
-                                              <div className="flex shrink-0 items-center gap-2 text-muted-foreground tabular-nums">
-                                                {todo.steps.length > 0 && (
-                                                  <span className="inline-flex items-center gap-0.5">
-                                                    <ListChecksIcon
-                                                      className="size-3.5"
-                                                      aria-hidden="true"
-                                                    />
-                                                    {stepsDone}/
-                                                    {todo.steps.length}
-                                                  </span>
-                                                )}
-                                                {prog > 0 && prog < 100 && (
-                                                  <span>{prog}%</span>
-                                                )}
-                                              </div>
-                                            </div>
-                                          ) : (
-                                            <div className="relative z-10 flex w-full items-center justify-center px-2">
-                                              <span
-                                                aria-hidden="true"
-                                                style={{
-                                                  backgroundColor: barColor,
-                                                }}
-                                                className="h-4 w-1 rounded-full"
-                                              />
-                                            </div>
-                                          )}
-
-                                          {/* 右侧拖拽拉伸把手 */}
-                                          <div
-                                            data-gantt-interactive="true"
-                                            onPointerDown={(event) =>
-                                              startDrag(
-                                                event,
-                                                todo,
-                                                baseSpan,
-                                                "resize-end",
-                                                null
-                                              )
-                                            }
-                                            className="group/handle absolute inset-y-0 right-0 z-20 flex w-3 cursor-ew-resize items-center justify-center"
-                                          >
-                                            <span className="h-4 w-1 rounded-full bg-muted-foreground/45 opacity-0 transition-opacity duration-200 ease-[cubic-bezier(0.22,1,0.36,1)] group-hover/bar:opacity-100 group-hover/handle:bg-foreground motion-reduce:transition-none" />
-                                          </div>
-                                        </div>
-
-                                        {/* 悬停时在右侧清晰显示起止日期（短条常驻标题 + 悬停补日期） */}
-                                        {!isDraggingThis && (
-                                          <div
-                                            style={{
-                                              left: snapLeft + snapWidth + 8,
+                                            onDoubleClick={(event) => {
+                                              if (
+                                                !baseSpan ||
+                                                (
+                                                  event.target as HTMLElement
+                                                ).closest(
+                                                  "[data-slot='checkbox']"
+                                                )
+                                              ) {
+                                                return
+                                              }
+                                              locateTodo(todo)
                                             }}
-                                            className="pointer-events-none absolute z-10 flex items-center gap-2 text-xs tabular-nums"
+                                            className="grid h-full grid-cols-[minmax(0,1fr)_4.25rem_3.25rem] items-center gap-2 pr-3.5 pl-7 transition-colors group-hover/row:bg-muted/40"
                                           >
-                                            {isShort && (
+                                            <div className="flex min-w-0 items-center gap-2">
+                                              <Checkbox
+                                                aria-label={`${todo.done ? "取消完成" : "完成"}：${todo.title}`}
+                                                checked={todo.done}
+                                                onCheckedChange={(done) =>
+                                                  onToggleDone(
+                                                    todo,
+                                                    Boolean(done)
+                                                  )
+                                                }
+                                              />
+
                                               <button
                                                 type="button"
-                                                data-gantt-interactive="true"
                                                 onClick={() =>
                                                   onSelectTodo(todo)
                                                 }
-                                                className="pointer-events-auto max-w-40 truncate font-medium text-foreground hover:underline"
+                                                className={cn(
+                                                  "min-w-0 truncate text-left text-sm transition-colors hover:text-foreground",
+                                                  todo.done
+                                                    ? "text-muted-foreground line-through"
+                                                    : "text-foreground"
+                                                )}
+                                                title={todo.title}
                                               >
                                                 {todo.title}
                                               </button>
-                                            )}
-                                            <span className="whitespace-nowrap rounded-md border border-border/80 bg-card/95 px-1.5 py-0.5 text-muted-foreground opacity-0 shadow-xs transition-opacity duration-200 ease-[cubic-bezier(0.22,1,0.36,1)] group-hover/bar-wrap:opacity-100 motion-reduce:transition-none">
-                                              {formatRangeLabel(snappedSpan)}
+
+                                              {todo.steps.length > 0 && (
+                                                <span className="inline-flex shrink-0 items-center gap-0.5 text-xs text-muted-foreground tabular-nums">
+                                                  <ListChecksIcon
+                                                    className="size-3.5"
+                                                    aria-hidden="true"
+                                                  />
+                                                  {stepsDone}/
+                                                  {todo.steps.length}
+                                                </span>
+                                              )}
+                                            </div>
+
+                                            <div className="min-w-0">
+                                              <Badge variant={meta.variant}>
+                                                {meta.label}
+                                              </Badge>
+                                            </div>
+
+                                            <span
+                                              className={cn(
+                                                "truncate text-right text-xs tabular-nums",
+                                                snappedSpan
+                                                  ? "text-muted-foreground"
+                                                  : "text-muted-foreground/60"
+                                              )}
+                                            >
+                                              {snappedSpan
+                                                ? `${snappedSpan.days}天`
+                                                : "未排期"}
                                             </span>
+                                          </div>
+                                        </div>
+                                      )}
+
+                                      {/* 右侧时间轴任务条行 */}
+                                      <div
+                                        style={{ width: totalWidth }}
+                                        className="relative flex h-full shrink-0 items-center transition-colors group-hover/row:bg-foreground/[0.02]"
+                                      >
+                                        {!baseSpan || !snappedSpan ? (
+                                          <button
+                                            type="button"
+                                            data-gantt-interactive="true"
+                                            aria-label={`为「${todo.title}」点击时间轴排期`}
+                                            className="group/unscheduled relative flex h-full w-full items-center text-left outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                                            onClick={(event) => {
+                                              const rect =
+                                                event.currentTarget.getBoundingClientRect()
+                                              onReschedule(
+                                                todo,
+                                                datesFromClick(
+                                                  event.clientX,
+                                                  rect.left
+                                                )
+                                              )
+                                            }}
+                                          >
+                                            <span
+                                              style={{
+                                                left: Math.max(
+                                                  12,
+                                                  todayOffset - 72
+                                                ),
+                                              }}
+                                              className="pointer-events-none absolute inline-flex items-center gap-1.5 rounded-lg border border-dashed border-border bg-card/95 px-2.5 py-1 text-xs text-muted-foreground opacity-0 shadow-xs transition-opacity group-hover/unscheduled:opacity-100 group-focus-visible/unscheduled:opacity-100"
+                                            >
+                                              <CalendarPlusIcon
+                                                className="size-3.5"
+                                                aria-hidden="true"
+                                              />
+                                              点击时间轴任意位置快速排期
+                                            </span>
+                                          </button>
+                                        ) : (
+                                          <div className="group/bar-wrap relative flex h-full w-full items-center">
+                                            {/* 拖拽移动时的网格吸附落点虚线框与实时日期浮标平滑显隐 */}
+                                            <AnimatePresence>
+                                              {isMovingThis && (
+                                                <motion.div
+                                                  key="snap-ghost"
+                                                  initial={{ opacity: 0 }}
+                                                  animate={{ opacity: 1 }}
+                                                  exit={{ opacity: 0 }}
+                                                  transition={HUD_TRANSITION}
+                                                  style={{
+                                                    left: snapLeft,
+                                                    width: snapWidth,
+                                                  }}
+                                                  className="pointer-events-none absolute h-9 rounded-lg border border-dashed border-foreground/35 bg-card/60"
+                                                />
+                                              )}
+                                              {isDraggingThis && (
+                                                <motion.div
+                                                  key="drag-hud"
+                                                  initial={{ opacity: 0, y: 4 }}
+                                                  animate={{ opacity: 1, y: 0 }}
+                                                  exit={{ opacity: 0, y: 4 }}
+                                                  transition={HUD_TRANSITION}
+                                                  style={{
+                                                    left:
+                                                      snapLeft + snapWidth / 2,
+                                                  }}
+                                                  className="pointer-events-none absolute -top-6 z-30 -translate-x-1/2 rounded-md bg-foreground px-2 py-0.5 text-xs font-medium whitespace-nowrap text-background tabular-nums"
+                                                >
+                                                  {format(
+                                                    snappedSpan.start,
+                                                    "MM/dd"
+                                                  )}{" "}
+                                                  →{" "}
+                                                  {format(
+                                                    snappedSpan.end,
+                                                    "MM/dd"
+                                                  )}{" "}
+                                                  ({snappedSpan.days}天)
+                                                </motion.div>
+                                              )}
+                                            </AnimatePresence>
+
+                                            {/* Notion / Linear 白色质感卡片任务条 */}
+                                            <div
+                                              data-gantt-interactive="true"
+                                              style={{
+                                                left: isMovingThis
+                                                  ? baseLeft
+                                                  : snapLeft,
+                                                width: snapWidth,
+                                              }}
+                                              onPointerDown={(event) =>
+                                                startDrag(
+                                                  event,
+                                                  todo,
+                                                  baseSpan,
+                                                  "move",
+                                                  event.currentTarget
+                                                )
+                                              }
+                                              onClick={() => {
+                                                if (!didDragRef.current)
+                                                  onSelectTodo(todo)
+                                              }}
+                                              className={cn(
+                                                "group/bar absolute flex h-9 cursor-grab items-center overflow-hidden rounded-lg border border-border/90 bg-card shadow-xs transition-colors hover:border-foreground/25 active:cursor-grabbing",
+                                                todo.done && "opacity-65",
+                                                isDraggingThis &&
+                                                  "z-20 border-foreground/35 ring-2 ring-ring/40",
+                                                isHighlighted &&
+                                                  !isDraggingThis &&
+                                                  "border-primary/60 ring-2 ring-primary/35"
+                                              )}
+                                            >
+                                              {/* 底部精致进度条（按优先级色展示完成进度） */}
+                                              {prog > 0 && (
+                                                <div className="pointer-events-none absolute inset-x-0 bottom-0 h-0.5 bg-muted">
+                                                  <div
+                                                    style={{
+                                                      width: `${prog}%`,
+                                                      backgroundColor: barColor,
+                                                    }}
+                                                    className="h-full"
+                                                  />
+                                                </div>
+                                              )}
+
+                                              {/* 左侧拖拽拉伸把手 */}
+                                              <div
+                                                data-gantt-interactive="true"
+                                                onPointerDown={(event) =>
+                                                  startDrag(
+                                                    event,
+                                                    todo,
+                                                    baseSpan,
+                                                    "resize-start",
+                                                    null
+                                                  )
+                                                }
+                                                className="group/handle absolute inset-y-0 left-0 z-20 flex w-3 cursor-ew-resize items-center justify-center"
+                                              >
+                                                <span className="h-4 w-1 rounded-full bg-muted-foreground/45 opacity-0 transition-opacity duration-200 ease-[cubic-bezier(0.22,1,0.36,1)] group-hover/bar:opacity-100 group-hover/handle:bg-foreground motion-reduce:transition-none" />
+                                              </div>
+
+                                              {/* 卡片内容：内置优先级彩色竖条 + 标题 + 步骤数 + 进度 */}
+                                              {!isShort ? (
+                                                <div className="relative z-10 flex min-w-0 flex-1 items-center justify-between gap-2 px-3 text-xs">
+                                                  <div className="flex min-w-0 items-center gap-2">
+                                                    <span
+                                                      aria-hidden="true"
+                                                      style={{
+                                                        backgroundColor:
+                                                          barColor,
+                                                      }}
+                                                      className="h-4 w-1 shrink-0 rounded-full"
+                                                    />
+                                                    {todo.done && (
+                                                      <CheckIcon
+                                                        className="size-3.5 shrink-0 text-muted-foreground"
+                                                        aria-hidden="true"
+                                                      />
+                                                    )}
+                                                    <span
+                                                      className={cn(
+                                                        "truncate font-medium",
+                                                        todo.done
+                                                          ? "text-muted-foreground line-through"
+                                                          : "text-foreground"
+                                                      )}
+                                                    >
+                                                      {todo.title}
+                                                    </span>
+                                                  </div>
+
+                                                  <div className="flex shrink-0 items-center gap-2 text-muted-foreground tabular-nums">
+                                                    {todo.steps.length > 0 && (
+                                                      <span className="inline-flex items-center gap-0.5">
+                                                        <ListChecksIcon
+                                                          className="size-3.5"
+                                                          aria-hidden="true"
+                                                        />
+                                                        {stepsDone}/
+                                                        {todo.steps.length}
+                                                      </span>
+                                                    )}
+                                                    {prog > 0 && prog < 100 && (
+                                                      <span>{prog}%</span>
+                                                    )}
+                                                  </div>
+                                                </div>
+                                              ) : (
+                                                <div className="relative z-10 flex w-full items-center justify-center px-2">
+                                                  <span
+                                                    aria-hidden="true"
+                                                    style={{
+                                                      backgroundColor: barColor,
+                                                    }}
+                                                    className="h-4 w-1 rounded-full"
+                                                  />
+                                                </div>
+                                              )}
+
+                                              {/* 右侧拖拽拉伸把手 */}
+                                              <div
+                                                data-gantt-interactive="true"
+                                                onPointerDown={(event) =>
+                                                  startDrag(
+                                                    event,
+                                                    todo,
+                                                    baseSpan,
+                                                    "resize-end",
+                                                    null
+                                                  )
+                                                }
+                                                className="group/handle absolute inset-y-0 right-0 z-20 flex w-3 cursor-ew-resize items-center justify-center"
+                                              >
+                                                <span className="h-4 w-1 rounded-full bg-muted-foreground/45 opacity-0 transition-opacity duration-200 ease-[cubic-bezier(0.22,1,0.36,1)] group-hover/bar:opacity-100 group-hover/handle:bg-foreground motion-reduce:transition-none" />
+                                              </div>
+                                            </div>
+
+                                            {/* 悬停时在右侧清晰显示起止日期（短条常驻标题 + 悬停补日期） */}
+                                            {!isDraggingThis && (
+                                              <div
+                                                style={{
+                                                  left:
+                                                    snapLeft + snapWidth + 8,
+                                                }}
+                                                className="pointer-events-none absolute z-10 flex items-center gap-2 text-xs tabular-nums"
+                                              >
+                                                {isShort && (
+                                                  <button
+                                                    type="button"
+                                                    data-gantt-interactive="true"
+                                                    onClick={() =>
+                                                      onSelectTodo(todo)
+                                                    }
+                                                    className="pointer-events-auto max-w-40 truncate font-medium text-foreground hover:underline"
+                                                  >
+                                                    {todo.title}
+                                                  </button>
+                                                )}
+                                                <span className="rounded-md border border-border/80 bg-card/95 px-1.5 py-0.5 whitespace-nowrap text-muted-foreground opacity-0 shadow-xs transition-opacity duration-200 ease-[cubic-bezier(0.22,1,0.36,1)] group-hover/bar-wrap:opacity-100 motion-reduce:transition-none">
+                                                  {formatRangeLabel(
+                                                    snappedSpan
+                                                  )}
+                                                </span>
+                                              </div>
+                                            )}
                                           </div>
                                         )}
                                       </div>
-                                    )}
-                                  </div>
-                                </div>
-                              )
-                            })}
+                                    </div>
+                                  )
+                                })}
+                              </div>
                             </div>
                           </div>
-                        </div>
-                      )
-                    })}
+                        )
+                      })}
 
-                    {/* 底部快捷新增行：点击右侧时间轴任意日期格可直接带日期新建待办 */}
-                    <div className="flex h-11 shrink-0 border-b border-border/45">
-                      {panelOpen && (
-                        <div
+                      {/* 底部快捷新增行：点击右侧时间轴任意日期格可直接带日期新建待办 */}
+                      <div className="flex h-11 shrink-0 border-b border-border/45">
+                        {panelOpen && (
+                          <div
+                            data-gantt-interactive="true"
+                            style={{ width: "var(--gantt-left)" }}
+                            className="sticky left-0 z-20 shrink-0 border-r border-border bg-card"
+                          >
+                            <button
+                              type="button"
+                              onClick={() => onCreateTask()}
+                              className="flex h-full w-full items-center gap-1.5 pr-3.5 pl-7 text-xs text-muted-foreground transition-colors hover:bg-muted/35 hover:text-foreground"
+                            >
+                              <PlusIcon
+                                className="size-3.5"
+                                aria-hidden="true"
+                              />
+                              新增待办
+                            </button>
+                          </div>
+                        )}
+                        <button
+                          type="button"
                           data-gantt-interactive="true"
-                          style={{ width: "var(--gantt-left)" }}
-                          className="sticky left-0 z-20 shrink-0 border-r border-border bg-card"
+                          aria-label="点击时间轴日期新建待办"
+                          style={{ width: totalWidth }}
+                          onClick={(event) => {
+                            const rect =
+                              event.currentTarget.getBoundingClientRect()
+                            onCreateTask(
+                              datesFromClick(event.clientX, rect.left)
+                            )
+                          }}
+                          className="group/add relative flex h-full shrink-0 items-center text-left transition-colors hover:bg-foreground/[0.02]"
                         >
-                          <button
-                            type="button"
-                            onClick={() => onCreateTask()}
-                            className="flex h-full w-full items-center gap-1.5 pr-3.5 pl-7 text-xs text-muted-foreground transition-colors hover:bg-muted/35 hover:text-foreground"
+                          <span
+                            style={{ left: Math.max(12, todayOffset - 72) }}
+                            className="pointer-events-none absolute inline-flex items-center gap-1.5 rounded-lg border border-dashed border-border bg-card/95 px-2.5 py-1 text-xs text-muted-foreground opacity-0 shadow-xs transition-opacity group-hover/add:opacity-100"
                           >
                             <PlusIcon className="size-3.5" aria-hidden="true" />
-                            新增待办
-                          </button>
-                        </div>
-                      )}
-                      <button
-                        type="button"
-                        data-gantt-interactive="true"
-                        aria-label="点击时间轴日期新建待办"
-                        style={{ width: totalWidth }}
-                        onClick={(event) => {
-                          const rect =
-                            event.currentTarget.getBoundingClientRect()
-                          onCreateTask(
-                            datesFromClick(event.clientX, rect.left)
-                          )
-                        }}
-                        className="group/add relative flex h-full shrink-0 items-center text-left transition-colors hover:bg-foreground/[0.02]"
-                      >
-                        <span
-                          style={{ left: Math.max(12, todayOffset - 72) }}
-                          className="pointer-events-none absolute inline-flex items-center gap-1.5 rounded-lg border border-dashed border-border bg-card/95 px-2.5 py-1 text-xs text-muted-foreground opacity-0 shadow-xs transition-opacity group-hover/add:opacity-100"
-                        >
-                          <PlusIcon className="size-3.5" aria-hidden="true" />
-                          点击时间轴任意日期新建待办
-                        </span>
-                      </button>
-                    </div>
+                            点击时间轴任意日期新建待办
+                          </span>
+                        </button>
+                      </div>
 
-                    {/* 底部空白延伸层：左栏贯通到底，右侧点击空白日期可直接新建待办 */}
-                    <div className="flex flex-1">
-                      {panelOpen && (
+                      {/* 底部空白延伸层：左栏贯通到底，右侧点击空白日期可直接新建待办 */}
+                      <div className="flex flex-1">
+                        {panelOpen && (
+                          <div
+                            style={{ width: "var(--gantt-left)" }}
+                            className="sticky left-0 z-20 shrink-0 border-r border-border bg-card"
+                          />
+                        )}
                         <div
-                          style={{ width: "var(--gantt-left)" }}
-                          className="sticky left-0 z-20 shrink-0 border-r border-border bg-card"
+                          style={{ width: totalWidth }}
+                          onClick={(event) => {
+                            if (didPanRef.current) return
+                            const rect =
+                              event.currentTarget.getBoundingClientRect()
+                            onCreateTask(
+                              datesFromClick(event.clientX, rect.left)
+                            )
+                          }}
+                          className="shrink-0 cursor-cell"
                         />
-                      )}
-                      <div
-                        style={{ width: totalWidth }}
-                        onClick={(event) => {
-                          if (didPanRef.current) return
-                          const rect =
-                            event.currentTarget.getBoundingClientRect()
-                          onCreateTask(
-                            datesFromClick(event.clientX, rect.left)
-                          )
-                        }}
-                        className="shrink-0 cursor-cell"
-                      />
+                      </div>
                     </div>
                   </div>
                 </div>
               </div>
-            </div>
-          </motion.div>
-        )}
+            </motion.div>
+          )}
         </AnimatePresence>
       </div>
     </TooltipProvider>

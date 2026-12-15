@@ -53,6 +53,14 @@ type Service struct {
 	models           ModelResolver
 	executor         *runExecutor
 	workspaceRuntime WorkspaceRuntimeConfig
+	extensions       Extensions
+}
+
+// Extensions resolves installed skills and MCP connections as apps. Built-in apps never come from it, and its IDs
+// never overlap theirs, so one disclosure, approval and execution path serves both.
+type Extensions interface {
+	ExtensionName(ctx context.Context, id string) (string, error)
+	Extensions(ctx context.Context) ([]appaction.Skill, []appaction.MCPServer, error)
 }
 
 // StreamEvent 对外推送的标准 SSE 事件信封（字段与前端 chat-api.ts 对齐）。
@@ -95,6 +103,12 @@ func NewService(repos *repository.Store, models ModelResolver, runtime agent_dto
 }
 
 // WithRunConcurrency 设置本进程同时执行的 Run 上限；须在开始接收请求前调用，超出的 Run 保持 pending 排队。
+// WithExtensions enables user-installed toolsets in chat.
+func (s *Service) WithExtensions(extensions Extensions) *Service {
+	s.extensions = extensions
+	return s
+}
+
 func (s *Service) WithRunConcurrency(limit int) *Service {
 	s.executor.limit = limit
 	return s
@@ -317,7 +331,7 @@ func (s *Service) SendMessage(ctx context.Context, sessionID int64, input agent_
 	if input.DiscardPlan && (input.PlanMode || input.PlanRunID == nil) {
 		return agent_resp.SessionDetailResponse{}, agent_domain.ErrSessionInvalid
 	}
-	if err := s.resolveApps(input.Attachments); err != nil {
+	if err := s.resolveApps(ctx, input.Attachments); err != nil {
 		return agent_resp.SessionDetailResponse{}, err
 	}
 	if err := s.executor.recoverStaleRun(ctx, sessionID); err != nil {
@@ -658,10 +672,27 @@ func (s *Service) prepareRun(
 
 		assistantIDStr := strconv.FormatInt(assistantID, 10)
 		targetRunID := runID
+		recorder := newTraceRecorder(s.repository, s.executor.traces, sessionID, targetRunID, input.Text)
 		requestApproval := func(appCtx context.Context, approvalID, toolCallID, toolName, argsJSON string) (bool, string, error) {
 			if input.PlanMode {
-				return false, "规划阶段仅允许只读工具", nil
+				const reason = "规划阶段仅允许只读工具"
+				recorder.denyTool(toolCallID, agent_domain.TraceToolOutcomePlanModeDenied, reason)
+				return false, reason, nil
 			}
+			approvalSpanID := "approval:" + approvalID
+			approvalStart := time.Now().UTC().UnixMilli()
+			recorder.Record(appCtx, agent_dto.TraceSpanEvent{
+				SpanID:          approvalSpanID,
+				ParentSpanID:    "tool:" + toolCallID,
+				Phase:           agent_domain.TracePhaseStart,
+				Lane:            agent_domain.TraceLaneTool,
+				Kind:            agent_domain.TraceKindToolApproval,
+				Name:            "审批: " + toolName,
+				Status:          agent_domain.TraceStatusRunning,
+				StartedAtUnixMs: approvalStart,
+				Summary:         "等待用户确认执行 " + toolName,
+				AttrsJSON:       mustJSON(map[string]any{"approvalId": approvalID, "toolCallId": toolCallID, "toolName": toolName}),
+			})
 			decision, waitErr := s.executor.approvals.Wait(appCtx, approvalID, sessionID, targetRunID, func() error {
 				return s.executor.appendEvent(appCtx, sessionID, targetRunID, agent_domain.SSEEventToolApprovalRequired, storedEventPayload{
 					MessageID:  assistantIDStr,
@@ -670,6 +701,41 @@ func (s *Service) prepareRun(
 					ToolName:   toolName,
 					ArgsJSON:   argsJSON,
 				})
+			})
+			// A rejection is a completed human decision, not a failure: the approval ends ok with a warning level.
+			status := agent_domain.TraceStatusOK
+			level := agent_domain.TraceLevelDefault
+			decisionText := "approved"
+			if waitErr != nil {
+				status = agent_domain.TraceStatusCancelled
+				decisionText = "cancelled"
+			} else if !decision.Approved {
+				level = agent_domain.TraceLevelWarning
+				decisionText = "rejected"
+				recorder.denyTool(toolCallID, agent_domain.TraceToolOutcomeRejected, "用户拒绝执行: "+decision.Reason)
+			}
+			waitMs := time.Now().UTC().UnixMilli() - approvalStart
+			recorder.addApprovalWait(toolCallID, waitMs)
+			recorder.Record(appCtx, agent_dto.TraceSpanEvent{
+				SpanID:          approvalSpanID,
+				ParentSpanID:    "tool:" + toolCallID,
+				Phase:           agent_domain.TracePhaseEnd,
+				Lane:            agent_domain.TraceLaneTool,
+				Kind:            agent_domain.TraceKindToolApproval,
+				Name:            "审批: " + toolName,
+				Status:          status,
+				StartedAtUnixMs: approvalStart,
+				EndedAtUnixMs:   time.Now().UTC().UnixMilli(),
+				Summary:         decisionText + ": " + decision.Reason,
+				AttrsJSON: mustJSON(map[string]any{
+					"approvalId": approvalID,
+					"toolCallId": toolCallID,
+					"toolName":   toolName,
+					"decision":   decisionText,
+					"reason":     decision.Reason,
+					"level":      level,
+					"waitMs":     waitMs,
+				}),
 			})
 			return decision.Approved, decision.Reason, waitErr
 		}
@@ -684,6 +750,7 @@ func (s *Service) prepareRun(
 			Checkpoint:         checkpoint,
 			LastContextTokens:  contextTokens,
 			HistoryTruncated:   truncated,
+			RecordTraceSpan:    recorder.Record,
 			SaveCheckpoint:     s.saveCheckpoint(sessionID, userMsg.MessageSeq),
 			PromptVersion:      "chat-v1",
 			ApprovalMode:       input.ApprovalMode,
@@ -696,7 +763,14 @@ func (s *Service) prepareRun(
 		if trimmed := trimContextBytes(contextMessages, contextBudgetBytes); len(trimmed) < len(contextMessages) {
 			runtimeInput.Context, runtimeInput.HistoryTruncated = trimmed, true
 		}
-		s.bindAppTools(&runtimeInput, input, selected)
+		var skills []appaction.Skill
+		var servers []appaction.MCPServer
+		if s.extensions != nil {
+			if skills, servers, err = s.extensions.Extensions(ctx); err != nil {
+				return err
+			}
+		}
+		s.bindAppTools(&runtimeInput, input, skills, servers, selected)
 		return nil
 	})
 	return runID, assistantID, runtimeInput, duplicated, err

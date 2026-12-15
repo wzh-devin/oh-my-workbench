@@ -9,7 +9,7 @@ type TestCheckResponse struct {
 }
 
 type TestResponse struct {
-	AdapterRevision   string               `json:"adapterRevision"`
+	AdapterRevision   string              `json:"adapterRevision"`
 	Checks            []TestCheckResponse `json:"checks"`
-	VerificationToken string               `json:"verificationToken,omitempty"`
+	VerificationToken string              `json:"verificationToken,omitempty"`
 }

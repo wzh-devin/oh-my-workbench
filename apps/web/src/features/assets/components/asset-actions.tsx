@@ -64,9 +64,7 @@ export function AssetActions({
           size="icon-sm"
           variant={entry.locked ? "secondary" : "ghost"}
           aria-label={
-            entry.locked
-              ? `解除锁定：${entry.name}`
-              : `加锁：${entry.name}`
+            entry.locked ? `解除锁定：${entry.name}` : `加锁：${entry.name}`
           }
           title={entry.locked ? "点击解除锁定" : "加锁"}
           onClick={() => onLock(entry, !entry.locked)}

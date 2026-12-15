@@ -230,7 +230,10 @@ export function AccountSecuritySettings({
   }, [revision])
 
   return (
-    <div id="settings-security" className="flex min-w-0 flex-col gap-4 scroll-mt-4">
+    <div
+      id="settings-security"
+      className="flex min-w-0 scroll-mt-4 flex-col gap-4"
+    >
       {loading && (
         <span role="status" aria-label="正在读取账号安全" className="sr-only">
           正在读取账号安全

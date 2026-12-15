@@ -166,7 +166,7 @@ export const SERVICE_ACTION = {
   KILL: "kill",
 } as const
 
-/** 工作台工具公共协议，业务动作名由 Go 目录生成。 */
+/** 工作台内置应用的工具协议，业务动作名由 Go 目录生成。 */
 export const APP_TOOL = {
   LOAD: "load_app",
   CALL: "call_app",
@@ -178,6 +178,28 @@ export const APP_TOOL = {
   LINK: "app_link",
 } as const
 
+/** 已安装技能的工具协议：load_skill 加载说明或读取技能内的文件。 */
+export const SKILL_TOOL = {
+  LOAD: "load_skill",
+} as const
+
+/**
+ * MCP 工具协议：工具定义较小时每个已授权工具直接以 mcp__服务__工具 提供，
+ * 较大时改为固定的 mcp_search 查定义、mcp_call 调用。
+ */
+export const MCP_TOOL = {
+  PREFIX: "mcp__",
+  SEARCH: "mcp_search",
+  CALL: "mcp_call",
+} as const
+
+/** MCP 工具提供给模型的方式。 */
+export const MCP_MODE = {
+  NATIVE: "native",
+  DEFERRED: "deferred",
+} as const
+export type McpMode = (typeof MCP_MODE)[keyof typeof MCP_MODE]
+
 /** 应用操作的终态，上传选择器和处理中回执不属于已完成。 */
 export const APP_RECEIPT_STATUS = {
   COMPLETED: "completed",
@@ -187,13 +209,13 @@ export type AppReceiptStatus =
   (typeof APP_RECEIPT_STATUS)[keyof typeof APP_RECEIPT_STATUS]
 
 /**
- * 应用工具失败原因，只记类别不记业务参数，写入失败回执供排查与界面展示。
+ * 应用、技能与 MCP 工具失败原因，只记类别不记业务参数，写入失败回执供排查与界面展示。
  * 参数在执行前被 Pi 的 Schema 校验拒绝时没有执行记录，按 INVALID_ARGUMENTS 归类。
  */
 export const APP_FAILURE = {
   /** 参数不符合工具或操作的 Schema。 */
   INVALID_ARGUMENTS: "invalid_arguments",
-  /** 请求了当前会话未引用的应用。 */
+  /** 请求了当前会话未引用的应用、未安装的技能或不存在的 MCP 工具。 */
   UNKNOWN_APP: "unknown_app",
   /** 操作不在本轮策略允许的应用目录中。 */
   UNKNOWN_MODE: "unknown_mode",

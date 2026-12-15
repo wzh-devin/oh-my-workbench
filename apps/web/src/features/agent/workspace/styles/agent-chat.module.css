@@ -15,7 +15,11 @@
   --chat-surface: var(--card);
   --chat-muted: color-mix(in oklab, var(--muted) 75%, var(--background));
   --chat-border: var(--border);
-  --chat-border-strong: color-mix(in oklab, var(--foreground) 18%, var(--border));
+  --chat-border-strong: color-mix(
+    in oklab,
+    var(--foreground) 18%,
+    var(--border)
+  );
   --chat-hover: color-mix(in oklab, var(--foreground) 5%, transparent);
   --chat-fast: 160ms;
   --chat-ease: cubic-bezier(0.2, 0, 0, 1);
@@ -206,7 +210,8 @@
 
 .toolBatchTrigger .chevron {
   opacity: 0;
-  transition: opacity var(--chat-fast) var(--chat-ease),
+  transition:
+    opacity var(--chat-fast) var(--chat-ease),
     transform var(--chat-fast) var(--chat-ease);
 }
 
@@ -332,7 +337,15 @@
 .shellCommandCode {
   display: block;
   color: var(--foreground);
-  font-family: var(--font-mono, ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace);
+  font-family: var(
+    --font-mono,
+    ui-monospace,
+    SFMono-Regular,
+    Menlo,
+    Monaco,
+    Consolas,
+    monospace
+  );
   font-size: 12px;
   line-height: 18px;
   white-space: pre-wrap;
@@ -345,7 +358,15 @@
   -webkit-box-orient: vertical;
   -webkit-line-clamp: 2;
   color: var(--foreground);
-  font-family: var(--font-mono, ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace);
+  font-family: var(
+    --font-mono,
+    ui-monospace,
+    SFMono-Regular,
+    Menlo,
+    Monaco,
+    Consolas,
+    monospace
+  );
   font-size: 12px;
   line-height: 18px;
   white-space: pre-wrap;
@@ -375,7 +396,8 @@
   background: transparent;
   color: var(--muted-foreground);
   cursor: pointer;
-  transition: background-color 150ms cubic-bezier(0.22, 1, 0.36, 1),
+  transition:
+    background-color 150ms cubic-bezier(0.22, 1, 0.36, 1),
     color 150ms cubic-bezier(0.22, 1, 0.36, 1);
 }
 
@@ -400,7 +422,15 @@
 .shellOutputPre {
   margin: 0;
   color: var(--foreground);
-  font-family: var(--font-mono, ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace);
+  font-family: var(
+    --font-mono,
+    ui-monospace,
+    SFMono-Regular,
+    Menlo,
+    Monaco,
+    Consolas,
+    monospace
+  );
   font-size: 12px;
   line-height: 1.55;
   white-space: pre-wrap;
@@ -504,7 +534,8 @@
   color: var(--muted-foreground);
   font-size: 12px;
   text-decoration: none;
-  transition: border-color var(--chat-fast) var(--chat-ease),
+  transition:
+    border-color var(--chat-fast) var(--chat-ease),
     background-color var(--chat-fast) var(--chat-ease),
     color var(--chat-fast) var(--chat-ease);
 }
@@ -535,7 +566,8 @@
   background: transparent;
   color: var(--muted-foreground);
   cursor: pointer;
-  transition: background-color var(--chat-fast) var(--chat-ease),
+  transition:
+    background-color var(--chat-fast) var(--chat-ease),
     color var(--chat-fast) var(--chat-ease);
 }
 
@@ -575,7 +607,8 @@
   color: var(--muted-foreground);
   font-size: 12px;
   cursor: pointer;
-  transition: background-color var(--chat-fast) var(--chat-ease),
+  transition:
+    background-color var(--chat-fast) var(--chat-ease),
     color var(--chat-fast) var(--chat-ease),
     border-color var(--chat-fast) var(--chat-ease);
 }

@@ -1,4 +1,10 @@
-import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react"
+import {
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+} from "react"
 import { JOB_STATUS, SERVICE_ACTION } from "@workbench/agent-tools/enums"
 import {
   CheckIcon,
@@ -159,7 +165,8 @@ export function ServiceActions({
             <AlertDialogHeader>
               <AlertDialogTitle>强制终止服务？</AlertDialogTitle>
               <AlertDialogDescription>
-                “{service.serviceName}”及其子进程会立即终止，并从服务列表中移除。
+                “{service.serviceName}
+                ”及其子进程会立即终止，并从服务列表中移除。
               </AlertDialogDescription>
             </AlertDialogHeader>
             <AlertDialogFooter>
@@ -413,12 +420,7 @@ export function AgentServiceDetails({
           <p className="min-w-0 truncate text-xs text-destructive">
             {statusError}
           </p>
-          <Button
-            type="button"
-            size="sm"
-            variant="outline"
-            onClick={onChange}
-          >
+          <Button type="button" size="sm" variant="outline" onClick={onChange}>
             重试
           </Button>
         </div>

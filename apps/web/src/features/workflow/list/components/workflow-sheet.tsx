@@ -24,13 +24,12 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu"
-import { ScrollArea } from "@/components/ui/scroll-area"
 import {
-  Sheet,
-  SheetContent,
-  SheetDescription,
-  SheetTitle,
-} from "@/components/ui/sheet"
+  FloatingSheet,
+  FloatingSheetFooter,
+} from "@/components/shared/floating-sheet"
+import { ScrollArea } from "@/components/ui/scroll-area"
+import { SheetDescription, SheetTitle } from "@/components/ui/sheet"
 import { Spinner } from "@/components/ui/spinner"
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
 import {
@@ -96,15 +95,6 @@ const SHEET_TABS: { value: SheetTab; label: string }[] = [
 
 const FORM_ID = "workflow-sheet-form"
 const RUN_MS = 1500
-
-/** The floating inset shell: a full-height card held off every edge. The
- *  side-scoped copies outrank the sheet's own `data-[side=right]` sizing. */
-const SHEET_SHELL =
-  "inset-y-4 right-4 left-auto flex h-[calc(100svh-2rem)] w-[min(var(--sheet-width),calc(100vw-2rem))] max-w-none flex-col gap-0 overflow-hidden rounded-xl p-0 outline-none data-[side=right]:inset-y-4 data-[side=right]:right-4 data-[side=right]:h-[calc(100svh-2rem)] data-[side=right]:w-[min(var(--sheet-width),calc(100vw-2rem))] data-[side=right]:sm:max-w-none"
-
-/** Pinned under the scrolling body; px-5 keeps it on the band's spine. */
-const SHEET_FOOTER =
-  "flex shrink-0 items-center gap-2 border-t bg-muted px-5 py-3"
 
 /** Only the body scrolls; the header band, tabs and footer stay put. */
 const SHEET_BODY =
@@ -501,7 +491,7 @@ function WorkflowSheetView({
         </ScrollArea>
 
         {tab === "settings" ? (
-          <div className={SHEET_FOOTER}>
+          <FloatingSheetFooter>
             <Button
               type="button"
               variant="outline"
@@ -514,7 +504,7 @@ function WorkflowSheetView({
             <Button type="submit" form={FORM_ID} disabled={!dirty}>
               Save Changes
             </Button>
-          </div>
+          </FloatingSheetFooter>
         ) : null}
       </Tabs>
     </>
@@ -587,7 +577,7 @@ function NewWorkflowView({
         </form>
       </ScrollArea>
 
-      <div className={SHEET_FOOTER}>
+      <FloatingSheetFooter>
         <Button
           type="button"
           variant="outline"
@@ -599,7 +589,7 @@ function NewWorkflowView({
         <Button type="submit" form={FORM_ID}>
           Create Workflow
         </Button>
-      </div>
+      </FloatingSheetFooter>
     </>
   )
 }
@@ -761,77 +751,74 @@ export function WorkflowSheet({
 
   return (
     <TooltipProvider>
-      <Sheet open={state.open} onOpenChange={onOpenChange}>
-        <SheetContent
-          ref={popupRef}
-          side="right"
-          showCloseButton={false}
-          // Focus the panel itself: a first control would pop its tooltip.
-          initialFocus={popupRef}
-          className={SHEET_SHELL}
-        >
-          {state.mode === "create" ? (
-            <NewWorkflowView
-              workflows={workflows}
-              onClose={() => onOpenChange(false)}
-              onCreate={(values) => {
-                const created = onSubmit(values, null)
-                // The drawer keeps what the list record has no field for.
-                if (created) {
-                  patch(created.id, {
-                    environment: values.environment,
-                    alertOnFailure: values.alertOnFailure,
-                  })
-                }
-              }}
-            />
-          ) : workflow && details ? (
-            <WorkflowSheetView
-              key={workflow.id}
-              workflow={workflow}
-              details={details}
-              running={running[workflow.id] ?? false}
-              workflows={workflows}
-              tab={tab}
-              stepId={stepId}
-              position={position}
-              onStep={(direction) => {
-                if (!position) return
-                const next = position.index + direction
-                const id = orderedIds[next]
-                if (!id) return
-                setAnnouncement(`Workflow ${next + 1} of ${position.total}`)
-                setCurrentId(id)
-                setStepId(null)
-              }}
-              actions={{
-                onTabChange: setTab,
-                onStepChange: setStepId,
-                onClose: () => onOpenChange(false),
-                onRun: handleRun,
-                onPausedToggle: (item) => onToggle(item, !item.enabled),
-                onRotate: handleRotate,
-                onToggleStep: handleToggleStep,
-                onOpenInEditor,
-                onDuplicate,
-                onDelete,
-                onSave: (item, values) => {
-                  patch(item.id, {
-                    environment: values.environment,
-                    alertOnFailure: values.alertOnFailure,
-                  })
-                  onSubmit(values, item)
-                },
-              }}
-            />
-          ) : (
-            <SheetTitle className="sr-only">Workflow</SheetTitle>
-          )}
-          <span role="status" className="sr-only">
-            {announcement}
-          </span>
-        </SheetContent>
-      </Sheet>
+      <FloatingSheet
+        open={state.open}
+        onOpenChange={onOpenChange}
+        ref={popupRef}
+        // Focus the panel itself: a first control would pop its tooltip.
+        initialFocus={popupRef}
+      >
+        {state.mode === "create" ? (
+          <NewWorkflowView
+            workflows={workflows}
+            onClose={() => onOpenChange(false)}
+            onCreate={(values) => {
+              const created = onSubmit(values, null)
+              // The drawer keeps what the list record has no field for.
+              if (created) {
+                patch(created.id, {
+                  environment: values.environment,
+                  alertOnFailure: values.alertOnFailure,
+                })
+              }
+            }}
+          />
+        ) : workflow && details ? (
+          <WorkflowSheetView
+            key={workflow.id}
+            workflow={workflow}
+            details={details}
+            running={running[workflow.id] ?? false}
+            workflows={workflows}
+            tab={tab}
+            stepId={stepId}
+            position={position}
+            onStep={(direction) => {
+              if (!position) return
+              const next = position.index + direction
+              const id = orderedIds[next]
+              if (!id) return
+              setAnnouncement(`Workflow ${next + 1} of ${position.total}`)
+              setCurrentId(id)
+              setStepId(null)
+            }}
+            actions={{
+              onTabChange: setTab,
+              onStepChange: setStepId,
+              onClose: () => onOpenChange(false),
+              onRun: handleRun,
+              onPausedToggle: (item) => onToggle(item, !item.enabled),
+              onRotate: handleRotate,
+              onToggleStep: handleToggleStep,
+              onOpenInEditor,
+              onDuplicate,
+              onDelete,
+              onSave: (item, values) => {
+                patch(item.id, {
+                  environment: values.environment,
+                  alertOnFailure: values.alertOnFailure,
+                })
+                onSubmit(values, item)
+              },
+            }}
+          />
+        ) : (
+          <SheetTitle className="sr-only">Workflow</SheetTitle>
+        )}
+        <span role="status" className="sr-only">
+          {announcement}
+        </span>
+      </FloatingSheet>
     </TooltipProvider>
   )
 }

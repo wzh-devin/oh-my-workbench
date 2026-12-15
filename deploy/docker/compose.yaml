@@ -15,7 +15,8 @@ services:
       SANDBOX_PROXY_URL: http://docker-socket-proxy:2375
       SANDBOX_IMAGE: "${WORKBENCH_IMAGE:-ghcr.io/wzh-devin/oh-my-workbench:latest}-sandbox"
       SANDBOX_NETWORK: "${OMW_SANDBOX_NETWORK:-omw-production-sandbox}"
-      WORKSPACES_HOST_ROOT: "${WORKSPACES_HOST_ROOT:?Set the workspaces volume mountpoint on the Docker host}"
+      OMW_HOME_HOST: "${OMW_HOME_HOST:?Set the agent home directory on the Docker host}"
+      AGENT_HOME_TOKEN: "${AGENT_HOME_TOKEN:?Missing agent home token}"
     depends_on: [workspace-storage, docker-socket-proxy]
     networks: [default, agent-storage, agent-control, agent-sandbox]
     read_only: true
@@ -39,8 +40,11 @@ services:
     image: "${WORKBENCH_IMAGE:-ghcr.io/wzh-devin/oh-my-workbench:latest}-storage"
     environment:
       STORAGE_TOKEN: "${WORKSPACE_STORAGE_TOKEN:?Missing workspace storage token}"
+      AGENT_HOME_TOKEN: "${AGENT_HOME_TOKEN:?Missing agent home token}"
+      OMW_HOME: /data/omw
     volumes:
-      - workspaces_data:/data/workspaces
+      # The only writable mount: skills, plugins, workspaces, state and cache share one persistent root.
+      - ${OMW_HOME_HOST:?Set the agent home directory on the Docker host}:/data/omw
     networks: [agent-storage]
     read_only: true
     cap_drop: [ALL]
@@ -65,9 +69,6 @@ services:
 
 volumes:
   app_logs:
-  workspaces_data:
-    name: "${OMW_WORKSPACES_VOLUME:-oh-my-workbench-workspaces}"
-    external: true
 
 networks:
   agent-storage:

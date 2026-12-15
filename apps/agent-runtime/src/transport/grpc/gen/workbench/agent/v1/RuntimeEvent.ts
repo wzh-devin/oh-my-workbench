@@ -15,6 +15,7 @@ import type { ToolApprovalRequest as _workbench_agent_v1_ToolApprovalRequest, To
 import type { RunPlanStepUpdate as _workbench_agent_v1_RunPlanStepUpdate, RunPlanStepUpdate__Output as _workbench_agent_v1_RunPlanStepUpdate__Output } from '../../../workbench/agent/v1/RunPlanStepUpdate.ts';
 import type { AppToolRequest as _workbench_agent_v1_AppToolRequest, AppToolRequest__Output as _workbench_agent_v1_AppToolRequest__Output } from '../../../workbench/agent/v1/AppToolRequest.ts';
 import type { ContextCheckpoint as _workbench_agent_v1_ContextCheckpoint, ContextCheckpoint__Output as _workbench_agent_v1_ContextCheckpoint__Output } from '../../../workbench/agent/v1/ContextCheckpoint.ts';
+import type { TraceSpanEvent as _workbench_agent_v1_TraceSpanEvent, TraceSpanEvent__Output as _workbench_agent_v1_TraceSpanEvent__Output } from '../../../workbench/agent/v1/TraceSpanEvent.ts';
 import type { Long } from '@grpc/proto-loader';
 
 export interface RuntimeEvent {
@@ -36,7 +37,8 @@ export interface RuntimeEvent {
   'planStepUpdate'?: (_workbench_agent_v1_RunPlanStepUpdate | null);
   'appToolRequest'?: (_workbench_agent_v1_AppToolRequest | null);
   'checkpoint'?: (_workbench_agent_v1_ContextCheckpoint | null);
-  'payload'?: "started"|"textDelta"|"messageEnd"|"usage"|"completed"|"failed"|"cancelled"|"toolStart"|"toolUpdate"|"toolEnd"|"sandboxLeaseRequest"|"toolApprovalRequest"|"planStepUpdate"|"appToolRequest"|"checkpoint";
+  'traceSpan'?: (_workbench_agent_v1_TraceSpanEvent | null);
+  'payload'?: "started"|"textDelta"|"messageEnd"|"usage"|"completed"|"failed"|"cancelled"|"toolStart"|"toolUpdate"|"toolEnd"|"sandboxLeaseRequest"|"toolApprovalRequest"|"planStepUpdate"|"appToolRequest"|"checkpoint"|"traceSpan";
 }
 
 export interface RuntimeEvent__Output {
@@ -58,5 +60,6 @@ export interface RuntimeEvent__Output {
   'planStepUpdate'?: (_workbench_agent_v1_RunPlanStepUpdate__Output | null);
   'appToolRequest'?: (_workbench_agent_v1_AppToolRequest__Output | null);
   'checkpoint'?: (_workbench_agent_v1_ContextCheckpoint__Output | null);
-  'payload'?: "started"|"textDelta"|"messageEnd"|"usage"|"completed"|"failed"|"cancelled"|"toolStart"|"toolUpdate"|"toolEnd"|"sandboxLeaseRequest"|"toolApprovalRequest"|"planStepUpdate"|"appToolRequest"|"checkpoint";
+  'traceSpan'?: (_workbench_agent_v1_TraceSpanEvent__Output | null);
+  'payload'?: "started"|"textDelta"|"messageEnd"|"usage"|"completed"|"failed"|"cancelled"|"toolStart"|"toolUpdate"|"toolEnd"|"sandboxLeaseRequest"|"toolApprovalRequest"|"planStepUpdate"|"appToolRequest"|"checkpoint"|"traceSpan";
 }

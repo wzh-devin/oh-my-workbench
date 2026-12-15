@@ -8,7 +8,9 @@ type CatalogShape = {
   name?: string
   protocol: string
   include?(entry: Record<string, unknown>): boolean
-  extractConfig?(entry: Record<string, unknown>): Record<string, unknown> | undefined
+  extractConfig?(
+    entry: Record<string, unknown>
+  ): Record<string, unknown> | undefined
   pagination?: "anthropic" | "gemini"
 }
 

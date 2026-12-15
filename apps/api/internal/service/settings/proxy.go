@@ -18,7 +18,7 @@ import (
 	"github.com/devin/oh-my-workbench/api/internal/shared/credentialkey"
 )
 
-var services = []string{outbound.QQ, outbound.Gmail, outbound.Push, outbound.Storage, outbound.Converter}
+var services = []string{outbound.QQ, outbound.Gmail, outbound.Push, outbound.Storage, outbound.Converter, outbound.Plugins}
 
 type ProxyService struct {
 	repository *repository.Store

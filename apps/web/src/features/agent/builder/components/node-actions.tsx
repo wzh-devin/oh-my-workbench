@@ -80,7 +80,11 @@ import {
   NODE_HEIGHT,
   NODE_WIDTH,
 } from "../model/flow-layout"
-import { nodeDefaultValues, nodeSchema, type NodeValues } from "../model/node-schema"
+import {
+  nodeDefaultValues,
+  nodeSchema,
+  type NodeValues,
+} from "../model/node-schema"
 import { clearResults, pathTaken } from "../model/test-run"
 import {
   InfoIcon,

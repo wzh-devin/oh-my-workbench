@@ -1,0 +1,313 @@
+/* Agent 对话 Markdown 渲染样式：消除双层套框、对齐顶栏操作区、悬停显隐工具控件。 */
+.markdown {
+  --md-card-border: var(--border);
+  --md-card-surface: var(--card);
+  --md-card-header: color-mix(in oklab, var(--muted) 45%, transparent);
+  --md-row-hover: color-mix(in oklab, var(--muted) 38%, transparent);
+}
+
+/* 表格：保留单层圆角卡片边框，强化键值主次层级与行悬停微交互 */
+.markdown :global([data-streamdown="table-wrapper"]) {
+  position: relative;
+  margin: 14px 0;
+  padding: 0;
+  gap: 0;
+  overflow: hidden;
+  border: 1px solid var(--md-card-border);
+  border-radius: 12px;
+  background: var(--md-card-surface);
+  box-shadow: 0 1px 2px color-mix(in oklab, var(--foreground) 4%, transparent);
+  transition: border-color 150ms cubic-bezier(0.2, 0, 0, 1);
+}
+
+.markdown :global([data-streamdown="table-wrapper"]:hover) {
+  border-color: color-mix(
+    in oklab,
+    var(--foreground) 16%,
+    var(--md-card-border)
+  );
+}
+
+.markdown :global([data-streamdown="table-wrapper"] > div:first-child) {
+  position: absolute;
+  top: 0;
+  right: 8px;
+  z-index: 10;
+  display: inline-flex;
+  height: 36px;
+  align-items: center;
+  gap: 2px;
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  opacity: 0.45;
+  transition: opacity 150ms cubic-bezier(0.2, 0, 0, 1);
+}
+
+.markdown :global([data-streamdown="table-wrapper"]:hover > div:first-child),
+.markdown
+  :global([data-streamdown="table-wrapper"]:focus-within > div:first-child) {
+  opacity: 1;
+}
+
+.markdown :global([data-streamdown="table-wrapper"] > div:last-child) {
+  overflow-x: auto;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+}
+
+.markdown :global([data-streamdown="table"]) {
+  width: 100%;
+  border-collapse: collapse;
+  border: 0;
+  font-size: 13px;
+  line-height: 1.55;
+  font-variant-numeric: tabular-nums;
+}
+
+.markdown :global([data-streamdown="table-header"]) {
+  background: var(--md-card-header);
+  border-bottom: 1px solid var(--md-card-border);
+}
+
+.markdown :global([data-streamdown="table-header-cell"]) {
+  height: 36px;
+  padding: 0 16px;
+  color: var(--muted-foreground);
+  font-size: 12px;
+  font-weight: 500;
+  letter-spacing: 0.01em;
+  text-align: left;
+  vertical-align: middle;
+  white-space: nowrap;
+}
+
+.markdown :global([data-streamdown="table-header-cell"]:last-child) {
+  padding-right: 84px;
+}
+
+.markdown :global([data-streamdown="table-body"]) {
+  background: transparent;
+}
+
+.markdown :global([data-streamdown="table-row"]) {
+  border-bottom: 1px solid
+    color-mix(in oklab, var(--md-card-border) 65%, transparent);
+  transition: background-color 150ms cubic-bezier(0.2, 0, 0, 1);
+}
+
+.markdown
+  :global(
+    [data-streamdown="table-body"] [data-streamdown="table-row"]:last-child
+  ) {
+  border-bottom: 0;
+}
+
+.markdown
+  :global([data-streamdown="table-body"] [data-streamdown="table-row"]:hover) {
+  background: color-mix(in oklab, var(--foreground) 3.5%, transparent);
+}
+
+.markdown :global([data-streamdown="table-cell"]) {
+  padding: 10px 16px;
+  color: var(--foreground);
+  vertical-align: top;
+  transition: color 150ms cubic-bezier(0.2, 0, 0, 1);
+}
+
+.markdown :global([data-streamdown="table-cell"]:first-child) {
+  min-width: 96px;
+  color: var(--muted-foreground);
+  font-weight: 500;
+  white-space: nowrap;
+}
+
+.markdown
+  :global(
+    [data-streamdown="table-body"]
+      [data-streamdown="table-row"]:hover
+      [data-streamdown="table-cell"]:first-child
+  ) {
+  color: var(--foreground);
+}
+
+/* 代码块与 Mermaid 块共用单层卡片与 36px 顶栏对齐，彻底消除按钮压线和双层边框 */
+.markdown :global([data-streamdown="code-block"]),
+.markdown :global([data-streamdown="mermaid-block"]) {
+  position: relative;
+  margin: 14px 0;
+  padding: 0;
+  gap: 0;
+  overflow: hidden;
+  border: 1px solid var(--md-card-border);
+  border-radius: 12px;
+  background: var(--md-card-surface);
+  box-shadow: 0 1px 2px color-mix(in oklab, var(--foreground) 3%, transparent);
+}
+
+.markdown :global([data-streamdown="code-block-header"]),
+.markdown :global([data-streamdown="mermaid-block"] > div:first-child) {
+  display: flex;
+  height: 36px;
+  align-items: center;
+  padding: 0 12px;
+  border-bottom: 1px solid
+    color-mix(in oklab, var(--md-card-border) 75%, transparent);
+  background: var(--md-card-header);
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--muted-foreground);
+}
+
+.markdown :global([data-streamdown="code-block-header"] > span),
+.markdown :global([data-streamdown="mermaid-block"] > div:first-child > span) {
+  margin-left: 0;
+}
+
+/* 顶栏右侧操作区：垂直居中嵌在 36px 顶栏内，去掉多余的悬浮方框 */
+.markdown :global([data-streamdown="code-block"] > div:nth-child(2)),
+.markdown :global([data-streamdown="mermaid-block"] > div:nth-child(2)) {
+  top: 0;
+  right: 8px;
+  height: 36px;
+  display: flex;
+  align-items: center;
+}
+
+.markdown :global([data-streamdown="code-block-actions"]),
+.markdown :global([data-streamdown="mermaid-block-actions"]) {
+  gap: 2px;
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  backdrop-filter: none;
+  opacity: 0.6;
+  transition: opacity 150ms cubic-bezier(0.2, 0, 0, 1);
+}
+
+.markdown
+  :global(
+    [data-streamdown="code-block"]:hover [data-streamdown="code-block-actions"]
+  ),
+.markdown
+  :global(
+    [data-streamdown="code-block"]:focus-within
+      [data-streamdown="code-block-actions"]
+  ),
+.markdown
+  :global(
+    [data-streamdown="mermaid-block"]:hover
+      [data-streamdown="mermaid-block-actions"]
+  ),
+.markdown
+  :global(
+    [data-streamdown="mermaid-block"]:focus-within
+      [data-streamdown="mermaid-block-actions"]
+  ) {
+  opacity: 1;
+}
+
+.markdown :global([data-streamdown="code-block-body"]) {
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  padding: 14px 16px;
+}
+
+/* Mermaid 画布：去掉内层多余边框，缩放控件改为右下角水平轻胶囊且仅悬停显现 */
+.markdown :global([data-streamdown="mermaid-block"] > div:last-child) {
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+}
+
+.markdown :global([data-streamdown="mermaid"]) {
+  padding: 16px 16px 20px;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+}
+
+.markdown :global([data-streamdown="mermaid"] > div > div:first-child) {
+  right: 10px;
+  bottom: 10px;
+  left: auto;
+  flex-direction: row;
+  gap: 2px;
+  padding: 3px;
+  border: 1px solid var(--md-card-border);
+  border-radius: 9999px;
+  background: color-mix(in oklab, var(--md-card-surface) 92%, transparent);
+  box-shadow: 0 2px 8px -2px
+    color-mix(in oklab, var(--foreground) 10%, transparent);
+  opacity: 0;
+  transform: translateY(4px);
+  transition:
+    opacity 200ms cubic-bezier(0.22, 1, 0.36, 1),
+    transform 200ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.markdown
+  :global(
+    [data-streamdown="mermaid-block"]:hover
+      [data-streamdown="mermaid"]
+      > div
+      > div:first-child
+  ),
+.markdown
+  :global(
+    [data-streamdown="mermaid-block"]:focus-within
+      [data-streamdown="mermaid"]
+      > div
+      > div:first-child
+  ) {
+  opacity: 1;
+  transform: translateY(0);
+}
+
+@media (hover: none) {
+  .markdown :global([data-streamdown="mermaid"] > div > div:first-child) {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+.markdown :global([data-streamdown="mermaid"] svg) {
+  max-width: 100%;
+  height: auto;
+}
+
+/* 行内代码与引用块微调 */
+.markdown :global([data-streamdown="inline-code"]) {
+  padding: 1px 5px;
+  border: 1px solid color-mix(in oklab, var(--md-card-border) 75%, transparent);
+  border-radius: 6px;
+  background: color-mix(in oklab, var(--muted) 65%, transparent);
+  font-size: 0.86em;
+}
+
+.markdown :global([data-streamdown="blockquote"]) {
+  margin: 12px 0;
+  padding: 8px 14px;
+  border-left: 2.5px solid
+    color-mix(in oklab, var(--foreground) 25%, transparent);
+  border-radius: 0 8px 8px 0;
+  background: color-mix(in oklab, var(--muted) 35%, transparent);
+  color: var(--muted-foreground);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .markdown :global([data-streamdown="table-wrapper"]),
+  .markdown :global([data-streamdown="table-wrapper"] > div:first-child),
+  .markdown :global([data-streamdown="table-row"]),
+  .markdown :global([data-streamdown="table-cell"]),
+  .markdown :global([data-streamdown="code-block-actions"]),
+  .markdown :global([data-streamdown="mermaid-block-actions"]),
+  .markdown :global([data-streamdown="mermaid"] > div > div:first-child) {
+    transform: none;
+    transition: opacity 100ms linear;
+  }
+}

@@ -57,14 +57,38 @@ type AppTool struct {
 	OnLoad, Preload, ReadOnly                  bool
 }
 
-// AppManifest groups the instructions and actions permitted by one reference.
+// AppManifest groups the instructions and actions of one built-in app the conversation referenced.
 type AppManifest struct {
 	AppID, Instructions string
 	Tools               []AppTool
 }
 
+// SkillManifest carries the facts of one installed skill; the runtime renders the model-facing text around them.
+type SkillManifest struct {
+	ID, Name, Description, Source, Version, Digest, Dir, Instructions string
+	// Files lists the bundled files ReadMode can return, SKILL.md first.
+	Files      []string
+	ReadMode   string
+	Referenced bool
+}
+
+// MCPTool is one granted tool of a remote MCP server; ReadOnly marks a tool granted without approval.
+type MCPTool struct {
+	Name, AppMode, Description, ParametersJSON string
+	ReadOnly                                   bool
+}
+
+// MCPServerManifest carries one available MCP server and its granted tools.
+type MCPServerManifest struct {
+	ID, Name, Host, Source string
+	Tools                  []MCPTool
+}
+
 type RunInput struct {
-	Apps               []AppManifest
+	Apps       []AppManifest
+	Skills     []SkillManifest
+	MCPServers []MCPServerManifest
+	// InvokeApp executes one action of an app, skill or MCP server under the run's policy, keyed by its mode.
 	InvokeApp          func(ctx context.Context, callID, appMode, args string) (modelData, receipt string, err error)
 	RunID              string
 	SessionID          string
@@ -89,6 +113,28 @@ type RunInput struct {
 	AcquireSandbox func(ctx context.Context, workspaceID, rootKey string) (baseURL, token string, err error)
 	// RequestApproval 在 Node Runtime 执行高危工具前通过双向 gRPC 控制帧挂起等待用户审批。
 	RequestApproval func(ctx context.Context, approvalID, toolCallID, toolName, argsJSON string) (approved bool, reason string, err error)
+	// RecordTraceSpan 接收 Runtime 旁路上报的执行追踪节点；内部错误不得中断主 Run。
+	RecordTraceSpan func(ctx context.Context, span TraceSpanEvent)
+}
+
+// TraceSpanEvent 承载一次来自 Runtime 控制帧的结构化 Trace Span 数据。
+type TraceSpanEvent struct {
+	SpanID           string
+	ParentSpanID     string
+	Phase            string
+	TurnIndex        int
+	Lane             string
+	Kind             string
+	Name             string
+	Status           string
+	StartedAtUnixMs  int64
+	EndedAtUnixMs    int64
+	TTFTMs           int64
+	Summary          string
+	AttrsJSON        []byte
+	PayloadJSON      []byte
+	SystemPromptJSON []byte
+	ToolSchemasJSON  []byte
 }
 
 type RunEvent struct {

@@ -71,6 +71,22 @@ func (c *Client) ExecuteRun(ctx context.Context, input agent_dto.RunInput, emit 
 		}
 		startReq.Apps = append(startReq.Apps, manifest)
 	}
+	for _, skill := range input.Skills {
+		startReq.Skills = append(startReq.Skills, &runtime_v1.SkillManifest{
+			SkillId: skill.ID, Name: skill.Name, Description: skill.Description, Source: skill.Source, Version: skill.Version,
+			Digest: skill.Digest, Dir: skill.Dir, Instructions: skill.Instructions, Files: skill.Files, ReadMode: skill.ReadMode,
+			Referenced: skill.Referenced,
+		})
+	}
+	for _, server := range input.MCPServers {
+		manifest := &runtime_v1.McpServerManifest{ServerId: server.ID, Name: server.Name, Host: server.Host, Source: server.Source}
+		for _, tool := range server.Tools {
+			manifest.Tools = append(manifest.Tools, &runtime_v1.McpTool{
+				Name: tool.Name, AppMode: tool.AppMode, Description: tool.Description, ParametersJson: tool.ParametersJSON, ReadOnly: tool.ReadOnly,
+			})
+		}
+		startReq.McpServers = append(startReq.McpServers, manifest)
+	}
 	if err := stream.Send(&runtime_v1.RunClientMessage{
 		Payload: &runtime_v1.RunClientMessage_Start{Start: startReq},
 	}); err != nil {
@@ -110,6 +126,30 @@ func (c *Client) ExecuteRun(ctx context.Context, input agent_dto.RunInput, emit 
 				SummarySeq: checkpoint.GetSummarySeq(), Summary: checkpoint.GetSummary(), MaskSeq: checkpoint.GetMaskSeq(),
 			}); err != nil {
 				return err
+			}
+			continue
+		}
+		// 控制帧：Runtime 旁路上报执行追踪节点，不占用业务事件序号，写入失败不中断主链路。
+		if span := raw.GetTraceSpan(); span != nil {
+			if raw.RunId == input.RunID && raw.RuntimeSeq == 0 && input.RecordTraceSpan != nil {
+				input.RecordTraceSpan(ctx, agent_dto.TraceSpanEvent{
+					SpanID:           span.GetSpanId(),
+					ParentSpanID:     span.GetParentSpanId(),
+					Phase:            span.GetPhase(),
+					TurnIndex:        int(span.GetTurnIndex()),
+					Lane:             span.GetLane(),
+					Kind:             span.GetKind(),
+					Name:             span.GetName(),
+					Status:           span.GetStatus(),
+					StartedAtUnixMs:  span.GetStartedAtUnixMs(),
+					EndedAtUnixMs:    span.GetEndedAtUnixMs(),
+					TTFTMs:           span.GetTtftMs(),
+					Summary:          span.GetSummary(),
+					AttrsJSON:        span.GetAttrsJson(),
+					PayloadJSON:      span.GetPayloadJson(),
+					SystemPromptJSON: span.GetSystemPromptJson(),
+					ToolSchemasJSON:  span.GetToolSchemasJson(),
+				})
 			}
 			continue
 		}

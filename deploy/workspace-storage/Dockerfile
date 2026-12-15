@@ -14,7 +14,7 @@ RUN --mount=type=cache,target=/go/pkg/mod \
 
 FROM debian:bookworm-slim
 RUN groupadd -g 1000 workspace && useradd -m -u 1000 -g 1000 -s /usr/sbin/nologin workspace \
-    && install -d -o 1000 -g 1000 -m 0750 /data/workspaces
+    && install -d -o 1000 -g 1000 -m 0750 /data/omw
 COPY --from=build /out/workspace-storage /usr/local/bin/workspace-storage
 
 USER workspace

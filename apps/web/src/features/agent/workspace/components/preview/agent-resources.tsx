@@ -1,11 +1,6 @@
 import { Fragment } from "react"
 import { Button as ResourceButton } from "@base-ui/react/button"
-import {
-  FileDiffIcon,
-  GlobeIcon,
-  TerminalIcon,
-  WrenchIcon,
-} from "lucide-react"
+import { FileDiffIcon, GlobeIcon, TerminalIcon, WrenchIcon } from "lucide-react"
 import {
   Card,
   CardContent,
@@ -123,7 +118,10 @@ export function AgentResources({
             </Fragment>
           ))}
           {sources.length > 0 && (
-            <section className="flex min-w-0 flex-col gap-1.5" aria-label="来源">
+            <section
+              className="flex min-w-0 flex-col gap-1.5"
+              aria-label="来源"
+            >
               <h2 className="text-xs font-medium text-muted-foreground">
                 来源
               </h2>
@@ -199,7 +197,10 @@ export function AgentResources({
           )}
           {sources.length > 0 && outputs.length > 0 && <Separator />}
           {outputs.length > 0 && (
-            <section className="flex min-w-0 flex-col gap-1.5" aria-label="产出">
+            <section
+              className="flex min-w-0 flex-col gap-1.5"
+              aria-label="产出"
+            >
               <h2 className="text-xs font-medium text-muted-foreground">
                 产出
               </h2>

@@ -169,7 +169,9 @@ export function DocumentWorkspace({
       toast.error("复制失败，请使用下载")
     }
   }
-  const isImage = Boolean(file?.mediaType?.startsWith("image/") && file.previewUrl)
+  const isImage = Boolean(
+    file?.mediaType?.startsWith("image/") && file.previewUrl
+  )
   const preview =
     canEditPlan && !previewOnly ? (
       <textarea
@@ -180,29 +182,33 @@ export function DocumentWorkspace({
         className="min-h-0 flex-1 resize-none border-0 bg-transparent p-5 font-mono text-sm leading-relaxed text-foreground focus:outline-none"
       />
     ) : isImage && file?.previewUrl ? (
-    <div className="flex items-center justify-center p-4">
-      <img
-        src={file.previewUrl}
-        alt={file.name}
-        className="max-h-full max-w-full rounded-md border border-border object-contain"
-      />
-    </div>
-  ) : document.content ? (
-    /\.md$/i.test(document.name) ? (
-      <MarkdownPreview markdown={document.content} title={document.name} live />
+      <div className="flex items-center justify-center p-4">
+        <img
+          src={file.previewUrl}
+          alt={file.name}
+          className="max-h-full max-w-full rounded-md border border-border object-contain"
+        />
+      </div>
+    ) : document.content ? (
+      /\.md$/i.test(document.name) ? (
+        <MarkdownPreview
+          markdown={document.content}
+          title={document.name}
+          live
+        />
+      ) : (
+        <AgentFilePreview
+          file={{ name: document.name, contents: document.content }}
+        />
+      )
     ) : (
-      <AgentFilePreview
-        file={{ name: document.name, contents: document.content }}
-      />
+      <div className="flex flex-col items-center gap-3 p-6 text-sm text-muted-foreground">
+        <p>文档为空</p>
+        <Button type="button" variant="outline" size="sm" onClick={close}>
+          返回对话
+        </Button>
+      </div>
     )
-  ) : (
-    <div className="flex flex-col items-center gap-3 p-6 text-sm text-muted-foreground">
-      <p>文档为空</p>
-      <Button type="button" variant="outline" size="sm" onClick={close}>
-        返回对话
-      </Button>
-    </div>
-  )
   return (
     <Artifact role="region" aria-label="文件预览">
       <ArtifactHeader>

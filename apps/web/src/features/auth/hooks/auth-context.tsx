@@ -8,7 +8,12 @@ import {
   type ReactNode,
 } from "react"
 
-import { authApi, AuthError, type AuthUser, type Credentials } from "../api/auth-api"
+import {
+  authApi,
+  AuthError,
+  type AuthUser,
+  type Credentials,
+} from "../api/auth-api"
 import { onPageResume } from "@/lib/requests/page-resume"
 
 type AuthState = {

@@ -4,6 +4,8 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
+	"log/slog"
 	"strconv"
 	"strings"
 	"sync"
@@ -49,6 +51,7 @@ type runExecutor struct {
 	repository *repository.Store
 	runtime    agent_dto.RunRuntime
 	hub        *eventHub
+	traces     *traceHub
 	approvals  *approvalHub
 
 	// ctx 覆盖全部执行中的 Run，进程关闭时取消，使 Run 以 interrupted 收敛而不是被直接杀掉。
@@ -293,10 +296,88 @@ func (e *runExecutor) finishRun(ctx context.Context, sessionID, runID, assistant
 		_, err := tx.AgentRunEvent.Append(ctx, sessionID, runID, terminalEventType, eventPayload, now)
 		return err
 	})
-	if err == nil {
-		e.hub.Notify(sessionID)
+	if err != nil {
+		return err
 	}
-	return err
+	e.hub.Notify(sessionID)
+	e.finishRunSpans(ctx, sessionID, runID, acc, now)
+	return nil
+}
+
+// finishRunSpans 在 Run 终态写回后收敛根节点与仍为 running 的子 Span，并推送给 Trace 订阅者。
+// 根节点先收敛，它不会再被当作遗漏 end 的子 Span。
+// Trace 只用于观测：收敛失败仅记录日志，遗留行由下次启动的 FinishOrphanSpans 兜底。
+func (e *runExecutor) finishRunSpans(ctx context.Context, sessionID, runID int64, acc runAccumulator, endedAt time.Time) {
+	rootStatus, level := agent_domain.TraceStatusOK, agent_domain.TraceLevelDefault
+	switch acc.status {
+	case agent_domain.RunStatusFailed:
+		rootStatus, level = agent_domain.TraceStatusError, agent_domain.TraceLevelError
+	case agent_domain.RunStatusCancelled:
+		rootStatus = agent_domain.TraceStatusCancelled
+	case agent_domain.RunStatusInterrupted:
+		rootStatus, level = agent_domain.TraceStatusInterrupted, agent_domain.TraceLevelError
+	case agent_domain.RunStatusCompleted:
+		if acc.finishReason == "length" {
+			level = agent_domain.TraceLevelWarning
+		}
+	}
+	statusMessage := acc.fallbackText()
+	if acc.status == agent_domain.RunStatusCompleted && acc.finishReason == "length" {
+		statusMessage = "输出达到 maxTokens 上限被截断"
+	}
+	// A run that stays within its budget keeps its level; one over the configured threshold becomes a warning.
+	cost, err := e.repository.AgentTrace.RunCost(ctx, runID)
+	if err != nil {
+		slog.Warn("trace run cost failed", "runId", runID, "error", err)
+	}
+	settings, _, err := loadTraceSettings(ctx, e.repository)
+	if err != nil {
+		slog.Warn("trace settings load failed", "runId", runID, "error", err)
+	}
+	costExceeded := settings.RunCostWarning > 0 && cost > settings.RunCostWarning
+	if costExceeded && level == agent_domain.TraceLevelDefault {
+		level = agent_domain.TraceLevelWarning
+		statusMessage = fmt.Sprintf("本次执行成本 $%.4f 超过告警阈值 $%.4f", cost, settings.RunCostWarning)
+	}
+	usage := acc.usage
+	summary := fmt.Sprintf("%s · %d 次模型调用 · %d→%d tokens", acc.status, usage.ModelCalls,
+		usage.InputTokens+usage.CacheReadTokens+usage.CacheWriteTokens, usage.OutputTokens)
+	attrs := mustJSON(map[string]any{
+		"runStatus":     acc.status,
+		"finishReason":  acc.finishReason,
+		"errorCode":     acc.errorCode,
+		"level":         level,
+		"statusMessage": statusMessage,
+		"planMode":      acc.planMode,
+		"usage":         usage,
+		"costTotal":     cost,
+		"costWarning":   settings.RunCostWarning,
+		"costExceeded":  costExceeded,
+	})
+	roots, err := e.repository.AgentTrace.FinishRootSpan(ctx, runID, rootStatus, summary, attrs, endedAt)
+	if err != nil {
+		slog.Warn("finish trace root span failed", "runId", runID, "error", err)
+	}
+	spans, err := e.repository.AgentTrace.FinishRunningSpans(ctx, runID, runSpanStatus(acc.status), endedAt)
+	if err != nil {
+		slog.Warn("finish running trace spans failed", "runId", runID, "error", err)
+	}
+	for _, span := range append(roots, spans...) {
+		e.traces.Publish(sessionID, toTraceSpanResponse(span))
+	}
+}
+
+// runSpanStatus 给出 Run 终结时未结束 Span 的收敛状态。
+// Runtime 会在正常结束前上报所有 end，因此 completed 下仍在运行的 Span 只能是上报缺失，记为 interrupted。
+func runSpanStatus(runStatus string) string {
+	switch runStatus {
+	case agent_domain.RunStatusFailed:
+		return agent_domain.TraceStatusError
+	case agent_domain.RunStatusCancelled:
+		return agent_domain.TraceStatusCancelled
+	default:
+		return agent_domain.TraceStatusInterrupted
+	}
 }
 
 // terminalSSEEvent 将 Run 终态映射为对外公开的 SSE 事件名。

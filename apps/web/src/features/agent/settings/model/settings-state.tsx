@@ -8,7 +8,6 @@ import {
   type ReactNode,
 } from "react"
 import { settingsClient } from "../api/settings-client"
-import type { Plugin } from "../components/plugins/plugin-catalog"
 
 /** 统一异步动作的防重复、取消与卸载清理，业务反馈由调用页面负责。 */
 export const useSettingsAction = () => {
@@ -56,24 +55,12 @@ export const useSettingsAction = () => {
   return { pending, run, cancel }
 }
 
-const useSettingsState = (client: typeof settingsClient) => {
-  const [installations, setInstallations] = useState<
-    Record<string, { enabled: boolean }>
-  >({})
-  const [customPlugins, setCustomPlugins] = useState<Plugin[]>([])
-  return {
-    client,
-    installations,
-    setInstallations,
-    customPlugins,
-    setCustomPlugins,
-  }
-}
+const useSettingsState = (client: typeof settingsClient) => ({ client })
 const SettingsContext = createContext<ReturnType<
   typeof useSettingsState
 > | null>(null)
 
-/** 设置路由内共享插件与存储状态；模型配置由页面按需读取真实 API。 */
+/** 设置路由内共享存储客户端；插件与模型配置由页面按需读取真实 API。 */
 export function AgentSettingsProvider({
   children,
   client = settingsClient,
@@ -89,7 +76,7 @@ export function AgentSettingsProvider({
   )
 }
 
-/** 读取插件与存储设置状态。 */
+/** 读取存储设置客户端。 */
 export const useAgentSettings = () => {
   const state = useContext(SettingsContext)
   if (!state) throw new Error("Agent 设置需要在设置 Provider 内使用")

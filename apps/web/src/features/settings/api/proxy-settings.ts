@@ -6,10 +6,11 @@ export const PROXY_SERVICES = [
   { value: "push", label: "系统通知" },
   { value: "storage", label: "对象存储" },
   { value: "converter", label: "文件转换" },
+  { value: "plugins", label: "插件市场" },
 ] as const
 
 const proxySettingSchema = z.object({
-  service: z.enum(["qq", "gmail", "push", "storage", "converter"]),
+  service: z.enum(["qq", "gmail", "push", "storage", "converter", "plugins"]),
   configured: z.boolean(),
   address: z.string().max(2048),
   version: z.number().int().nonnegative(),

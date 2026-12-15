@@ -109,7 +109,8 @@ export class ProviderProbeService {
       input.checks.length > 4 ||
       new Set(input.checks).size !== input.checks.length ||
       input.checks.some(
-        (check) => !["generation", "streaming", "tools", "vision"].includes(check)
+        (check) =>
+          !["generation", "streaming", "tools", "vision"].includes(check)
       )
     ) {
       throw new TestFailure("INVALID_CONFIG")

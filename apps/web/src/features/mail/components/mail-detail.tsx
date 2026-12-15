@@ -1,4 +1,4 @@
-import { useEffect, useState, useRef, type CSSProperties } from "react"
+import { useEffect, useState, useRef } from "react"
 import { useNavigate } from "react-router"
 import { toast } from "sonner"
 import {
@@ -14,15 +14,10 @@ import { Button } from "@/components/ui/button"
 import { Skeleton } from "@/components/ui/skeleton"
 import { FileTypeIcon } from "@/components/shared/file-type-icon"
 import {
-  Sheet,
-  SheetContent,
-  SheetDescription,
-  SheetTitle,
-} from "@/components/ui/sheet"
-import {
-  SHEET_SHELL,
-  SHEET_FOOTER,
-} from "@/features/settings/components/sections/sheet-parts"
+  FloatingSheet,
+  FloatingSheetFooter,
+} from "@/components/shared/floating-sheet"
+import { SheetDescription, SheetTitle } from "@/components/ui/sheet"
 import { createTodo, useTodos } from "@/features/todos/model/store"
 import { formatMailTime } from "../model/model"
 import { MailBody } from "./mail-body"
@@ -120,226 +115,219 @@ export function MailDetail({
       })
   }
   return (
-    <Sheet
+    <FloatingSheet
       open={!!id}
       onOpenChange={(open) => {
         if (!open) onClose()
       }}
     >
-      <SheetContent
-        className={`${SHEET_SHELL} motion-reduce:data-ending-style:translate-x-0 motion-reduce:data-starting-style:translate-x-0`}
-        style={{ "--sheet-width": "760px" } as CSSProperties}
-        showCloseButton={false}
-      >
-        <div className="flex shrink-0 items-start justify-between gap-4 border-b px-5 py-4">
-          <div className="flex min-w-0 flex-col gap-2">
-            <SheetTitle>{detail?.subject || "邮件详情"}</SheetTitle>
-            <SheetDescription>
-              {detail ? `${detail.sender} · ${detail.address}` : " "}
-            </SheetDescription>
-          </div>
-          <Button
-            type="button"
-            size="icon-sm"
-            variant="ghost"
-            aria-label="关闭邮件"
-            onClick={onClose}
+      <div className="flex shrink-0 items-start justify-between gap-4 border-b px-5 py-4">
+        <div className="flex min-w-0 flex-col gap-2">
+          <SheetTitle>{detail?.subject || "邮件详情"}</SheetTitle>
+          <SheetDescription>
+            {detail ? `${detail.sender} · ${detail.address}` : " "}
+          </SheetDescription>
+        </div>
+        <Button
+          type="button"
+          size="icon-sm"
+          variant="ghost"
+          aria-label="关闭邮件"
+          onClick={onClose}
+        >
+          <XIcon aria-hidden="true" />
+        </Button>
+      </div>
+      <div className="flex min-h-0 flex-1 flex-col">
+        {status === "loading" ? (
+          <div
+            className="flex flex-col gap-3 p-5"
+            role="status"
+            aria-label="正在读取邮件"
           >
-            <XIcon aria-hidden="true" />
-          </Button>
-        </div>
-        <div className="flex min-h-0 flex-1 flex-col">
-          {status === "loading" ? (
-            <div
-              className="flex flex-col gap-3 p-5"
-              role="status"
-              aria-label="正在读取邮件"
-            >
-              {Array.from({ length: 8 }, (_, index) => (
-                <Skeleton key={index} className="h-5 w-full" />
-              ))}
-            </div>
-          ) : status === "error" ? (
-            <div className="p-5">
-              <Button
-                type="button"
-                size="sm"
-                variant="outline"
-                onClick={() => {
-                  setStatus("loading")
-                  setRetry((value) => value + 1)
-                }}
-              >
-                重试
-              </Button>
-            </div>
-          ) : (
-            detail && (
-              <article className="flex min-h-0 flex-1 flex-col gap-4 overflow-auto px-5 py-4">
-                <div className="flex shrink-0 flex-wrap items-center justify-between gap-3">
-                  <div className="flex items-center gap-2">
-                    <Badge variant="outline">
-                      {account && (
-                        <MailProviderIcon provider={account.provider} />
-                      )}
-                      {account?.name}
-                    </Badge>
-                    <span className="text-xs text-muted-foreground">
-                      {formatMailTime(detail.receivedAt)}
-                    </span>
-                  </div>
-                  <Button
-                    type="button"
-                    size="sm"
-                    variant="outline"
-                    aria-pressed={detail.starred}
-                    disabled={mail.busyIds.includes(detail.id)}
-                    onClick={async () => {
-                      const saved = await changeMailMessage(detail, {
-                        starred: !detail.starred,
-                      })
-                      if (saved)
-                        setDetail((current) =>
-                          current?.id === detail.id
-                            ? {
-                                ...current,
-                                ...saved,
-                                body: current.body,
-                                bodyHtml: current.bodyHtml,
-                                attachments: current.attachments,
-                              }
-                            : current
-                        )
-                    }}
-                  >
-                    <StarIcon aria-hidden="true" />
-                    {detail.starred ? "取消星标" : "添加星标"}
-                  </Button>
-                </div>
-                <MailBody
-                  key={detail.id}
-                  text={detail.body}
-                  html={detail.bodyHtml}
-                />
-                {detail.attachments.length > 0 && (
-                  <div className="flex shrink-0 flex-col gap-3 border-t pt-4">
-                    {detail.attachments.map((attachment) => (
-                      <div
-                        key={attachment.id}
-                        className="flex min-w-0 items-center justify-between gap-3"
-                      >
-                        <div className="flex min-w-0 items-center gap-2">
-                          <FileTypeIcon
-                            file={{
-                              name: attachment.name,
-                              type: attachment.contentType,
-                            }}
-                          />
-                          <span
-                            className="truncate text-sm"
-                            title={attachment.name}
-                          >
-                            {attachment.name}
-                          </span>
-                        </div>
-                        <Button
-                          type="button"
-                          disabled={downloading !== null}
-                          onClick={async () => {
-                            const controller = new AbortController()
-                            downloadController.current = controller
-                            setDownloading(attachment.id)
-                            try {
-                              const blob = await downloadMailAttachment(
-                                attachment.id,
-                                controller.signal
-                              )
-                              if (!controller.signal.aborted) {
-                                saveBlob(blob, attachment.name)
-                                toast.success("下载已开始")
-                              }
-                            } catch (error) {
-                              if (!controller.signal.aborted)
-                                toast.error(
-                                  error instanceof Error
-                                    ? error.message
-                                    : "附件下载失败，请重试"
-                                )
-                            } finally {
-                              if (!controller.signal.aborted)
-                                setDownloading(null)
-                            }
-                          }}
-                          size="sm"
-                          variant="outline"
-                        >
-                          <DownloadIcon aria-hidden="true" />
-                          {downloading === attachment.id ? "下载中" : "下载"}
-                        </Button>
-                      </div>
-                    ))}
-                  </div>
-                )}
-              </article>
-            )
-          )}
-        </div>
-        <div className={SHEET_FOOTER}>
-          <span className="mr-auto text-xs text-muted-foreground">
-            {account?.email}
-          </span>
-          {detail && status === "ready" && (
+            {Array.from({ length: 8 }, (_, index) => (
+              <Skeleton key={index} className="h-5 w-full" />
+            ))}
+          </div>
+        ) : status === "error" ? (
+          <div className="p-5">
             <Button
               type="button"
               size="sm"
               variant="outline"
-              disabled={mail.busyIds.includes(detail.id)}
-              onClick={async () => {
-                const saved = await changeMailMessage(detail, {
-                  archived: !detail.archived,
-                })
-                if (saved) {
-                  setDetail((current) =>
-                    current?.id === detail.id
-                      ? {
-                          ...current,
-                          ...saved,
-                          body: current.body,
-                          bodyHtml: current.bodyHtml,
-                          attachments: current.attachments,
-                        }
-                      : current
-                  )
-                  toast.success(detail.archived ? "已移回收件箱" : "邮件已归档")
-                }
+              onClick={() => {
+                setStatus("loading")
+                setRetry((value) => value + 1)
               }}
             >
-              {detail.archived ? (
-                <ArchiveRestoreIcon aria-hidden="true" />
-              ) : (
-                <ArchiveIcon aria-hidden="true" />
-              )}
-              {detail.archived ? "移回收件箱" : "归档"}
+              重试
             </Button>
-          )}
+          </div>
+        ) : (
+          detail && (
+            <article className="flex min-h-0 flex-1 flex-col gap-4 overflow-auto px-5 py-4">
+              <div className="flex shrink-0 flex-wrap items-center justify-between gap-3">
+                <div className="flex items-center gap-2">
+                  <Badge variant="outline">
+                    {account && (
+                      <MailProviderIcon provider={account.provider} />
+                    )}
+                    {account?.name}
+                  </Badge>
+                  <span className="text-xs text-muted-foreground">
+                    {formatMailTime(detail.receivedAt)}
+                  </span>
+                </div>
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="outline"
+                  aria-pressed={detail.starred}
+                  disabled={mail.busyIds.includes(detail.id)}
+                  onClick={async () => {
+                    const saved = await changeMailMessage(detail, {
+                      starred: !detail.starred,
+                    })
+                    if (saved)
+                      setDetail((current) =>
+                        current?.id === detail.id
+                          ? {
+                              ...current,
+                              ...saved,
+                              body: current.body,
+                              bodyHtml: current.bodyHtml,
+                              attachments: current.attachments,
+                            }
+                          : current
+                      )
+                  }}
+                >
+                  <StarIcon aria-hidden="true" />
+                  {detail.starred ? "取消星标" : "添加星标"}
+                </Button>
+              </div>
+              <MailBody
+                key={detail.id}
+                text={detail.body}
+                html={detail.bodyHtml}
+              />
+              {detail.attachments.length > 0 && (
+                <div className="flex shrink-0 flex-col gap-3 border-t pt-4">
+                  {detail.attachments.map((attachment) => (
+                    <div
+                      key={attachment.id}
+                      className="flex min-w-0 items-center justify-between gap-3"
+                    >
+                      <div className="flex min-w-0 items-center gap-2">
+                        <FileTypeIcon
+                          file={{
+                            name: attachment.name,
+                            type: attachment.contentType,
+                          }}
+                        />
+                        <span
+                          className="truncate text-sm"
+                          title={attachment.name}
+                        >
+                          {attachment.name}
+                        </span>
+                      </div>
+                      <Button
+                        type="button"
+                        disabled={downloading !== null}
+                        onClick={async () => {
+                          const controller = new AbortController()
+                          downloadController.current = controller
+                          setDownloading(attachment.id)
+                          try {
+                            const blob = await downloadMailAttachment(
+                              attachment.id,
+                              controller.signal
+                            )
+                            if (!controller.signal.aborted) {
+                              saveBlob(blob, attachment.name)
+                              toast.success("下载已开始")
+                            }
+                          } catch (error) {
+                            if (!controller.signal.aborted)
+                              toast.error(
+                                error instanceof Error
+                                  ? error.message
+                                  : "附件下载失败，请重试"
+                              )
+                          } finally {
+                            if (!controller.signal.aborted) setDownloading(null)
+                          }
+                        }}
+                        size="sm"
+                        variant="outline"
+                      >
+                        <DownloadIcon aria-hidden="true" />
+                        {downloading === attachment.id ? "下载中" : "下载"}
+                      </Button>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </article>
+          )
+        )}
+      </div>
+      <FloatingSheetFooter>
+        <span className="mr-auto text-xs text-muted-foreground">
+          {account?.email}
+        </span>
+        {detail && status === "ready" && (
           <Button
             type="button"
             size="sm"
-            onClick={() => void convertToTask()}
-            disabled={
-              !detail ||
-              todos.status !== "ready" ||
-              todos.busyIds.includes("task:create")
-            }
+            variant="outline"
+            disabled={mail.busyIds.includes(detail.id)}
+            onClick={async () => {
+              const saved = await changeMailMessage(detail, {
+                archived: !detail.archived,
+              })
+              if (saved) {
+                setDetail((current) =>
+                  current?.id === detail.id
+                    ? {
+                        ...current,
+                        ...saved,
+                        body: current.body,
+                        bodyHtml: current.bodyHtml,
+                        attachments: current.attachments,
+                      }
+                    : current
+                )
+                toast.success(detail.archived ? "已移回收件箱" : "邮件已归档")
+              }
+            }}
           >
-            <ListTodoIcon aria-hidden="true" />
-            {linkedTask ? "查看待办" : "转为待办"}
+            {detail.archived ? (
+              <ArchiveRestoreIcon aria-hidden="true" />
+            ) : (
+              <ArchiveIcon aria-hidden="true" />
+            )}
+            {detail.archived ? "移回收件箱" : "归档"}
           </Button>
-          <Button type="button" size="sm" variant="outline" onClick={onClose}>
-            关闭
-          </Button>
-        </div>
-      </SheetContent>
-    </Sheet>
+        )}
+        <Button
+          type="button"
+          size="sm"
+          onClick={() => void convertToTask()}
+          disabled={
+            !detail ||
+            todos.status !== "ready" ||
+            todos.busyIds.includes("task:create")
+          }
+        >
+          <ListTodoIcon aria-hidden="true" />
+          {linkedTask ? "查看待办" : "转为待办"}
+        </Button>
+        <Button type="button" size="sm" variant="outline" onClick={onClose}>
+          关闭
+        </Button>
+      </FloatingSheetFooter>
+    </FloatingSheet>
   )
 }

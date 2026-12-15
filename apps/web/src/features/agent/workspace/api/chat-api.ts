@@ -22,12 +22,20 @@ const messagePart = z.object({
   argsJson: z.string().optional(),
   output: z.string().optional(),
   isError: z.boolean().optional(),
-  status: z.enum(["preparing", "running", "completed", "error", "interrupted"]).optional(),
+  status: z
+    .enum(["preparing", "running", "completed", "error", "interrupted"])
+    .optional(),
 })
 
 const planStep = z.object({
   title: z.string(),
-  status: z.enum(["pending", "in_progress", "completed", "failed", "unreported"]),
+  status: z.enum([
+    "pending",
+    "in_progress",
+    "completed",
+    "failed",
+    "unreported",
+  ]),
 })
 
 /** 单次回复的用量：token 为全部模型调用累计，inputTokens 不含缓存；contextWindow 为 0 表示未知。 */
@@ -143,7 +151,14 @@ const streamEvent = z.object({
     .optional(),
 })
 
-const reasoningLevel = z.enum(["off", "minimal", "low", "medium", "high", "xhigh"])
+const reasoningLevel = z.enum([
+  "off",
+  "minimal",
+  "low",
+  "medium",
+  "high",
+  "xhigh",
+])
 const reasoningCapability = z.object({
   levels: z.array(reasoningLevel),
   defaultLevel: reasoningLevel,
@@ -187,6 +202,27 @@ const appSchema = z.object({
   ),
 })
 export type WorkbenchApp = z.infer<typeof appSchema>
+
+export const MENTION_KIND = { APP: "app", SKILL: "skill", MCP: "mcp" } as const
+export type MentionKind = (typeof MENTION_KIND)[keyof typeof MENTION_KIND]
+
+/** Classifies an @ candidate by ID: the server reserves the sk/mc namespaces for skills and MCP servers. */
+export function mentionKind(id: string): MentionKind {
+  if (/^sk[0-9a-f]{16}$/.test(id)) return MENTION_KIND.SKILL
+  if (/^mc[0-9a-f]{16}$/.test(id)) return MENTION_KIND.MCP
+  return MENTION_KIND.APP
+}
+const extensionSchema = z.object({
+  id: z.string().regex(/^(?:sk|mc)[0-9a-f]{16}$/),
+  kind: z.enum(["skill", "mcp"]),
+  name: z.string().min(1),
+  title: z.string().min(1),
+  description: z.string(),
+  source: z.string(),
+  actions: z.array(
+    z.object({ appMode: z.string().min(1), title: z.string().min(1) })
+  ),
+})
 
 export type ChatMessageAttachment = {
   kind: "file" | "page" | "app"
@@ -249,6 +285,22 @@ export const chatApi = {
   /** 加载登录用户可引用的工作台应用目录。 */
   apps: (signal: AbortSignal) =>
     request("/chat/apps", z.array(appSchema), signal),
+  /** 加载已安装且可用的技能与 MCP，映射为可 @ 引用的目录项；链接按 ID 唯一，用作引用键。 */
+  extensions: async (signal: AbortSignal): Promise<WorkbenchApp[]> =>
+    (await request("/chat/extensions", z.array(extensionSchema), signal)).map(
+      (item) => ({
+        id: item.id,
+        name: item.title,
+        href: `/agent/settings/plugins?ext=${item.id}`,
+        summary: item.description,
+        keywords: `${item.source} ${item.kind === "skill" ? "技能 skill" : "mcp"}`,
+        // Action titles name the skill or server, since tool calls show them without their app.
+        actions: item.actions.map((action) => ({
+          appMode: action.appMode,
+          title: `${item.title} · ${action.title}`,
+        })),
+      })
+    ),
   create: (
     clientRequestId: string,
     signal: AbortSignal,
@@ -263,7 +315,12 @@ export const chatApi = {
       }),
     }),
   /** Loads a cursor page scoped to the current archive filter and title search. */
-  list: (cursor: string, signal: AbortSignal, archived = false, search = "") => {
+  list: (
+    cursor: string,
+    signal: AbortSignal,
+    archived = false,
+    search = ""
+  ) => {
     const params = new URLSearchParams()
     if (cursor) params.set("cursor", cursor)
     if (archived) params.set("archived", "true")
@@ -276,13 +333,23 @@ export const chatApi = {
     )
   },
   archive: (sessionId: string, signal: AbortSignal) =>
-    request(`/sessions/${encodeURIComponent(sessionId)}/archive`, session, signal, {
-      method: "POST",
-    }),
+    request(
+      `/sessions/${encodeURIComponent(sessionId)}/archive`,
+      session,
+      signal,
+      {
+        method: "POST",
+      }
+    ),
   restore: (sessionId: string, signal: AbortSignal) =>
-    request(`/sessions/${encodeURIComponent(sessionId)}/restore`, session, signal, {
-      method: "POST",
-    }),
+    request(
+      `/sessions/${encodeURIComponent(sessionId)}/restore`,
+      session,
+      signal,
+      {
+        method: "POST",
+      }
+    ),
   remove: (sessionId: string, signal: AbortSignal) =>
     request(
       `/sessions/${encodeURIComponent(sessionId)}`,

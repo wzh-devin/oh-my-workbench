@@ -186,16 +186,25 @@ function StorageConnectionCard({
       <div className="flex min-w-0 flex-col gap-2">
         <div className="flex flex-wrap items-center gap-1.5">
           <Badge variant="outline" className="gap-1 font-mono font-normal">
-            <HardDriveIcon className="size-3 text-muted-foreground" aria-hidden="true" />
+            <HardDriveIcon
+              className="size-3 text-muted-foreground"
+              aria-hidden="true"
+            />
             <span className="max-w-36 truncate">{connection.bucket}</span>
           </Badge>
           {connection.prefix && (
             <Badge variant="secondary" className="gap-1 font-mono font-normal">
-              <FolderTreeIcon className="size-3 text-muted-foreground" aria-hidden="true" />
+              <FolderTreeIcon
+                className="size-3 text-muted-foreground"
+                aria-hidden="true"
+              />
               <span className="max-w-28 truncate">{connection.prefix}</span>
             </Badge>
           )}
-          <Badge variant="secondary" className="gap-1 font-normal text-muted-foreground">
+          <Badge
+            variant="secondary"
+            className="gap-1 font-normal text-muted-foreground"
+          >
             <GlobeIcon className="size-3" aria-hidden="true" />
             <span>
               {connection.addressingStyle === STORAGE_ADDRESSING_STYLE.VIRTUAL
@@ -228,7 +237,10 @@ function StorageConnectionCard({
                   transition={ICON_SWAP}
                   className="inline-flex"
                 >
-                  <CheckIcon className="size-3 text-foreground" aria-hidden="true" />
+                  <CheckIcon
+                    className="size-3 text-foreground"
+                    aria-hidden="true"
+                  />
                 </motion.span>
               ) : (
                 <motion.span
@@ -251,8 +263,13 @@ function StorageConnectionCard({
             role="alert"
             className="flex items-start gap-2 rounded-lg border border-destructive/25 bg-destructive/5 px-2.5 py-2 text-xs text-destructive"
           >
-            <AlertCircleIcon className="mt-0.5 size-3.5 shrink-0" aria-hidden="true" />
-            <span className="line-clamp-2 min-w-0 flex-1">{connection.error}</span>
+            <AlertCircleIcon
+              className="mt-0.5 size-3.5 shrink-0"
+              aria-hidden="true"
+            />
+            <span className="line-clamp-2 min-w-0 flex-1">
+              {connection.error}
+            </span>
           </div>
         )}
       </div>
@@ -261,7 +278,9 @@ function StorageConnectionCard({
       <div className="flex items-center justify-between gap-2 border-t border-border/60 pt-3">
         <span className="flex min-w-0 items-center gap-1.5 truncate text-xs text-muted-foreground tabular-nums">
           <ClockIcon className="size-3 shrink-0" aria-hidden="true" />
-          <span className="truncate">{formatDateTime(connection.lastSync)}</span>
+          <span className="truncate">
+            {formatDateTime(connection.lastSync)}
+          </span>
         </span>
         <div className="flex shrink-0 items-center gap-1">
           {onToggleLock && (
@@ -291,7 +310,11 @@ function StorageConnectionCard({
             variant="ghost"
             disabled={busy || syncing || isPaused}
             onClick={onRefresh}
-            aria-label={isError ? `重试连接：${connection.name}` : `同步连接：${connection.name}`}
+            aria-label={
+              isError
+                ? `重试连接：${connection.name}`
+                : `同步连接：${connection.name}`
+            }
           >
             <RefreshCwIcon
               className={cn("size-3", syncing && "animate-spin")}
@@ -305,7 +328,11 @@ function StorageConnectionCard({
             variant="ghost"
             disabled={busy}
             onClick={onToggle}
-            aria-label={isPaused ? `恢复连接：${connection.name}` : `暂停连接：${connection.name}`}
+            aria-label={
+              isPaused
+                ? `恢复连接：${connection.name}`
+                : `暂停连接：${connection.name}`
+            }
           >
             {isPaused ? (
               <PlayIcon className="size-3" aria-hidden="true" />
@@ -549,7 +576,7 @@ export function ConnectionsTable({
                   <button
                     type="button"
                     onClick={onAdd}
-                    className="group flex min-h-44 flex-col items-center justify-center gap-2 rounded-xl border border-dashed border-border bg-muted/20 p-4 text-muted-foreground transition-[color,background-color,border-color,scale] outline-none active:scale-[0.99] hover:border-foreground/30 hover:bg-muted/40 hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring motion-reduce:transition-none"
+                    className="group flex min-h-44 flex-col items-center justify-center gap-2 rounded-xl border border-dashed border-border bg-muted/20 p-4 text-muted-foreground transition-[color,background-color,border-color,scale] outline-none hover:border-foreground/30 hover:bg-muted/40 hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring active:scale-[0.99] motion-reduce:transition-none"
                   >
                     <span className="inline-flex size-9 items-center justify-center rounded-full border border-border bg-background transition-colors group-hover:border-foreground/25">
                       <PlusIcon className="size-4" aria-hidden="true" />

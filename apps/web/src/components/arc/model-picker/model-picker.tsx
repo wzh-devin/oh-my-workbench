@@ -118,7 +118,9 @@ function TriggerLabel({
         measuredKey.current !== null && measuredKey.current !== current
       measuredKey.current = current
       setSize({
-        width: Math.ceil(entry.borderBoxSize?.[0]?.inlineSize ?? node.offsetWidth),
+        width: Math.ceil(
+          entry.borderBoxSize?.[0]?.inlineSize ?? node.offsetWidth
+        ),
         animate,
       })
     })
@@ -158,10 +160,16 @@ function TriggerLabel({
                   }
             }
             transition={
-              reduced ? { duration: 0 } : { duration: duration.fast, ease: standard }
+              reduced
+                ? { duration: 0 }
+                : { duration: duration.fast, ease: standard }
             }
           >
-            <ProviderMark provider={provider} name={model.name} className="size-4" />
+            <ProviderMark
+              provider={provider}
+              name={model.name}
+              className="size-4"
+            />
           </motion.span>
         </AnimatePresence>
       </span>
@@ -194,7 +202,9 @@ function TriggerLabel({
                   }
             }
             transition={
-              reduced ? { duration: 0 } : { duration: duration.fast, ease: standard }
+              reduced
+                ? { duration: 0 }
+                : { duration: duration.fast, ease: standard }
             }
           >
             {renderText()}
@@ -264,7 +274,9 @@ function useGlide(reduced: boolean, resetKey?: string) {
       className={styles.highlight}
       aria-hidden="true"
       initial={false}
-      animate={box ? { y: box.top, height: box.height, opacity: 1 } : { opacity: 0 }}
+      animate={
+        box ? { y: box.top, height: box.height, opacity: 1 } : { opacity: 0 }
+      }
       transition={{
         default: box?.glide && !reduced ? settle : { duration: 0 },
         opacity: { duration: reduced ? 0 : duration.instant },
@@ -344,7 +356,12 @@ function MenuSurface({
           {...handlers}
         >
           <AutoHeight reduced={reduced}>
-            <div ref={containerRef} id={listId} className={styles.list} data-page={page}>
+            <div
+              ref={containerRef}
+              id={listId}
+              className={styles.list}
+              data-page={page}
+            >
               {highlight}
               {children}
             </div>
@@ -465,8 +482,9 @@ export function ModelPicker<TEffort extends string = string>({
       const target =
         page === "main"
           ? list?.querySelector<HTMLElement>(`[data-row="${from}"]`)
-          : list?.querySelector<HTMLElement>('[role="menuitemradio"][data-checked]') ??
-            list?.querySelector<HTMLElement>('[role="menuitemradio"]')
+          : (list?.querySelector<HTMLElement>(
+              '[role="menuitemradio"][data-checked]'
+            ) ?? list?.querySelector<HTMLElement>('[role="menuitemradio"]'))
       target?.focus({ preventScroll: false })
       target?.scrollIntoView({ block: "nearest" })
     })

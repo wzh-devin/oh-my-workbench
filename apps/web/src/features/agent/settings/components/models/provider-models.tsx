@@ -54,8 +54,7 @@ export function ProviderModels({
     [pickerSession, setPickerSession] = useState(0)
   const busy = workspace.saveAction.pending
   const inherited = workspace.provider.config.modelLimits as
-    | Record<string, number | null>
-    | undefined
+    Record<string, number | null> | undefined
   return (
     <section aria-label="模型配置" className="flex flex-col gap-3">
       <div className="flex flex-wrap items-center justify-between gap-3">
@@ -137,7 +136,7 @@ export function ProviderModels({
               workspace.testAction.pending && workspace.activeTest === row.key
             const isDefault = Boolean(
               row.original &&
-                state.preferences.defaultModelId === row.original.id
+              state.preferences.defaultModelId === row.original.id
             )
             const status = testing
               ? "测试中"
@@ -243,8 +242,7 @@ export function ProviderModels({
                       </Field>
                       {limitFields.map(({ key, label }) => {
                         const limits = row.input.config?.limits as
-                          | Record<string, unknown>
-                          | undefined
+                          Record<string, unknown> | undefined
                         const value = limits?.[key]
                         return (
                           <Field key={key}>

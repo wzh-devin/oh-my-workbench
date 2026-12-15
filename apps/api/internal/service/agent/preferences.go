@@ -59,7 +59,7 @@ func (s *Service) SavePreferences(ctx context.Context, input agent_req.SavePrefe
 		if err != nil {
 			return err
 		}
-		record, err := tx.SystemSetting.SaveAgentPreferences(ctx, value, input.Version)
+		record, err := tx.SystemSetting.SaveSystemValue(ctx, agent_domain.PreferencesKey, value, input.Version)
 		if err != nil {
 			return err
 		}

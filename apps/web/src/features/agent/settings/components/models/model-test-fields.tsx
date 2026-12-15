@@ -229,7 +229,9 @@ export function ModelTestFields({ id, state }: Props) {
             >
               <Alert variant="destructive">
                 <AlertCircleIcon aria-hidden="true" />
-                <AlertDescription>{failureMessages.join("；")}</AlertDescription>
+                <AlertDescription>
+                  {failureMessages.join("；")}
+                </AlertDescription>
               </Alert>
             </motion.div>
           )}

@@ -13,15 +13,16 @@ import (
 	"gorm.io/gorm/clause"
 )
 
-// SaveAgentPreferences 复用系统设置表的全局作用域；首次保存与并发修改均使用版本控制。
-func (r *SystemSettingRepository) SaveAgentPreferences(ctx context.Context, value []byte, version int) (SystemSetting, error) {
+// SaveSystemValue 以版本号保存系统作用域（user_id = 0）的一项 Agent 设置，如偏好与 Trace 告警阈值；
+// version 为 0 表示首次创建，版本不匹配返回 ErrConflict。
+func (r *SystemSettingRepository) SaveSystemValue(ctx context.Context, key string, value []byte, version int) (SystemSetting, error) {
 	now := time.Now().UTC()
 	if version == 0 {
-		record := SystemSetting{ID: idgen.Next(), UserID: 0, Key: agent_domain.PreferencesKey, Value: value, Version: 1, CreatedAt: now, UpdatedAt: now}
+		record := SystemSetting{ID: idgen.Next(), UserID: 0, Key: key, Value: value, Version: 1, CreatedAt: now, UpdatedAt: now}
 		return record, agentStorageError(r.db.WithContext(ctx).Create(&record).Error)
 	}
 	result := r.db.WithContext(ctx).Model(&SystemSetting{}).
-		Where("user_id = 0 AND key = ? AND version = ?", agent_domain.PreferencesKey, version).
+		Where("user_id = 0 AND key = ? AND version = ?", key, version).
 		Updates(map[string]any{"value": value, "version": version + 1, "updated_at": now})
 	if result.Error != nil {
 		return SystemSetting{}, result.Error
@@ -29,7 +30,7 @@ func (r *SystemSettingRepository) SaveAgentPreferences(ctx context.Context, valu
 	if result.RowsAffected != 1 {
 		return SystemSetting{}, agent_domain.ErrConflict
 	}
-	return r.Get(ctx, 0, agent_domain.PreferencesKey)
+	return r.Get(ctx, 0, key)
 }
 
 // ClearAgentDefaultModel 在模型删除事务内执行；锁顺序始终为服务商、模型、偏好。
@@ -57,6 +58,6 @@ func (r *SystemSettingRepository) ClearAgentDefaultModel(ctx context.Context, id
 	if err != nil {
 		return err
 	}
-	_, err = r.SaveAgentPreferences(ctx, raw, record.Version)
+	_, err = r.SaveSystemValue(ctx, agent_domain.PreferencesKey, raw, record.Version)
 	return err
 }
