@@ -157,6 +157,13 @@ func (e *runExecutor) recoverRuns(ctx context.Context) error {
 	if len(runs) > 0 {
 		slog.Info("recovered orphaned agent runs", "count", len(runs))
 	}
+	// Runs are terminal now; close spans a crashed process left running under them.
+	spans, err := e.repository.AgentTrace.FinishOrphanSpans(ctx)
+	if err != nil {
+		slog.Warn("recover orphaned trace spans failed", "error", err)
+	} else if spans > 0 {
+		slog.Info("recovered orphaned trace spans", "count", spans)
+	}
 	return nil
 }
 
@@ -178,6 +185,7 @@ func newRunExecutor(repos *repository.Store, runtime agent_dto.RunRuntime) *runE
 		repository: repos,
 		runtime:    runtime,
 		hub:        newEventHub(),
+		traces:     newTraceHub(),
 		approvals:  newApprovalHub(),
 		ctx:        ctx,
 		stop:       stop,

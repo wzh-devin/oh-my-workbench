@@ -113,6 +113,28 @@ type RunInput struct {
 	AcquireSandbox func(ctx context.Context, workspaceID, rootKey string) (baseURL, token string, err error)
 	// RequestApproval 在 Node Runtime 执行高危工具前通过双向 gRPC 控制帧挂起等待用户审批。
 	RequestApproval func(ctx context.Context, approvalID, toolCallID, toolName, argsJSON string) (approved bool, reason string, err error)
+	// RecordTraceSpan 接收 Runtime 旁路上报的执行追踪节点；内部错误不得中断主 Run。
+	RecordTraceSpan func(ctx context.Context, span TraceSpanEvent)
+}
+
+// TraceSpanEvent 承载一次来自 Runtime 控制帧的结构化 Trace Span 数据。
+type TraceSpanEvent struct {
+	SpanID           string
+	ParentSpanID     string
+	Phase            string
+	TurnIndex        int
+	Lane             string
+	Kind             string
+	Name             string
+	Status           string
+	StartedAtUnixMs  int64
+	EndedAtUnixMs    int64
+	TTFTMs           int64
+	Summary          string
+	AttrsJSON        []byte
+	PayloadJSON      []byte
+	SystemPromptJSON []byte
+	ToolSchemasJSON  []byte
 }
 
 type RunEvent struct {

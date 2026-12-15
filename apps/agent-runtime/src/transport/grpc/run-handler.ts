@@ -315,6 +315,47 @@ export function createRunHandlers(runtime: AgentRuntime): RunRuntimeHandlers {
                 },
                 signal
               )
+            /** 单向旁路控制帧：上报执行 Trace Span，发送失败静默忽略，绝不阻断 Run。 */
+            input.emitTraceSpan = (span) => {
+              if (signal.aborted || call.cancelled) return
+              const encode = (value: unknown): Buffer | undefined =>
+                value === undefined
+                  ? undefined
+                  : Buffer.from(JSON.stringify(value), "utf-8")
+              void writeEvent(
+                call,
+                {
+                  schemaVersion: RUN_EVENT_SCHEMA_VERSION,
+                  runId: input.runId,
+                  runtimeSeq: "0",
+                  traceSpan: {
+                    spanId: span.spanId,
+                    parentSpanId: span.parentSpanId ?? "",
+                    phase: span.phase,
+                    turnIndex: span.turnIndex,
+                    lane: span.lane,
+                    kind: span.kind,
+                    name: span.name,
+                    status: span.status,
+                    startedAtUnixMs: String(span.startedAtUnixMs),
+                    endedAtUnixMs: String(span.endedAtUnixMs ?? 0),
+                    ttftMs: String(span.ttftMs ?? 0),
+                    summary: span.summary ?? "",
+                    attrsJson: encode(span.attrs),
+                    payloadJson: encode(span.payload),
+                    systemPromptJson:
+                      span.systemPrompt !== undefined
+                        ? encode(span.systemPrompt)
+                        : undefined,
+                    toolSchemasJson:
+                      span.toolSchemas !== undefined
+                        ? encode(span.toolSchemas)
+                        : undefined,
+                  },
+                },
+                signal
+              ).catch(() => {})
+            }
             /** 应用、技能与 MCP 的调用共用这条通道，独立于工作区，不申请沙箱和工作区授权。 */
             const invoke: ActionInvoker = async (
               toolCallId,

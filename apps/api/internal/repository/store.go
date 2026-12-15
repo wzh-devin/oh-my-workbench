@@ -13,6 +13,7 @@ type Store struct {
 	AgentMessage         AgentMessageRepository
 	AgentRun             AgentRunRepository
 	AgentRunEvent        AgentRunEventRepository
+	AgentTrace           AgentTraceRepository
 	AgentPluginSource    AgentPluginSourceRepository
 	AgentPluginInstall   AgentPluginInstallRepository
 	AgentMCPConnection   AgentMCPConnectionRepository
@@ -68,6 +69,7 @@ func New(db *gorm.DB, rdb *redis.Client) *Store {
 	s.AgentMessage = AgentMessageRepository{s}
 	s.AgentRun = AgentRunRepository{s}
 	s.AgentRunEvent = AgentRunEventRepository{s}
+	s.AgentTrace = AgentTraceRepository{s}
 	s.AssetAccess = AssetAccessRepository{s}
 	s.AssetBlob = AssetBlobRepository{s}
 	s.AssetConnection = AssetConnectionRepository{s}

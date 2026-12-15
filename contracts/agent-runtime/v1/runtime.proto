@@ -233,6 +233,8 @@ message RuntimeEvent {
       AppToolRequest app_tool_request = 17;
       // Control frame (runtime_seq 0): the Runtime moved the session's compaction checkpoint.
       ContextCheckpoint checkpoint = 18;
+      // Control frame (runtime_seq 0): structured execution trace span for observability.
+      TraceSpanEvent trace_span = 19;
   }
 }
 
@@ -320,4 +322,25 @@ message ToolApprovalDecision {
   string approval_id = 1;
   bool approved = 2;
   string reason = 3;
+}
+
+// Structured execution trace span emitted out-of-band (runtime_seq 0).
+// Must never contain raw API keys, tokens, or authentication headers.
+message TraceSpanEvent {
+  string span_id = 1;
+  string parent_span_id = 2;
+  string phase = 3; // "start" | "update" | "end"
+  int32 turn_index = 4;
+  string lane = 5;  // "input" | "model" | "tool" | "control"
+  string kind = 6;
+  string name = 7;
+  string status = 8; // "running" | "ok" | "error" | "cancelled"
+  int64 started_at_unix_ms = 9;
+  int64 ended_at_unix_ms = 10;
+  int64 ttft_ms = 11;
+  string summary = 12;
+  bytes attrs_json = 13;
+  bytes payload_json = 14;
+  bytes system_prompt_json = 15;
+  bytes tool_schemas_json = 16;
 }

@@ -1764,6 +1764,7 @@ type RuntimeEvent struct {
 	//	*RuntimeEvent_PlanStepUpdate
 	//	*RuntimeEvent_AppToolRequest
 	//	*RuntimeEvent_Checkpoint
+	//	*RuntimeEvent_TraceSpan
 	Payload       isRuntimeEvent_Payload `protobuf_oneof:"payload"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
@@ -1962,6 +1963,15 @@ func (x *RuntimeEvent) GetCheckpoint() *ContextCheckpoint {
 	return nil
 }
 
+func (x *RuntimeEvent) GetTraceSpan() *TraceSpanEvent {
+	if x != nil {
+		if x, ok := x.Payload.(*RuntimeEvent_TraceSpan); ok {
+			return x.TraceSpan
+		}
+	}
+	return nil
+}
+
 type isRuntimeEvent_Payload interface {
 	isRuntimeEvent_Payload()
 }
@@ -2027,6 +2037,11 @@ type RuntimeEvent_Checkpoint struct {
 	Checkpoint *ContextCheckpoint `protobuf:"bytes,18,opt,name=checkpoint,proto3,oneof"`
 }
 
+type RuntimeEvent_TraceSpan struct {
+	// Control frame (runtime_seq 0): structured execution trace span for observability.
+	TraceSpan *TraceSpanEvent `protobuf:"bytes,19,opt,name=trace_span,json=traceSpan,proto3,oneof"`
+}
+
 func (*RuntimeEvent_Started) isRuntimeEvent_Payload() {}
 
 func (*RuntimeEvent_TextDelta) isRuntimeEvent_Payload() {}
@@ -2056,6 +2071,8 @@ func (*RuntimeEvent_PlanStepUpdate) isRuntimeEvent_Payload() {}
 func (*RuntimeEvent_AppToolRequest) isRuntimeEvent_Payload() {}
 
 func (*RuntimeEvent_Checkpoint) isRuntimeEvent_Payload() {}
+
+func (*RuntimeEvent_TraceSpan) isRuntimeEvent_Payload() {}
 
 type RunStarted struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
@@ -2940,6 +2957,172 @@ func (x *ToolApprovalDecision) GetReason() string {
 	return ""
 }
 
+// Structured execution trace span emitted out-of-band (runtime_seq 0).
+// Must never contain raw API keys, tokens, or authentication headers.
+type TraceSpanEvent struct {
+	state            protoimpl.MessageState `protogen:"open.v1"`
+	SpanId           string                 `protobuf:"bytes,1,opt,name=span_id,json=spanId,proto3" json:"span_id,omitempty"`
+	ParentSpanId     string                 `protobuf:"bytes,2,opt,name=parent_span_id,json=parentSpanId,proto3" json:"parent_span_id,omitempty"`
+	Phase            string                 `protobuf:"bytes,3,opt,name=phase,proto3" json:"phase,omitempty"` // "start" | "update" | "end"
+	TurnIndex        int32                  `protobuf:"varint,4,opt,name=turn_index,json=turnIndex,proto3" json:"turn_index,omitempty"`
+	Lane             string                 `protobuf:"bytes,5,opt,name=lane,proto3" json:"lane,omitempty"` // "input" | "model" | "tool" | "control"
+	Kind             string                 `protobuf:"bytes,6,opt,name=kind,proto3" json:"kind,omitempty"`
+	Name             string                 `protobuf:"bytes,7,opt,name=name,proto3" json:"name,omitempty"`
+	Status           string                 `protobuf:"bytes,8,opt,name=status,proto3" json:"status,omitempty"` // "running" | "ok" | "error" | "cancelled"
+	StartedAtUnixMs  int64                  `protobuf:"varint,9,opt,name=started_at_unix_ms,json=startedAtUnixMs,proto3" json:"started_at_unix_ms,omitempty"`
+	EndedAtUnixMs    int64                  `protobuf:"varint,10,opt,name=ended_at_unix_ms,json=endedAtUnixMs,proto3" json:"ended_at_unix_ms,omitempty"`
+	TtftMs           int64                  `protobuf:"varint,11,opt,name=ttft_ms,json=ttftMs,proto3" json:"ttft_ms,omitempty"`
+	Summary          string                 `protobuf:"bytes,12,opt,name=summary,proto3" json:"summary,omitempty"`
+	AttrsJson        []byte                 `protobuf:"bytes,13,opt,name=attrs_json,json=attrsJson,proto3" json:"attrs_json,omitempty"`
+	PayloadJson      []byte                 `protobuf:"bytes,14,opt,name=payload_json,json=payloadJson,proto3" json:"payload_json,omitempty"`
+	SystemPromptJson []byte                 `protobuf:"bytes,15,opt,name=system_prompt_json,json=systemPromptJson,proto3" json:"system_prompt_json,omitempty"`
+	ToolSchemasJson  []byte                 `protobuf:"bytes,16,opt,name=tool_schemas_json,json=toolSchemasJson,proto3" json:"tool_schemas_json,omitempty"`
+	unknownFields    protoimpl.UnknownFields
+	sizeCache        protoimpl.SizeCache
+}
+
+func (x *TraceSpanEvent) Reset() {
+	*x = TraceSpanEvent{}
+	mi := &file_runtime_proto_msgTypes[39]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *TraceSpanEvent) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*TraceSpanEvent) ProtoMessage() {}
+
+func (x *TraceSpanEvent) ProtoReflect() protoreflect.Message {
+	mi := &file_runtime_proto_msgTypes[39]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use TraceSpanEvent.ProtoReflect.Descriptor instead.
+func (*TraceSpanEvent) Descriptor() ([]byte, []int) {
+	return file_runtime_proto_rawDescGZIP(), []int{39}
+}
+
+func (x *TraceSpanEvent) GetSpanId() string {
+	if x != nil {
+		return x.SpanId
+	}
+	return ""
+}
+
+func (x *TraceSpanEvent) GetParentSpanId() string {
+	if x != nil {
+		return x.ParentSpanId
+	}
+	return ""
+}
+
+func (x *TraceSpanEvent) GetPhase() string {
+	if x != nil {
+		return x.Phase
+	}
+	return ""
+}
+
+func (x *TraceSpanEvent) GetTurnIndex() int32 {
+	if x != nil {
+		return x.TurnIndex
+	}
+	return 0
+}
+
+func (x *TraceSpanEvent) GetLane() string {
+	if x != nil {
+		return x.Lane
+	}
+	return ""
+}
+
+func (x *TraceSpanEvent) GetKind() string {
+	if x != nil {
+		return x.Kind
+	}
+	return ""
+}
+
+func (x *TraceSpanEvent) GetName() string {
+	if x != nil {
+		return x.Name
+	}
+	return ""
+}
+
+func (x *TraceSpanEvent) GetStatus() string {
+	if x != nil {
+		return x.Status
+	}
+	return ""
+}
+
+func (x *TraceSpanEvent) GetStartedAtUnixMs() int64 {
+	if x != nil {
+		return x.StartedAtUnixMs
+	}
+	return 0
+}
+
+func (x *TraceSpanEvent) GetEndedAtUnixMs() int64 {
+	if x != nil {
+		return x.EndedAtUnixMs
+	}
+	return 0
+}
+
+func (x *TraceSpanEvent) GetTtftMs() int64 {
+	if x != nil {
+		return x.TtftMs
+	}
+	return 0
+}
+
+func (x *TraceSpanEvent) GetSummary() string {
+	if x != nil {
+		return x.Summary
+	}
+	return ""
+}
+
+func (x *TraceSpanEvent) GetAttrsJson() []byte {
+	if x != nil {
+		return x.AttrsJson
+	}
+	return nil
+}
+
+func (x *TraceSpanEvent) GetPayloadJson() []byte {
+	if x != nil {
+		return x.PayloadJson
+	}
+	return nil
+}
+
+func (x *TraceSpanEvent) GetSystemPromptJson() []byte {
+	if x != nil {
+		return x.SystemPromptJson
+	}
+	return nil
+}
+
+func (x *TraceSpanEvent) GetToolSchemasJson() []byte {
+	if x != nil {
+		return x.ToolSchemasJson
+	}
+	return nil
+}
+
 var File_runtime_proto protoreflect.FileDescriptor
 
 const file_runtime_proto_rawDesc = "" +
@@ -3097,7 +3280,7 @@ const file_runtime_proto_rawDesc = "" +
 	"\vtool_status\x18\t \x01(\tR\n" +
 	"toolStatus\x12\x15\n" +
 	"\x06app_id\x18\n" +
-	" \x01(\tR\x05appId\"\xa0\t\n" +
+	" \x01(\tR\x05appId\"\xe5\t\n" +
 	"\fRuntimeEvent\x12%\n" +
 	"\x0eschema_version\x18\x01 \x01(\x05R\rschemaVersion\x12\x15\n" +
 	"\x06run_id\x18\x02 \x01(\tR\x05runId\x12\x1f\n" +
@@ -3124,7 +3307,9 @@ const file_runtime_proto_rawDesc = "" +
 	"\x10app_tool_request\x18\x11 \x01(\v2\".workbench.agent.v1.AppToolRequestH\x00R\x0eappToolRequest\x12G\n" +
 	"\n" +
 	"checkpoint\x18\x12 \x01(\v2%.workbench.agent.v1.ContextCheckpointH\x00R\n" +
-	"checkpointB\t\n" +
+	"checkpoint\x12C\n" +
+	"\n" +
+	"trace_span\x18\x13 \x01(\v2\".workbench.agent.v1.TraceSpanEventH\x00R\ttraceSpanB\t\n" +
 	"\apayload\"\f\n" +
 	"\n" +
 	"RunStarted\"A\n" +
@@ -3188,7 +3373,27 @@ const file_runtime_proto_rawDesc = "" +
 	"\vapproval_id\x18\x01 \x01(\tR\n" +
 	"approvalId\x12\x1a\n" +
 	"\bapproved\x18\x02 \x01(\bR\bapproved\x12\x16\n" +
-	"\x06reason\x18\x03 \x01(\tR\x06reason2\xe2\x02\n" +
+	"\x06reason\x18\x03 \x01(\tR\x06reason\"\xfd\x03\n" +
+	"\x0eTraceSpanEvent\x12\x17\n" +
+	"\aspan_id\x18\x01 \x01(\tR\x06spanId\x12$\n" +
+	"\x0eparent_span_id\x18\x02 \x01(\tR\fparentSpanId\x12\x14\n" +
+	"\x05phase\x18\x03 \x01(\tR\x05phase\x12\x1d\n" +
+	"\n" +
+	"turn_index\x18\x04 \x01(\x05R\tturnIndex\x12\x12\n" +
+	"\x04lane\x18\x05 \x01(\tR\x04lane\x12\x12\n" +
+	"\x04kind\x18\x06 \x01(\tR\x04kind\x12\x12\n" +
+	"\x04name\x18\a \x01(\tR\x04name\x12\x16\n" +
+	"\x06status\x18\b \x01(\tR\x06status\x12+\n" +
+	"\x12started_at_unix_ms\x18\t \x01(\x03R\x0fstartedAtUnixMs\x12'\n" +
+	"\x10ended_at_unix_ms\x18\n" +
+	" \x01(\x03R\rendedAtUnixMs\x12\x17\n" +
+	"\attft_ms\x18\v \x01(\x03R\x06ttftMs\x12\x18\n" +
+	"\asummary\x18\f \x01(\tR\asummary\x12\x1d\n" +
+	"\n" +
+	"attrs_json\x18\r \x01(\fR\tattrsJson\x12!\n" +
+	"\fpayload_json\x18\x0e \x01(\fR\vpayloadJson\x12,\n" +
+	"\x12system_prompt_json\x18\x0f \x01(\fR\x10systemPromptJson\x12*\n" +
+	"\x11tool_schemas_json\x18\x10 \x01(\fR\x0ftoolSchemasJson2\xe2\x02\n" +
 	"\fModelRuntime\x12O\n" +
 	"\x06Health\x12!.workbench.agent.v1.HealthRequest\x1a\".workbench.agent.v1.HealthResponse\x12W\n" +
 	"\n" +
@@ -3214,7 +3419,7 @@ func file_runtime_proto_rawDescGZIP() []byte {
 	return file_runtime_proto_rawDescData
 }
 
-var file_runtime_proto_msgTypes = make([]protoimpl.MessageInfo, 39)
+var file_runtime_proto_msgTypes = make([]protoimpl.MessageInfo, 40)
 var file_runtime_proto_goTypes = []any{
 	(*HealthRequest)(nil),        // 0: workbench.agent.v1.HealthRequest
 	(*HealthResponse)(nil),       // 1: workbench.agent.v1.HealthResponse
@@ -3255,6 +3460,7 @@ var file_runtime_proto_goTypes = []any{
 	(*RunToolEnd)(nil),           // 36: workbench.agent.v1.RunToolEnd
 	(*ToolApprovalRequest)(nil),  // 37: workbench.agent.v1.ToolApprovalRequest
 	(*ToolApprovalDecision)(nil), // 38: workbench.agent.v1.ToolApprovalDecision
+	(*TraceSpanEvent)(nil),       // 39: workbench.agent.v1.TraceSpanEvent
 }
 var file_runtime_proto_depIdxs = []int32{
 	2,  // 0: workbench.agent.v1.ModelSnapshot.provider:type_name -> workbench.agent.v1.ProviderSnapshot
@@ -3289,25 +3495,26 @@ var file_runtime_proto_depIdxs = []int32{
 	34, // 29: workbench.agent.v1.RuntimeEvent.plan_step_update:type_name -> workbench.agent.v1.RunPlanStepUpdate
 	14, // 30: workbench.agent.v1.RuntimeEvent.app_tool_request:type_name -> workbench.agent.v1.AppToolRequest
 	19, // 31: workbench.agent.v1.RuntimeEvent.checkpoint:type_name -> workbench.agent.v1.ContextCheckpoint
-	0,  // 32: workbench.agent.v1.ModelRuntime.Health:input_type -> workbench.agent.v1.HealthRequest
-	2,  // 33: workbench.agent.v1.ModelRuntime.ListModels:input_type -> workbench.agent.v1.ProviderSnapshot
-	2,  // 34: workbench.agent.v1.ModelRuntime.TestProvider:input_type -> workbench.agent.v1.ProviderSnapshot
-	3,  // 35: workbench.agent.v1.ModelRuntime.TestModel:input_type -> workbench.agent.v1.ModelSnapshot
-	8,  // 36: workbench.agent.v1.RunRuntime.ExecuteRun:input_type -> workbench.agent.v1.RunClientMessage
-	8,  // 37: workbench.agent.v1.RunRuntime.ExecutePlan:input_type -> workbench.agent.v1.RunClientMessage
-	30, // 38: workbench.agent.v1.RunRuntime.CancelRun:input_type -> workbench.agent.v1.CancelRunRequest
-	1,  // 39: workbench.agent.v1.ModelRuntime.Health:output_type -> workbench.agent.v1.HealthResponse
-	5,  // 40: workbench.agent.v1.ModelRuntime.ListModels:output_type -> workbench.agent.v1.CatalogResponse
-	7,  // 41: workbench.agent.v1.ModelRuntime.TestProvider:output_type -> workbench.agent.v1.TestResponse
-	7,  // 42: workbench.agent.v1.ModelRuntime.TestModel:output_type -> workbench.agent.v1.TestResponse
-	22, // 43: workbench.agent.v1.RunRuntime.ExecuteRun:output_type -> workbench.agent.v1.RuntimeEvent
-	22, // 44: workbench.agent.v1.RunRuntime.ExecutePlan:output_type -> workbench.agent.v1.RuntimeEvent
-	31, // 45: workbench.agent.v1.RunRuntime.CancelRun:output_type -> workbench.agent.v1.CancelRunResponse
-	39, // [39:46] is the sub-list for method output_type
-	32, // [32:39] is the sub-list for method input_type
-	32, // [32:32] is the sub-list for extension type_name
-	32, // [32:32] is the sub-list for extension extendee
-	0,  // [0:32] is the sub-list for field type_name
+	39, // 32: workbench.agent.v1.RuntimeEvent.trace_span:type_name -> workbench.agent.v1.TraceSpanEvent
+	0,  // 33: workbench.agent.v1.ModelRuntime.Health:input_type -> workbench.agent.v1.HealthRequest
+	2,  // 34: workbench.agent.v1.ModelRuntime.ListModels:input_type -> workbench.agent.v1.ProviderSnapshot
+	2,  // 35: workbench.agent.v1.ModelRuntime.TestProvider:input_type -> workbench.agent.v1.ProviderSnapshot
+	3,  // 36: workbench.agent.v1.ModelRuntime.TestModel:input_type -> workbench.agent.v1.ModelSnapshot
+	8,  // 37: workbench.agent.v1.RunRuntime.ExecuteRun:input_type -> workbench.agent.v1.RunClientMessage
+	8,  // 38: workbench.agent.v1.RunRuntime.ExecutePlan:input_type -> workbench.agent.v1.RunClientMessage
+	30, // 39: workbench.agent.v1.RunRuntime.CancelRun:input_type -> workbench.agent.v1.CancelRunRequest
+	1,  // 40: workbench.agent.v1.ModelRuntime.Health:output_type -> workbench.agent.v1.HealthResponse
+	5,  // 41: workbench.agent.v1.ModelRuntime.ListModels:output_type -> workbench.agent.v1.CatalogResponse
+	7,  // 42: workbench.agent.v1.ModelRuntime.TestProvider:output_type -> workbench.agent.v1.TestResponse
+	7,  // 43: workbench.agent.v1.ModelRuntime.TestModel:output_type -> workbench.agent.v1.TestResponse
+	22, // 44: workbench.agent.v1.RunRuntime.ExecuteRun:output_type -> workbench.agent.v1.RuntimeEvent
+	22, // 45: workbench.agent.v1.RunRuntime.ExecutePlan:output_type -> workbench.agent.v1.RuntimeEvent
+	31, // 46: workbench.agent.v1.RunRuntime.CancelRun:output_type -> workbench.agent.v1.CancelRunResponse
+	40, // [40:47] is the sub-list for method output_type
+	33, // [33:40] is the sub-list for method input_type
+	33, // [33:33] is the sub-list for extension type_name
+	33, // [33:33] is the sub-list for extension extendee
+	0,  // [0:33] is the sub-list for field type_name
 }
 
 func init() { file_runtime_proto_init() }
@@ -3337,6 +3544,7 @@ func file_runtime_proto_init() {
 		(*RuntimeEvent_PlanStepUpdate)(nil),
 		(*RuntimeEvent_AppToolRequest)(nil),
 		(*RuntimeEvent_Checkpoint)(nil),
+		(*RuntimeEvent_TraceSpan)(nil),
 	}
 	type x struct{}
 	out := protoimpl.TypeBuilder{
@@ -3344,7 +3552,7 @@ func file_runtime_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_runtime_proto_rawDesc), len(file_runtime_proto_rawDesc)),
 			NumEnums:      0,
-			NumMessages:   39,
+			NumMessages:   40,
 			NumExtensions: 0,
 			NumServices:   2,
 		},

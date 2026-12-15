@@ -100,6 +100,15 @@ function maskable(message: AgentMessage): boolean {
   )
 }
 
+/** 一次压缩的估算报告：触发原因、阈值与压缩前后的上下文 token（与触发判断使用同一估算口径）。 */
+export type CompactionReport = {
+  trigger: "mask" | "summary" | "truncated" | "overflow"
+  window: number
+  thresholdTokens: number
+  beforeTokens: number
+  afterTokens: number
+}
+
 export type CompactorOptions = {
   model: Model<Api>
   /** 系统提示与工具定义的估算开销。 */
@@ -141,6 +150,8 @@ export class ContextCompactor {
   /** 本次 Run 中位于该下标之前的工具结果已被遮蔽（相对 Run 起点）。 */
   private masked = 0
   private recovered = false
+  /** 最近一次真正改动上下文的压缩报告；Trace 读取后清空，未压缩时为 undefined。 */
+  report: CompactionReport | undefined
 
   constructor(options: CompactorOptions) {
     this.options = options
@@ -173,6 +184,8 @@ export class ContextCompactor {
         this.options.lastContextTokens + promptTokens
       )
     }
+    const beforeTokens = projected
+    let trigger: CompactionReport["trigger"] = "mask"
     if (this.window > 0 && projected > MASK_TRIGGER * this.window) {
       const older = this.olderTurns(turns, next)
       let savings = 0
@@ -190,12 +203,31 @@ export class ContextCompactor {
       (this.window > 0 && projected > SUMMARY_TRIGGER * this.window) ||
       this.options.historyTruncated
     ) {
-      await this.summarizeTurns(
-        turns,
-        this.olderTurns(turns, next),
-        next,
-        signal
+      if (
+        await this.summarizeTurns(
+          turns,
+          this.olderTurns(turns, next),
+          next,
+          signal
+        )
       )
+        trigger = this.options.historyTruncated ? "truncated" : "summary"
+    }
+    if (
+      next.maskSeq !== this.checkpoint.maskSeq ||
+      next.summarySeq !== this.checkpoint.summarySeq
+    ) {
+      // Re-estimate what the next request will carry: summarized turns are gone, masked turns shrink.
+      this.report = {
+        trigger,
+        window: this.window,
+        thresholdTokens: Math.round(
+          (trigger === "mask" ? MASK_TRIGGER : SUMMARY_TRIGGER) * this.window
+        ),
+        beforeTokens,
+        afterTokens:
+          this.estimateHistory(groupTurns(this.history), next) + promptTokens,
+      }
     }
     await this.commit(next, "prepare")
   }
@@ -230,15 +262,36 @@ export class ContextCompactor {
         let projected = this.lastCallTokens
         for (const message of run.slice(last + 1))
           projected += estimateMessage(message)
+        const beforeTokens = projected
+        let trigger: CompactionReport["trigger"] | undefined
         if (projected > MASK_TRIGGER * this.window) {
-          projected -= this.maskRun(
+          const savings = this.maskRun(
             run,
             KEEP_TOOL_RESULTS,
             MIN_SAVINGS * this.window
           )
+          projected -= savings
+          if (savings > 0) trigger = "mask"
         }
-        if (projected > SUMMARY_TRIGGER * this.window)
-          await this.summarizeAll(signal)
+        if (
+          projected > SUMMARY_TRIGGER * this.window &&
+          (await this.summarizeAll(signal))
+        ) {
+          trigger = "summary"
+          projected = this.estimateRendered(run)
+        }
+        if (trigger) {
+          this.report = {
+            trigger,
+            window: this.window,
+            thresholdTokens: Math.round(
+              (trigger === "mask" ? MASK_TRIGGER : SUMMARY_TRIGGER) *
+                this.window
+            ),
+            beforeTokens,
+            afterTokens: projected,
+          }
+        }
       } catch (error) {
         // A cancelled run ends in Pi right after this request; only report real failures.
         if (!signal.aborted)
@@ -259,9 +312,29 @@ export class ContextCompactor {
     if (this.recovered) return false
     this.recovered = true
     const before = this.masked
-    this.maskRun(messages.slice(this.base), 1, 0)
+    const run = messages.slice(this.base)
+    const beforeTokens = this.estimateRendered(run)
+    this.maskRun(run, 1, 0)
     const summarized = await this.summarizeAll(signal)
-    return this.masked > before || summarized
+    const changed = this.masked > before || summarized
+    if (changed) {
+      this.report = {
+        trigger: "overflow",
+        window: this.window,
+        thresholdTokens: this.options.model.contextWindow,
+        beforeTokens,
+        afterTokens: this.estimateRendered(run),
+      }
+    }
+    return changed
+  }
+
+  /** 估算下一次请求实际发送的上下文：系统提示与工具、渲染后的历史前缀及遮蔽后的本次 Run 消息。 */
+  private estimateRendered(run: AgentMessage[]): number {
+    let tokens = this.options.reservedTokens
+    for (const message of [...this.rendered, ...this.maskedRun(run)])
+      tokens += estimateMessage(message)
+    return tokens
   }
 
   /** 按检查点估算历史前缀（含系统提示与工具定义）。 */

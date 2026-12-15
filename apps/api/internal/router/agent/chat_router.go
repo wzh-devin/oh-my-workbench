@@ -46,6 +46,7 @@ func (h *ChatRouter) RegisterRoutes(group *gin.RouterGroup) {
 	group.POST("/sessions/:id/runs/:runId/cancel", h.cancelRun)
 	group.POST("/sessions/:id/runs/:runId/approvals/:approvalId", h.resolveApproval)
 	group.GET("/sessions/:id/events", h.streamEvents)
+	h.registerTraceRoutes(group)
 }
 
 func readChat(c *gin.Context, input any) bool {

@@ -41,6 +41,7 @@ import type { TestCheck as _workbench_agent_v1_TestCheck, TestCheck__Output as _
 import type { TestResponse as _workbench_agent_v1_TestResponse, TestResponse__Output as _workbench_agent_v1_TestResponse__Output } from './workbench/agent/v1/TestResponse.ts';
 import type { ToolApprovalDecision as _workbench_agent_v1_ToolApprovalDecision, ToolApprovalDecision__Output as _workbench_agent_v1_ToolApprovalDecision__Output } from './workbench/agent/v1/ToolApprovalDecision.ts';
 import type { ToolApprovalRequest as _workbench_agent_v1_ToolApprovalRequest, ToolApprovalRequest__Output as _workbench_agent_v1_ToolApprovalRequest__Output } from './workbench/agent/v1/ToolApprovalRequest.ts';
+import type { TraceSpanEvent as _workbench_agent_v1_TraceSpanEvent, TraceSpanEvent__Output as _workbench_agent_v1_TraceSpanEvent__Output } from './workbench/agent/v1/TraceSpanEvent.ts';
 import type { WorkspaceBinding as _workbench_agent_v1_WorkspaceBinding, WorkspaceBinding__Output as _workbench_agent_v1_WorkspaceBinding__Output } from './workbench/agent/v1/WorkspaceBinding.ts';
 
 type SubtypeConstructor<Constructor extends new (...args: any) => any, Subtype> = {
@@ -91,6 +92,7 @@ export interface ProtoGrpcType {
         TestResponse: MessageTypeDefinition<_workbench_agent_v1_TestResponse, _workbench_agent_v1_TestResponse__Output>
         ToolApprovalDecision: MessageTypeDefinition<_workbench_agent_v1_ToolApprovalDecision, _workbench_agent_v1_ToolApprovalDecision__Output>
         ToolApprovalRequest: MessageTypeDefinition<_workbench_agent_v1_ToolApprovalRequest, _workbench_agent_v1_ToolApprovalRequest__Output>
+        TraceSpanEvent: MessageTypeDefinition<_workbench_agent_v1_TraceSpanEvent, _workbench_agent_v1_TraceSpanEvent__Output>
         WorkspaceBinding: MessageTypeDefinition<_workbench_agent_v1_WorkspaceBinding, _workbench_agent_v1_WorkspaceBinding__Output>
       }
     }

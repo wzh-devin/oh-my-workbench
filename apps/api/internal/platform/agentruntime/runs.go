@@ -129,6 +129,30 @@ func (c *Client) ExecuteRun(ctx context.Context, input agent_dto.RunInput, emit 
 			}
 			continue
 		}
+		// 控制帧：Runtime 旁路上报执行追踪节点，不占用业务事件序号，写入失败不中断主链路。
+		if span := raw.GetTraceSpan(); span != nil {
+			if raw.RunId == input.RunID && raw.RuntimeSeq == 0 && input.RecordTraceSpan != nil {
+				input.RecordTraceSpan(ctx, agent_dto.TraceSpanEvent{
+					SpanID:           span.GetSpanId(),
+					ParentSpanID:     span.GetParentSpanId(),
+					Phase:            span.GetPhase(),
+					TurnIndex:        int(span.GetTurnIndex()),
+					Lane:             span.GetLane(),
+					Kind:             span.GetKind(),
+					Name:             span.GetName(),
+					Status:           span.GetStatus(),
+					StartedAtUnixMs:  span.GetStartedAtUnixMs(),
+					EndedAtUnixMs:    span.GetEndedAtUnixMs(),
+					TTFTMs:           span.GetTtftMs(),
+					Summary:          span.GetSummary(),
+					AttrsJSON:        span.GetAttrsJson(),
+					PayloadJSON:      span.GetPayloadJson(),
+					SystemPromptJSON: span.GetSystemPromptJson(),
+					ToolSchemasJSON:  span.GetToolSchemasJson(),
+				})
+			}
+			continue
+		}
 		// 控制帧：Node Runtime 执行命令工具时通过双向流按需申请沙箱租约，不占用有序业务事件序号。
 		if leaseReq := raw.GetSandboxLeaseRequest(); leaseReq != nil {
 			leaseResp := &runtime_v1.SandboxLeaseResponse{RequestId: leaseReq.GetRequestId()}

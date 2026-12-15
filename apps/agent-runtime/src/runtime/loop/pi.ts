@@ -1,3 +1,4 @@
+import crypto from "node:crypto"
 import { isDeepStrictEqual } from "node:util"
 import {
   completeSimple,
@@ -40,7 +41,7 @@ import {
   composeSystemPrompt,
   summaryBlock,
 } from "../../prompt/index.ts"
-import { Agent, type ThinkingLevel } from "@mariozechner/pi-agent-core"
+import { Agent, type AgentMessage, type ThinkingLevel } from "@mariozechner/pi-agent-core"
 import { APP_FAILURE, APP_RECEIPT_STATUS } from "@workbench/agent-tools/enums"
 import {
   APP_TOOL,
@@ -55,6 +56,19 @@ import {
   WORKSPACE_TOOL_NAME,
   WorkspaceStorageClient,
 } from "@workbench/agent-tools"
+import {
+  generationAttrs,
+  sanitizeTraceMessages,
+  serializeTraceTools,
+  SPAN_STATUS,
+  TOOL_OUTCOME,
+  TRACE_LANE,
+  TRACE_LEVEL,
+  TRACE_SPAN_KIND,
+  TRACE_SPAN_PHASE,
+  truncateTraceText,
+  type TraceSpanFrame,
+} from "../observability.ts"
 import { createStreamIdleWatchdog } from "./stream-watchdog.ts"
 
 const MAX_PROMPT_IMAGES = 8
@@ -334,6 +348,27 @@ export const executePiLoop: RunLoopExecutor = async (input, signal, emit) => {
   if (approvedSteps.length > 0) {
     tools.push(
       updatePlan(approvedSteps, async ({ step, status }) => {
+        // update_plan has no tool span of its own, so each reported step hangs under the model turn that reported it.
+        emitTrace({
+          spanId: crypto.randomUUID(),
+          parentSpanId: lastLlmSpanId,
+          phase: TRACE_SPAN_PHASE.END,
+          turnIndex: modelRequestIndex,
+          lane: TRACE_LANE.CONTROL,
+          kind: TRACE_SPAN_KIND.PLAN_STEP,
+          name: `计划步骤 ${step}`,
+          status: SPAN_STATUS.OK,
+          startedAtUnixMs: Date.now(),
+          endedAtUnixMs: Date.now(),
+          summary: `${approvedSteps[step - 1] ?? `步骤 ${step}`} → ${status}`,
+          attrs: {
+            step,
+            stepStatus: status,
+            stepText: approvedSteps[step - 1],
+            totalSteps: approvedSteps.length,
+            level: TRACE_LEVEL.DEFAULT,
+          },
+        })
         await emit({
           type: RUN_EVENT_TYPE.PLAN_STEP,
           step,
@@ -397,8 +432,116 @@ export const executePiLoop: RunLoopExecutor = async (input, signal, emit) => {
         contextWindow: compactionWindow(model),
       },
     })
+  const emitTrace = (span: TraceSpanFrame) => {
+    try {
+      input.emitTraceSpan?.(span)
+    } catch {
+      // Trace 采集不得干扰正常执行。
+    }
+  }
+  const traceBeginMs = Date.now()
+
+  /**
+   * 正在进行的一次压缩。摘要请求首次发生时才发出该 compaction Span 的 start 帧，
+   * 让摘要 generation 能以它为父节点；只遮蔽、不摘要时在结束时一次性发出 end 帧。
+   */
+  let compaction:
+    | {
+        spanId: string
+        startedAtUnixMs: number
+        turnIndex: number
+        opened: boolean
+      }
+    | undefined
+  /** 打开一次压缩作用域；之后的摘要请求挂到这个 compaction Span 下。 */
+  const beginCompaction = (turnIndex: number) => {
+    compaction = {
+      spanId: crypto.randomUUID(),
+      startedAtUnixMs: Date.now(),
+      turnIndex,
+      opened: false,
+    }
+  }
+  /**
+   * 结束当前压缩作用域：压缩器给出报告时记录触发原因与前后 token；
+   * 只发起了摘要却没有改动上下文时以告警结束，便于看到失败的摘要请求属于哪次压缩。
+   */
+  const endCompaction = (
+    names: { mask: string; summary: string },
+    attrs: Record<string, unknown>,
+    payload?: Record<string, unknown>
+  ) => {
+    const scope = compaction
+    compaction = undefined
+    const report = compactor.report
+    compactor.report = undefined
+    if (!scope || (!report && !scope.opened)) return
+    const summarized = report ? report.trigger !== "mask" : false
+    emitTrace({
+      spanId: scope.spanId,
+      phase: TRACE_SPAN_PHASE.END,
+      turnIndex: scope.turnIndex,
+      lane: TRACE_LANE.INPUT,
+      kind: TRACE_SPAN_KIND.COMPACTION,
+      name: summarized || !report ? names.summary : names.mask,
+      status: SPAN_STATUS.OK,
+      startedAtUnixMs: scope.startedAtUnixMs,
+      endedAtUnixMs: Date.now(),
+      summary: report
+        ? `约 ${report.beforeTokens} → ${report.afterTokens} tokens`
+        : "摘要请求失败，本次未压缩",
+      attrs: {
+        ...attrs,
+        ...(report
+          ? {
+              trigger: report.trigger,
+              window: report.window,
+              thresholdTokens: report.thresholdTokens,
+              beforeTokens: report.beforeTokens,
+              afterTokens: report.afterTokens,
+              savedTokens: Math.max(0, report.beforeTokens - report.afterTokens),
+              level: TRACE_LEVEL.DEFAULT,
+            }
+          : {
+              level: TRACE_LEVEL.WARNING,
+              statusMessage: "摘要请求失败，本次未压缩，下一次请求会再次尝试",
+            }),
+      },
+      payload,
+    })
+  }
+
   /** 用当前模型把较早的对话写成交接摘要；供应商失败时返回 undefined，本次不建立摘要检查点。 */
   const summarize = async (transcript: string, summarySignal: AbortSignal) => {
+    const summarySpanId = crypto.randomUUID()
+    const summaryStartMs = Date.now()
+    if (compaction && !compaction.opened) {
+      compaction.opened = true
+      emitTrace({
+        spanId: compaction.spanId,
+        phase: TRACE_SPAN_PHASE.START,
+        turnIndex: compaction.turnIndex,
+        lane: TRACE_LANE.INPUT,
+        kind: TRACE_SPAN_KIND.COMPACTION,
+        name: "上下文摘要压缩",
+        status: SPAN_STATUS.RUNNING,
+        startedAtUnixMs: compaction.startedAtUnixMs,
+        attrs: { level: TRACE_LEVEL.DEFAULT },
+      })
+    }
+    const summaryParentId = compaction?.spanId
+    emitTrace({
+      spanId: summarySpanId,
+      parentSpanId: summaryParentId,
+      phase: TRACE_SPAN_PHASE.START,
+      turnIndex: 0,
+      lane: TRACE_LANE.MODEL,
+      kind: TRACE_SPAN_KIND.LLM_CALL,
+      name: `摘要模型调用 (${model.id})`,
+      status: SPAN_STATUS.RUNNING,
+      startedAtUnixMs: summaryStartMs,
+      attrs: { purpose: "summary", modelId: model.id, protocol: model.api },
+    })
     const reply = await completeSimple(
       model,
       {
@@ -418,11 +561,44 @@ export const executePiLoop: RunLoopExecutor = async (input, signal, emit) => {
       .flatMap((block) => (block.type === "text" ? [block.text] : []))
       .join("")
       .trim()
-    if (
-      reply.stopReason === "error" ||
-      reply.stopReason === "aborted" ||
-      !text
-    ) {
+    const summaryFailed =
+      reply.stopReason === "error" || reply.stopReason === "aborted" || !text
+    emitTrace({
+      spanId: summarySpanId,
+      parentSpanId: summaryParentId,
+      phase: TRACE_SPAN_PHASE.END,
+      turnIndex: 0,
+      lane: TRACE_LANE.MODEL,
+      kind: TRACE_SPAN_KIND.LLM_CALL,
+      name: `摘要模型调用 (${model.id})`,
+      status: summaryFailed ? SPAN_STATUS.ERROR : SPAN_STATUS.OK,
+      startedAtUnixMs: summaryStartMs,
+      endedAtUnixMs: Date.now(),
+      summary: summaryFailed
+        ? reply.errorMessage || "摘要生成失败"
+        : `生成 ${text.length} 字符交接摘要`,
+      attrs: {
+        ...generationAttrs(
+          reply,
+          compactionWindow(model),
+          Date.now() - summaryStartMs
+        ),
+        // An empty summary is a failure here even when the provider reported a normal stop.
+        ...(summaryFailed
+          ? {
+              level: TRACE_LEVEL.ERROR,
+              statusMessage: reply.errorMessage || "摘要生成失败",
+            }
+          : {}),
+        purpose: "summary",
+      },
+      systemPrompt: COMPACTION_PROMPT,
+      payload: {
+        messages: [{ role: "user", content: truncateTraceText(transcript) }],
+        assistantText: truncateTraceText(text),
+      },
+    })
+    if (summaryFailed) {
       console.warn("[agent-runtime] context summary failed", {
         modelId: model.id,
         stopReason: reply.stopReason,
@@ -458,10 +634,19 @@ export const executePiLoop: RunLoopExecutor = async (input, signal, emit) => {
     renderSummary: (summary) =>
       summaryMessages(decorateSummary(summary), model),
   })
+  const prevCheckpoint = {
+    maskSeq: input.checkpoint?.maskSeq ?? 0,
+    summarySeq: input.checkpoint?.summarySeq ?? 0,
+  }
+  beginCompaction(0)
   try {
     await compactor.prepare(signal)
   } catch (error) {
     if (error instanceof ContextTooLargeError) {
+      endCompaction(
+        { mask: "历史工具输出遮蔽", summary: "上下文摘要压缩" },
+        { mode: "prepare", phase: "prepare" }
+      )
       return {
         status: RUN_RESULT_STATUS.FAILED,
         code: RUN_FAILURE_CODE.CONTEXT_TOO_LARGE,
@@ -470,6 +655,24 @@ export const executePiLoop: RunLoopExecutor = async (input, signal, emit) => {
     }
     throw error
   }
+  const summaryChanged =
+    compactor.checkpoint.summarySeq !== prevCheckpoint.summarySeq
+  endCompaction(
+    { mask: "历史工具输出遮蔽", summary: "上下文摘要压缩" },
+    {
+      mode: summaryChanged ? "summary" : "mask",
+      phase: "prepare",
+      historyTruncated: Boolean(input.historyTruncated),
+      lastContextTokens: input.lastContextTokens ?? 0,
+      prevMaskSeq: prevCheckpoint.maskSeq,
+      nextMaskSeq: compactor.checkpoint.maskSeq,
+      prevSummarySeq: prevCheckpoint.summarySeq,
+      nextSummarySeq: compactor.checkpoint.summarySeq,
+    },
+    summaryChanged && compactor.checkpoint.summary
+      ? { summary: truncateTraceText(compactor.checkpoint.summary) }
+      : undefined
+  )
   // Everything below renders only the history after the checkpoint, exactly as the next run will.
   input = {
     ...input,
@@ -609,12 +812,71 @@ export const executePiLoop: RunLoopExecutor = async (input, signal, emit) => {
     msg.content = [{ type: "text", text: msg.content }, ...histImages]
   }
   compactor.begin(messages)
+  emitTrace({
+    spanId: crypto.randomUUID(),
+    phase: TRACE_SPAN_PHASE.END,
+    turnIndex: 0,
+    lane: TRACE_LANE.INPUT,
+    kind: TRACE_SPAN_KIND.CONTEXT_ASSEMBLE,
+    name: "上下文与提示词组装",
+    status: SPAN_STATUS.OK,
+    startedAtUnixMs: traceBeginMs,
+    endedAtUnixMs: Date.now(),
+    summary: `历史 ${messages.length} 条 · 工具 ${tools.length} 个 · 模型 ${model.id}`,
+    attrs: {
+      modelId: model.id,
+      protocol: model.api,
+      historyCount: messages.length,
+      toolCount: tools.length,
+      planMode: Boolean(input.planMode),
+      hasWorkspace: Boolean(input.workspace),
+      promptVersion: input.promptVersion,
+      thinkingLevel: thinkingLevel ?? "off",
+      contextWindow: compactionWindow(model),
+      checkpointMaskSeq: compactor.checkpoint.maskSeq,
+      checkpointSummarySeq: compactor.checkpoint.summarySeq,
+      lastContextTokens: input.lastContextTokens ?? 0,
+      historyTruncated: Boolean(input.historyTruncated),
+      estimatedPromptTokens: estimateTokens(systemPrompt) + estimateTokens(prompt),
+    },
+    systemPrompt,
+    toolSchemas: serializeTraceTools(tools),
+    payload: {
+      promptPreview: truncateTraceText(prompt, 8192),
+      messages: sanitizeTraceMessages(messages),
+    },
+  })
   let final: AssistantMessage | undefined
   let streamTimedOut = false
+  let activeLlmSpan:
+    | {
+        spanId: string
+        turnIndex: number
+        startedAtUnixMs: number
+        firstTokenAtUnixMs: number
+        systemPrompt: string
+        toolSchemas: unknown[]
+        messages: unknown[]
+      }
+    | undefined
+  let lastLlmSpanId: string | undefined
+  const activeToolSpans = new Map<
+    string,
+    {
+      spanId: string
+      startedAtUnixMs: number
+      turnIndex: number
+      toolName: string
+      category: string
+      argsJson: string
+      argsStreamMs?: number
+    }
+  >()
   const canWriteFile = tools.some(
     (tool) => tool.name === WORKSPACE_TOOL_NAME.WRITE_FILE
   )
-  const preparingWrites = new Set<string>()
+  /** write_file 参数开始流式生成的时间；工具 Span 记录参数生成耗时。 */
+  const preparingWrites = new Map<string, number>()
   // Compare attempts only in memory. Persist the earlier call ID, never the business arguments.
   const appCalls = new Map<
     string,
@@ -622,6 +884,8 @@ export const executePiLoop: RunLoopExecutor = async (input, signal, emit) => {
   >()
   const blocked = new Map<string, { id: string; input: unknown }>()
   let modelRequestIndex = 0
+  /** beforeToolCall 拦截的调用：Pi 仍以失败结果结束它们，Trace 记为 blocked 而不是工具错误。 */
+  const blockedToolCalls = new Set<string>()
 
   const agent = new Agent({
     initialState: {
@@ -633,15 +897,32 @@ export const executePiLoop: RunLoopExecutor = async (input, signal, emit) => {
     },
     sessionId: input.sessionId,
     /** 每次模型请求前按检查点与真实用量压缩上下文；Pi 保留未压缩的完整记录。 */
-    transformContext: (piMessages, transformSignal) =>
-      compactor.transform(piMessages, transformSignal ?? signal),
+    transformContext: async (piMessages, transformSignal) => {
+      beginCompaction(modelRequestIndex + 1)
+      const transformed = await compactor.transform(
+        piMessages,
+        transformSignal ?? signal
+      )
+      endCompaction(
+        { mask: "Run 内工具输出遮蔽", summary: "Run 内摘要压缩" },
+        {
+          mode: "in_run",
+          phase: "in_run",
+          beforeCount: piMessages.length,
+          afterCount: transformed.length,
+        }
+      )
+      return transformed
+    },
     /** Pi 在整个循环内保存全部工具，只允许调用本次模型实际收到的定义。 */
     beforeToolCall: async ({ toolCall }) => {
-      if (!offered.has(toolCall.name))
+      if (!offered.has(toolCall.name)) {
+        blockedToolCalls.add(toolCall.id)
         return {
           block: true,
           reason: "Load this tool first and use it in the next response.",
         }
+      }
       return undefined
     },
     /** 过滤工具后发起模型请求，禁用底层自动重试并监控空闲超时。 */
@@ -655,20 +936,78 @@ export const executePiLoop: RunLoopExecutor = async (input, signal, emit) => {
       // Snapshot before the request so a second call in one response cannot guess a just-loaded tool.
       offered = new Set(visible?.map((tool) => tool.name))
       // Switch to the project guide with the tools, so the next run starts with exactly the same prefix.
+      const turnSystemPrompt = composeSystemPrompt({
+        ...promptModes,
+        workspaceReady: workspaceReady && workspaceNames.size > 0,
+      })
       context = {
         ...context,
         tools: visible,
-        systemPrompt: composeSystemPrompt({
-          ...promptModes,
-          workspaceReady: workspaceReady && workspaceNames.size > 0,
-        }),
+        systemPrompt: turnSystemPrompt,
       }
+      const llmSpanId = crypto.randomUUID()
+      const llmStartedAt = Date.now()
+      const turnToolSchemas = serializeTraceTools(visible)
+      const turnMessages = sanitizeTraceMessages(
+        context.messages as readonly AgentMessage[]
+      )
+      activeLlmSpan = {
+        spanId: llmSpanId,
+        turnIndex: modelRequestIndex,
+        startedAtUnixMs: llmStartedAt,
+        firstTokenAtUnixMs: 0,
+        systemPrompt: turnSystemPrompt,
+        toolSchemas: turnToolSchemas,
+        messages: turnMessages,
+      }
+      lastLlmSpanId = llmSpanId
+      emitTrace({
+        spanId: llmSpanId,
+        phase: TRACE_SPAN_PHASE.START,
+        turnIndex: modelRequestIndex,
+        lane: TRACE_LANE.MODEL,
+        kind: TRACE_SPAN_KIND.LLM_CALL,
+        name: input.planMode
+          ? `Plan Turn #${modelRequestIndex}`
+          : `LLM Turn #${modelRequestIndex}`,
+        status: SPAN_STATUS.RUNNING,
+        startedAtUnixMs: llmStartedAt,
+        summary: `${model.id} · ${turnMessages.length} 条消息 · ${turnToolSchemas.length} 个工具`,
+        attrs: {
+          purpose: input.planMode ? "plan" : "turn",
+          turnIndex: modelRequestIndex,
+          modelId: model.id,
+          protocol: model.api,
+          messageCount: turnMessages.length,
+          toolCount: turnToolSchemas.length,
+        },
+      })
       streamTimedOut = false
       const watchdog = createStreamIdleWatchdog(
         connection.timeoutMs,
         [signal, ...(options?.signal ? [options.signal] : [])],
         () => {
           streamTimedOut = true
+          const at = Date.now()
+          emitTrace({
+            spanId: crypto.randomUUID(),
+            parentSpanId: llmSpanId,
+            phase: TRACE_SPAN_PHASE.END,
+            turnIndex: modelRequestIndex,
+            lane: TRACE_LANE.MODEL,
+            kind: TRACE_SPAN_KIND.EVENT,
+            name: "模型流空闲超时",
+            status: SPAN_STATUS.OK,
+            startedAtUnixMs: at,
+            endedAtUnixMs: at,
+            summary: `${connection.timeoutMs}ms 内没有收到新的流式数据`,
+            attrs: {
+              event: "model.idle_timeout",
+              level: TRACE_LEVEL.ERROR,
+              statusMessage: "模型响应超时",
+              timeoutMs: connection.timeoutMs,
+            },
+          })
         }
       )
       try {
@@ -690,6 +1029,16 @@ export const executePiLoop: RunLoopExecutor = async (input, signal, emit) => {
   const unsubscribe = agent.subscribe(async (event) => {
     if (event.type === "message_update" && event.message.role === "assistant") {
       const update = event.assistantMessageEvent
+      if (
+        activeLlmSpan &&
+        activeLlmSpan.firstTokenAtUnixMs === 0 &&
+        (update.type === "text_delta" ||
+          update.type === "thinking_delta" ||
+          update.type === "toolcall_start" ||
+          update.type === "toolcall_delta")
+      ) {
+        activeLlmSpan.firstTokenAtUnixMs = Date.now()
+      }
       if (update.type === "text_delta" && update.delta) {
         await emit({
           type: RUN_EVENT_TYPE.TEXT_DELTA,
@@ -708,7 +1057,7 @@ export const executePiLoop: RunLoopExecutor = async (input, signal, emit) => {
           call.name === WORKSPACE_TOOL_NAME.WRITE_FILE &&
           !preparingWrites.has(call.id)
         ) {
-          preparingWrites.add(call.id)
+          preparingWrites.set(call.id, Date.now())
           await emit({
             type: RUN_EVENT_TYPE.TOOL_START,
             toolCallId: call.id,
@@ -722,6 +1071,90 @@ export const executePiLoop: RunLoopExecutor = async (input, signal, emit) => {
     if (event.type === "message_end" && event.message.role === "assistant") {
       final = event.message
       compactor.observe(final)
+      if (activeLlmSpan) {
+        const llm = activeLlmSpan
+        activeLlmSpan = undefined
+        const endedAt = Date.now()
+        const ttftMs =
+          llm.firstTokenAtUnixMs > 0
+            ? Math.max(0, llm.firstTokenAtUnixMs - llm.startedAtUnixMs)
+            : 0
+        const thinkingText = final.content
+          .flatMap((block) =>
+            block.type === "thinking" && typeof block.thinking === "string"
+              ? [block.thinking]
+              : []
+          )
+          .join("\n")
+        const assistantText = final.content
+          .flatMap((block) =>
+            block.type === "text" && typeof block.text === "string"
+              ? [block.text]
+              : []
+          )
+          .join("")
+        const toolCalls = final.content
+          .filter((block) => block.type === "toolCall")
+          .map((block) => ({
+            id: block.id,
+            name: block.name,
+            arguments: block.arguments,
+          }))
+        const status =
+          final.stopReason === "error"
+            ? SPAN_STATUS.ERROR
+            : final.stopReason === "aborted"
+              ? SPAN_STATUS.CANCELLED
+              : SPAN_STATUS.OK
+        emitTrace({
+          spanId: llm.spanId,
+          phase: TRACE_SPAN_PHASE.END,
+          turnIndex: llm.turnIndex,
+          lane: TRACE_LANE.MODEL,
+          kind: TRACE_SPAN_KIND.LLM_CALL,
+          name: input.planMode
+            ? `Plan Turn #${llm.turnIndex}`
+            : `LLM Turn #${llm.turnIndex}`,
+          status,
+          startedAtUnixMs: llm.startedAtUnixMs,
+          endedAtUnixMs: endedAt,
+          ttftMs,
+          summary:
+            status === SPAN_STATUS.ERROR
+              ? final.errorMessage || "模型调用失败"
+              : `${model.id} · ${final.usage.output} out · ${toolCalls.length ? `${toolCalls.length} tools` : final.stopReason}`,
+          attrs: {
+            ...generationAttrs(
+              final,
+              compactionWindow(model),
+              endedAt - llm.startedAtUnixMs
+            ),
+            purpose: input.planMode ? "plan" : "turn",
+            turnIndex: llm.turnIndex,
+            messageCount: llm.messages.length,
+            toolCount: llm.toolSchemas.length,
+            modelParameters: {
+              thinkingLevel: thinkingLevel ?? "off",
+              maxTokens: model.maxTokens,
+              contextWindow: model.contextWindow,
+              reasoning: model.reasoning,
+            },
+            hasThinking: thinkingText.length > 0,
+            toolCallCount: toolCalls.length,
+            toolNames: toolCalls.map((call) => call.name),
+          },
+          systemPrompt: llm.systemPrompt,
+          toolSchemas: llm.toolSchemas,
+          payload: {
+            messages: llm.messages,
+            thinkingText: thinkingText ? truncateTraceText(thinkingText) : "",
+            assistantText: assistantText
+              ? truncateTraceText(assistantText)
+              : "",
+            toolCalls,
+          },
+        })
+      }
       await emit({ type: RUN_EVENT_TYPE.MESSAGE_END })
       await emitUsage(final)
     }
@@ -774,6 +1207,49 @@ export const executePiLoop: RunLoopExecutor = async (input, signal, emit) => {
       } else {
         argsJson = actionTool ? "{}" : JSON.stringify(event.args ?? {})
       }
+      const category = appTool
+        ? "app"
+        : skillTool
+          ? "skill"
+          : mcpTool
+            ? "mcp"
+            : event.toolName === WORKSPACE_TOOL_NAME.RUN_COMMAND
+              ? "sandbox"
+              : workspaceNames.has(event.toolName) ||
+                  event.toolName === WORKSPACE_TOOL_NAME.DISCOVER
+                ? "workspace"
+                : "tool"
+      const toolSpanId = `tool:${event.toolCallId}`
+      const toolStartedAt = Date.now()
+      const argsStartedAt = preparingWrites.get(event.toolCallId)
+      activeToolSpans.set(event.toolCallId, {
+        spanId: toolSpanId,
+        startedAtUnixMs: toolStartedAt,
+        turnIndex: modelRequestIndex,
+        toolName,
+        category,
+        argsJson,
+        ...(argsStartedAt ? { argsStreamMs: toolStartedAt - argsStartedAt } : {}),
+      })
+      emitTrace({
+        spanId: toolSpanId,
+        parentSpanId: lastLlmSpanId,
+        phase: TRACE_SPAN_PHASE.START,
+        turnIndex: modelRequestIndex,
+        lane: TRACE_LANE.TOOL,
+        kind: TRACE_SPAN_KIND.TOOL_CALL,
+        name: toolName,
+        status: SPAN_STATUS.RUNNING,
+        startedAtUnixMs: toolStartedAt,
+        summary: `${category} · ${toolName}`,
+        attrs: {
+          toolCallId: event.toolCallId,
+          toolName,
+          category,
+          phase: "executing",
+          ...(argsStartedAt ? { argsStreamMs: toolStartedAt - argsStartedAt } : {}),
+        },
+      })
       await emit({
         type: RUN_EVENT_TYPE.TOOL_START,
         toolCallId: event.toolCallId,
@@ -824,25 +1300,86 @@ export const executePiLoop: RunLoopExecutor = async (input, signal, emit) => {
             .map((p: { text: string }) => p.text)
             .join("")
         : ""
+      const toolOutputText = actionTool
+        ? event.isError
+          ? JSON.stringify({
+              status: APP_RECEIPT_STATUS.FAILED,
+              reason,
+              modelRequestIndex,
+              hint: apps?.hints.get(event.toolCallId),
+            })
+          : (event.result?.details?.receipt ?? "")
+        : event.toolName === WORKSPACE_TOOL_NAME.RUN_COMMAND &&
+            typeof event.result?.details?.displayOutput === "string"
+          ? event.result.details.displayOutput
+          : textParts
+      const trackedTool = activeToolSpans.get(event.toolCallId)
+      activeToolSpans.delete(event.toolCallId)
+      if (trackedTool) {
+        const blockedCall = blockedToolCalls.delete(event.toolCallId)
+        const outcome = blockedCall
+          ? TOOL_OUTCOME.BLOCKED
+          : event.isError
+            ? TOOL_OUTCOME.TOOL_ERROR
+            : TOOL_OUTCOME.SUCCESS
+        const statusMessage = blockedCall
+          ? "工具未在本轮提供给模型，已拦截"
+          : event.isError
+            ? reason || textParts.slice(0, 500) || "工具执行失败"
+            : undefined
+        emitTrace({
+          spanId: trackedTool.spanId,
+          parentSpanId: lastLlmSpanId,
+          phase: TRACE_SPAN_PHASE.END,
+          turnIndex: trackedTool.turnIndex,
+          lane: TRACE_LANE.TOOL,
+          kind: TRACE_SPAN_KIND.TOOL_CALL,
+          name: call?.name ?? trackedTool.toolName,
+          // Go may still rewrite a tool_error to rejected when it recorded an approval denial for this call.
+          status:
+            outcome === TOOL_OUTCOME.TOOL_ERROR
+              ? SPAN_STATUS.ERROR
+              : SPAN_STATUS.OK,
+          startedAtUnixMs: trackedTool.startedAtUnixMs,
+          endedAtUnixMs: Date.now(),
+          summary:
+            statusMessage ??
+            `${trackedTool.category} · ${toolOutputText.length} 字符`,
+          attrs: {
+            toolCallId: event.toolCallId,
+            toolName: call?.name ?? trackedTool.toolName,
+            category: trackedTool.category,
+            isError: Boolean(event.isError),
+            reason,
+            outcome,
+            level:
+              outcome === TOOL_OUTCOME.TOOL_ERROR
+                ? TRACE_LEVEL.ERROR
+                : outcome === TOOL_OUTCOME.BLOCKED
+                  ? TRACE_LEVEL.WARNING
+                  : TRACE_LEVEL.DEFAULT,
+            statusMessage,
+            argsBytes: trackedTool.argsJson.length,
+            outputBytes: toolOutputText.length,
+            ...(trackedTool.argsStreamMs !== undefined
+              ? { argsStreamMs: trackedTool.argsStreamMs }
+              : {}),
+          },
+          payload: {
+            argsJson: truncateTraceText(trackedTool.argsJson, 32 * 1024),
+            output: truncateTraceText(toolOutputText, 64 * 1024),
+            isError: Boolean(event.isError),
+            reason,
+          },
+        })
+      }
       await emit({
         type: RUN_EVENT_TYPE.TOOL_END,
         toolCallId: event.toolCallId,
         toolName: call?.name ?? event.toolName,
         // Persist terminal text for the UI; Pi receives the bounded job receipt and replay cursor.
         // Keep diagnostics independent of the model-facing error, which may contain a schema or input.
-        output: actionTool
-          ? event.isError
-            ? JSON.stringify({
-                status: APP_RECEIPT_STATUS.FAILED,
-                reason,
-                modelRequestIndex,
-                hint: apps?.hints.get(event.toolCallId),
-              })
-            : (event.result?.details?.receipt ?? "")
-          : event.toolName === WORKSPACE_TOOL_NAME.RUN_COMMAND &&
-              typeof event.result?.details?.displayOutput === "string"
-            ? event.result.details.displayOutput
-            : textParts,
+        output: toolOutputText,
         isError: Boolean(event.isError),
       })
     }
@@ -878,12 +1415,43 @@ export const executePiLoop: RunLoopExecutor = async (input, signal, emit) => {
       final?.stopReason === "error" &&
       isContextOverflow(final, model.contextWindow || undefined) &&
       agent.state.messages.at(-1)?.role === RUN_CONTEXT_ROLE.ASSISTANT &&
-      !signal.aborted &&
-      (await compactor.recover(agent.state.messages, signal))
+      !signal.aborted
     ) {
-      agent.state.messages = agent.state.messages.slice(0, -1)
-      final = undefined
-      await agent.continue()
+      beginCompaction(modelRequestIndex)
+      const recovered = await compactor.recover(agent.state.messages, signal)
+      endCompaction(
+        { mask: "超窗兜底压缩", summary: "超窗兜底压缩" },
+        {
+          mode: "overflow",
+          phase: "overflow",
+          providerError: final.errorMessage,
+        }
+      )
+      if (recovered) {
+        // Pi runs with maxRetries 0, so this is the only request the runtime repeats; record it as an event.
+        emitTrace({
+          spanId: crypto.randomUUID(),
+          parentSpanId: lastLlmSpanId,
+          phase: TRACE_SPAN_PHASE.END,
+          turnIndex: modelRequestIndex,
+          lane: TRACE_LANE.MODEL,
+          kind: TRACE_SPAN_KIND.EVENT,
+          name: "超窗后重试模型请求",
+          status: SPAN_STATUS.OK,
+          startedAtUnixMs: Date.now(),
+          endedAtUnixMs: Date.now(),
+          summary: "供应商返回上下文超窗，压缩后重新请求",
+          attrs: {
+            event: "model.retry",
+            reason: "context_overflow",
+            level: TRACE_LEVEL.WARNING,
+            statusMessage: final.errorMessage || "供应商返回上下文超窗",
+          },
+        })
+        agent.state.messages = agent.state.messages.slice(0, -1)
+        final = undefined
+        await agent.continue()
+      }
     }
 
     if (signal.aborted) {
@@ -929,6 +1497,66 @@ export const executePiLoop: RunLoopExecutor = async (input, signal, emit) => {
       finishReason: final.stopReason,
     }
   } finally {
+    // Pi emits no end event for a request or tool that a cancel, timeout or thrown error cut short.
+    // Close those spans here, while the stream is still open, so the trace records why they stopped.
+    const endedAt = Date.now()
+    const status = signal.aborted ? SPAN_STATUS.CANCELLED : SPAN_STATUS.ERROR
+    const reason = signal.aborted
+      ? "Run 已取消"
+      : streamTimedOut
+        ? "模型响应超时"
+        : "Run 结束时仍未完成"
+    const level = signal.aborted ? TRACE_LEVEL.DEFAULT : TRACE_LEVEL.ERROR
+    if (activeLlmSpan) {
+      emitTrace({
+        spanId: activeLlmSpan.spanId,
+        phase: TRACE_SPAN_PHASE.END,
+        turnIndex: activeLlmSpan.turnIndex,
+        lane: TRACE_LANE.MODEL,
+        kind: TRACE_SPAN_KIND.LLM_CALL,
+        name: input.planMode
+          ? `Plan Turn #${activeLlmSpan.turnIndex}`
+          : `LLM Turn #${activeLlmSpan.turnIndex}`,
+        status,
+        startedAtUnixMs: activeLlmSpan.startedAtUnixMs,
+        endedAtUnixMs: endedAt,
+        summary: reason,
+        attrs: {
+          finalizedBy: "runtime",
+          reason,
+          level,
+          statusMessage: reason,
+        },
+      })
+      activeLlmSpan = undefined
+    }
+    for (const [toolCallId, tool] of activeToolSpans) {
+      emitTrace({
+        spanId: tool.spanId,
+        phase: TRACE_SPAN_PHASE.END,
+        turnIndex: tool.turnIndex,
+        lane: TRACE_LANE.TOOL,
+        kind: TRACE_SPAN_KIND.TOOL_CALL,
+        name: tool.toolName,
+        status,
+        startedAtUnixMs: tool.startedAtUnixMs,
+        endedAtUnixMs: endedAt,
+        summary: reason,
+        attrs: {
+          toolCallId,
+          toolName: tool.toolName,
+          category: tool.category,
+          finalizedBy: "runtime",
+          reason,
+          outcome: signal.aborted
+            ? TOOL_OUTCOME.CANCELLED
+            : TOOL_OUTCOME.INTERRUPTED,
+          level,
+          statusMessage: reason,
+        },
+      })
+    }
+    activeToolSpans.clear()
     unsubscribe()
     signal.removeEventListener("abort", abort)
   }

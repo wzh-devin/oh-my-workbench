@@ -5,6 +5,7 @@ import type {
   WorkspaceToolsConfig,
 } from "@workbench/agent-tools"
 import type { ModelSnapshot } from "../providers/types.ts"
+import type { TraceSpanFrame } from "./observability.ts"
 
 export const RUN_EVENT_SCHEMA_VERSION = 1
 
@@ -148,6 +149,8 @@ export type RunInput = {
   checkpoint?: ContextCheckpoint
   /** 会话上一次同模型调用的真实上下文 token（提示 + 输出）；0 表示未知。 */
   lastContextTokens?: number
+  /** 旁路上报 Trace Span 控制帧；写入失败不得中断 Run。 */
+  emitTraceSpan?: (span: TraceSpanFrame) => void
   /** Go 的历史安全上限截掉了更早的消息，需要立即建立摘要检查点。 */
   historyTruncated?: boolean
   /** 持久化本次 Run 移动后的检查点。 */

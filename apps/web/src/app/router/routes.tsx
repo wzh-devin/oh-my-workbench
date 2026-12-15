@@ -60,6 +60,18 @@ export const routes: RouteObject[] = [
             }),
           },
           {
+            path: "traces",
+            lazy: async () => ({
+              Component: (await import("@/pages/traces")).default,
+            }),
+          },
+          {
+            path: "traces/sessions/:sessionId",
+            lazy: async () => ({
+              Component: (await import("@/pages/trace-session")).default,
+            }),
+          },
+          {
             path: "notes",
             lazy: async () => ({
               Component: (await import("@/pages/notes")).default,
