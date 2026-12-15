@@ -2,7 +2,18 @@
 
 记录个人工作台每个版本中值得关注的变化，最新版本在前。未发布内容归入 `Unreleased`，发布前更新版本号和日期。
 
-## [Unreleased](https://github.com/wzh-devin/oh-my-workbench/compare/v1.4.0...HEAD)
+## [Unreleased](https://github.com/wzh-devin/oh-my-workbench/compare/v1.4.1...HEAD)
+
+## [v1.4.1](https://github.com/wzh-devin/oh-my-workbench/compare/v1.4.0...v1.4.1) - 2026-12-15
+
+### Bug Fixes
+
+- **网络代理：** 修复加入插件市场代理后，设置页仍按 5 项校验、导致代理配置无法加载的问题。
+
+### Features
+
+- **仪表盘：** 顶部新增分时问候和常用模块快捷入口。统计卡片展示待办完成度、近 7 天邮件走势和各类文件占比，活动图表支持切换柱状图与趋势图并查看峰值。
+- **仪表盘：** 在「今日焦点」中可直接添加和完成待办，在「连接健康」中可逐个或批量重试连接。最近记录中的文件支持缩略图、悬停放大预览和文件类型图标。
 
 ## [v1.4.0](https://github.com/wzh-devin/oh-my-workbench/compare/v1.3.0...v1.4.0) - 2026-12-15
 

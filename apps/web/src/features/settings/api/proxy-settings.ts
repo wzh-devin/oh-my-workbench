@@ -67,9 +67,11 @@ export const proxySettingsApi = {
       "",
       z
         .array(proxySettingSchema)
-        .length(5)
+        .length(PROXY_SERVICES.length)
         .refine(
-          (proxies) => new Set(proxies.map((proxy) => proxy.service)).size === 5
+          (proxies) =>
+            new Set(proxies.map((proxy) => proxy.service)).size ===
+            PROXY_SERVICES.length
         ),
       signal
     ),
