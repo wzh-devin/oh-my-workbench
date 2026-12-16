@@ -15,6 +15,9 @@ import (
 // PrepareNotesKeys initializes an empty database's keys and validates persisted key references.
 func PrepareNotesKeys() error {
 	conf := config.Get()
+	if conf.PlatformOnly {
+		return nil
+	}
 	db, pool, err := database.InitDatabase(&conf)
 	if err != nil {
 		return errors.New("记事本密钥预检无法连接数据库，请检查部署连接配置")

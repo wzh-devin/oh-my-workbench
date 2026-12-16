@@ -7,11 +7,15 @@ import (
 	auth_service "github.com/devin/oh-my-workbench/api/internal/service/auth"
 )
 
-const cookieName = "omw_session"
+type Router struct {
+	service    *auth_service.Service
+	LegacyApps []string
+}
 
-type Router struct{ service *auth_service.Service }
-
-func NewRouter(service *auth_service.Service) *Router { return &Router{service: service} }
+// NewRouter starts with an empty business catalog until application assembly.
+func NewRouter(service *auth_service.Service) *Router {
+	return &Router{service: service, LegacyApps: []string{}}
+}
 
 func (h *Router) RegisterRoutes(r *gin.RouterGroup) {
 	r.GET("/status", h.Status)

@@ -22,19 +22,21 @@ worker_env=(env -u DATABASE_URL -u REDIS_ADDR -u REDIS_PASSWORD -u COOKIE_SECURE
 "${worker_env[@]}" /usr/local/bin/node --experimental-strip-types /app/agent/apps/agent-runtime/src/main.ts &
 pids+=("$!")
 
-nice -n 10 "${worker_env[@]}" /usr/bin/gotenberg \
-  --api-bind-ip=127.0.0.1 \
-  --api-timeout=60s \
-  --api-body-limit=55MB \
-  --api-disable-download-from=true \
-  --webhook-disable=true \
-  --chromium-disable-routes=true \
-  --libreoffice-deny-list='.*' \
-  --libreoffice-max-queue-size=4 &
-pids+=("$!")
+if [ "${OMW_PLATFORM_ONLY:-false}" != true ]; then
+  nice -n 10 "${worker_env[@]}" /usr/bin/gotenberg \
+    --api-bind-ip=127.0.0.1 \
+    --api-timeout=60s \
+    --api-body-limit=55MB \
+    --api-disable-download-from=true \
+    --webhook-disable=true \
+    --chromium-disable-routes=true \
+    --libreoffice-deny-list='.*' \
+    --libreoffice-max-queue-size=4 &
+  pids+=("$!")
 
-nice -n 10 "${worker_env[@]}" /usr/local/bin/asset-renderer --listen=127.0.0.1:13040 &
-pids+=("$!")
+  nice -n 10 "${worker_env[@]}" /usr/local/bin/asset-renderer --listen=127.0.0.1:13040 &
+  pids+=("$!")
+fi
 
 /usr/sbin/nginx -c /etc/flowly/nginx.conf -g 'daemon off;' &
 pids+=("$!")

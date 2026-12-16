@@ -1,5 +1,13 @@
 import { z } from "zod"
 
+export const LEGACY_APP = {
+  TODOS: "todos",
+  MAIL: "mail",
+  NOTES: "notes",
+  ASSETS: "assets",
+} as const
+export type LegacyApp = (typeof LEGACY_APP)[keyof typeof LEGACY_APP]
+
 const userSchema = z.object({
   id: z.string().regex(/^[1-9]\d*$/),
   username: z.string().min(1),
@@ -74,10 +82,15 @@ export const authApi = {
     request("initSystemAdmin", z.null(), values),
   login: (values: Credentials) =>
     request("login", z.object({ user: userSchema }), values),
+  /** 读取当前会话和服务端实际装配的业务入口。 */
   me: (signal?: AbortSignal) =>
     request(
       "me",
-      z.object({ user: userSchema, expiresAt: z.number().int().positive() }),
+      z.object({
+        user: userSchema,
+        expiresAt: z.number().int().positive(),
+        legacyApps: z.array(z.enum(LEGACY_APP)),
+      }),
       undefined,
       signal
     ),

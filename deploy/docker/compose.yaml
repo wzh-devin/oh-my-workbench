@@ -5,11 +5,21 @@ services:
       - "8080:8080"
     volumes:
       - ${LOGS_PATH:-app_logs}:/app/apps/api/logs
+      # Deno app containers bind subdirectories of this host path, so it cannot be a named volume.
+      - ${SUB_APP_HOST_ROOT:?Set the sub-app directory on the Docker host}:/app/apps/api/data/sub-apps
     environment:
       DATABASE_URL: "${DATABASE_URL:?Set external DATABASE_URL in the deployment env file}"
       REDIS_ADDR: "${REDIS_ADDR:?Set external REDIS_ADDR in the deployment env file}"
       REDIS_PASSWORD: "${REDIS_PASSWORD:-}"
       COOKIE_SECURE: "${COOKIE_SECURE:-true}"
+      OMW_PLATFORM_ONLY: "${OMW_PLATFORM_ONLY:-false}"
+      SUB_APP_DOMAIN: "${SUB_APP_DOMAIN:-}"
+      WORKBENCH_ORIGIN: "${WORKBENCH_ORIGIN:-}"
+      SUB_APP_HOST_ROOT: "${SUB_APP_HOST_ROOT}"
+      SUB_APP_IMAGE: "${SUB_APP_IMAGE:-denoland/deno:distroless-2.9.9}"
+      SUB_APP_IMAGE_REPOSITORIES: "${SUB_APP_IMAGE_REPOSITORIES:-}"
+      SUB_APP_CREDENTIAL_REHEARSAL: "${SUB_APP_CREDENTIAL_REHEARSAL:-false}"
+      SUB_APP_NETWORK: omw-apps
       WORKSPACE_STORAGE_URL: http://workspace-storage:19080
       WORKSPACE_STORAGE_TOKEN: "${WORKSPACE_STORAGE_TOKEN:?Missing workspace storage token}"
       SANDBOX_PROXY_URL: http://docker-socket-proxy:2375
@@ -18,7 +28,7 @@ services:
       OMW_HOME_HOST: "${OMW_HOME_HOST:?Set the agent home directory on the Docker host}"
       AGENT_HOME_TOKEN: "${AGENT_HOME_TOKEN:?Missing agent home token}"
     depends_on: [workspace-storage, docker-socket-proxy]
-    networks: [default, agent-storage, agent-control, agent-sandbox]
+    networks: [default, agent-storage, agent-control, agent-sandbox, apps]
     read_only: true
     tmpfs:
       - /tmp:size=1g,mode=1777,noexec,nosuid
@@ -78,3 +88,6 @@ networks:
   agent-sandbox:
     name: "${OMW_SANDBOX_NETWORK:-omw-production-sandbox}"
     internal: true
+  # Deno app containers: reachable from the API, with outbound access limited by each app's Deno --allow-net list.
+  apps:
+    name: omw-apps

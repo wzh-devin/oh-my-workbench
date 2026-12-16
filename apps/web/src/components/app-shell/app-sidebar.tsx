@@ -11,7 +11,7 @@ import {
 } from "@/components/ui/sidebar"
 import { Logo } from "@/components/shared/logo"
 
-import { NAV_ITEMS } from "./data"
+import { type NavItem } from "./data"
 import { NavMain } from "./nav-main"
 import { NavUser } from "./nav-user"
 import { NotificationsPopover } from "./notifications-popover"
@@ -19,12 +19,18 @@ import { NotificationsPopover } from "./notifications-popover"
 // ── App Sidebar ──
 
 interface AppSidebarProps {
+  items: NavItem[]
   activeNav: string
   /** Inner sidebar content, shown in the mobile drawer beside the nav icons */
   innerContent?: ReactNode
 }
 
-export function AppSidebar({ activeNav, innerContent }: AppSidebarProps) {
+/** 仅为已启用的业务看板挂载通知查询。 */
+export function AppSidebar({
+  items,
+  activeNav,
+  innerContent,
+}: AppSidebarProps) {
   const { isMobile, openMobile } = useSidebar()
 
   // A tap on a rail item can close the drawer and change the route at once,
@@ -50,14 +56,16 @@ export function AppSidebar({ activeNav, innerContent }: AppSidebarProps) {
 
           <SidebarContent className="flex-row md:flex-col">
             <NavMain
-              items={NAV_ITEMS.filter((item) => !item.hidden)}
+              items={items.filter((item) => !item.hidden)}
               activeNav={activeNav}
             />
           </SidebarContent>
 
           {/* Notifications sit just above the user, as in app-shell-3. */}
           <SidebarFooter>
-            <NotificationsPopover />
+            {items.some((item) => item.id === "dashboard") && (
+              <NotificationsPopover />
+            )}
             <NavUser />
           </SidebarFooter>
         </nav>

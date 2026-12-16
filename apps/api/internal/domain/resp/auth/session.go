@@ -13,3 +13,9 @@ type LoginResponse struct {
 type TokenResponse struct {
 	Token string `json:"token"`
 }
+
+// CurrentSessionResponse includes only the in-process apps registered by this server.
+type CurrentSessionResponse struct {
+	SessionResponse
+	LegacyApps []string `json:"legacyApps"`
+}

@@ -102,6 +102,69 @@ export const routes: RouteObject[] = [
             }),
           },
           {
+            path: "apps",
+            lazy: async () => ({
+              Component: (await import("@/pages/apps")).default,
+            }),
+          },
+          {
+            path: "apps/open",
+            lazy: async () => ({
+              Component: (await import("@/features/subapps")).OpenAppPage,
+            }),
+          },
+          {
+            path: "apps/:appId",
+            lazy: async () => ({
+              Component: (await import("@/features/subapps")).AppDetailLayout,
+            }),
+            children: [
+              {
+                index: true,
+                lazy: async () => ({
+                  Component: (await import("@/features/subapps")).AppOverview,
+                }),
+              },
+              {
+                path: "deployments",
+                lazy: async () => ({
+                  Component: (await import("@/features/subapps"))
+                    .AppDeployments,
+                }),
+              },
+              {
+                path: "versions",
+                lazy: async () => ({
+                  Component: (await import("@/features/subapps")).AppVersions,
+                }),
+              },
+              {
+                path: "cicd",
+                lazy: async () => ({
+                  Component: (await import("@/features/subapps")).AppCicd,
+                }),
+              },
+              {
+                path: "events",
+                lazy: async () => ({
+                  Component: (await import("@/features/subapps")).AppEvents,
+                }),
+              },
+              {
+                path: "logs",
+                lazy: async () => ({
+                  Component: (await import("@/features/subapps")).AppLogs,
+                }),
+              },
+              {
+                path: "deploy/:releaseId",
+                lazy: async () => ({
+                  Component: (await import("@/features/subapps")).DeployWizard,
+                }),
+              },
+            ],
+          },
+          {
             path: "workflows",
             lazy: async () => ({
               Component: (await import("@/pages/workflows")).default,

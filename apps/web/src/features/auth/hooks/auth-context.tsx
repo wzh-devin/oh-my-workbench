@@ -13,10 +13,12 @@ import {
   AuthError,
   type AuthUser,
   type Credentials,
+  type LegacyApp,
 } from "../api/auth-api"
 import { onPageResume } from "@/lib/requests/page-resume"
 
 type AuthState = {
+  legacyApps: LegacyApp[]
   status: "loading" | "anonymous" | "authenticated" | "error"
   user: AuthUser | null
   error: string | null
@@ -32,6 +34,7 @@ type AuthContextValue = AuthState & {
 
 const AuthContext = createContext<AuthContextValue | null>(null)
 const anonymous: AuthState = {
+  legacyApps: [],
   status: "anonymous",
   user: null,
   error: null,
@@ -44,7 +47,7 @@ export function AuthProvider({
   onBeforeLogout,
 }: {
   children: ReactNode
-  onBeforeLogout?: () => Promise<void>
+  onBeforeLogout?: (apps: LegacyApp[]) => Promise<void>
 }) {
   const [state, setState] = useState<AuthState>({
     ...anonymous,
@@ -142,7 +145,7 @@ export function AuthProvider({
     reading.current = null
     ++revision.current
     pending.current?.abort()
-    await onBeforeLogout?.()
+    await onBeforeLogout?.(state.legacyApps)
     await authApi.logout()
     reading.current = null
     ++revision.current

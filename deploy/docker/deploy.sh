@@ -66,6 +66,11 @@ done
 OMW_HOME_HOST=${OMW_HOME_HOST:-/srv/oh-my-workbench/omw}
 [[ "$OMW_HOME_HOST" == /* ]]
 export OMW_HOME_HOST
+# Sub-app releases and data live in one host directory; Deno app containers bind its subdirectories.
+SUB_APP_HOST_ROOT=${SUB_APP_HOST_ROOT:-/srv/oh-my-workbench/sub-apps}
+[[ "$SUB_APP_HOST_ROOT" == /* ]]
+export SUB_APP_HOST_ROOT
+sub_app_image=${SUB_APP_IMAGE:-denoland/deno:distroless-2.9.9}
 storage_image="${image}-storage"
 # Complete all downloads before stopping the old services for the one-time migration.
 "${compose[@]}" config --quiet
@@ -76,11 +81,16 @@ else
   "${compose[@]}" pull docker-socket-proxy
   docker image inspect "${image}-sandbox" >/dev/null
 fi
+# The platform never pulls at run time, so the Deno image must be present before apps deploy.
+docker image inspect "$sub_app_image" >/dev/null 2>&1 || docker pull "$sub_app_image"
 expected_id=$(docker image inspect "$image" --format '{{.Id}}')
 expected_storage_id=$(docker image inspect "${image}-storage" --format '{{.Id}}')
 
 home_tool=(docker run --rm --user 0 --network none --entrypoint /bin/sh -v "$OMW_HOME_HOST:/data/omw" "$storage_image" -ec)
 "${home_tool[@]}" 'install -d -o 1000 -g 1000 -m 0750 /data/omw'
+# The API (UID 1001) owns the sub-app directory; app containers run as the same user.
+docker run --rm --user 0 --network none --entrypoint /bin/sh -v "$SUB_APP_HOST_ROOT:/data/sub-apps" "$storage_image" \
+  -ec 'install -d -o 1001 -g 1001 -m 0750 /data/sub-apps'
 
 # Verify the storage user can write the same volume that the sandboxes will mount.
 "${compose[@]}" run --rm --no-deps --entrypoint /bin/sh workspace-storage -ec 'test -w /data/omw'

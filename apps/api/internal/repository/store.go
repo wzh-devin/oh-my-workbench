@@ -1,6 +1,8 @@
 package repository
 
 import (
+	"context"
+
 	redis "github.com/redis/go-redis/v9"
 	"gorm.io/gorm"
 )
@@ -46,6 +48,7 @@ type Store struct {
 	NoteRevision         NoteRevisionRepository
 	NoteView             NoteViewRepository
 	PushSubscription     PushSubscriptionRepository
+	SubApp               SubAppRepository
 	SystemInitialization SystemInitializationRepository
 	SystemSetting        SystemSettingRepository
 	Todo                 TodoRepository
@@ -57,6 +60,7 @@ type Store struct {
 	Workbench            WorkbenchQueries
 }
 
+// New wires repositories sharing a database and cache.
 func New(db *gorm.DB, rdb *redis.Client) *Store {
 	s := &Store{db: db, rdb: rdb}
 	s.AgentModelProvider = AgentModelProviderRepository{s}
@@ -97,8 +101,9 @@ func New(db *gorm.DB, rdb *redis.Client) *Store {
 	s.NoteRevision = NoteRevisionRepository{s}
 	s.NoteView = NoteViewRepository{s}
 	s.PushSubscription = PushSubscriptionRepository{s}
+	s.SubApp = SubAppRepository{s}
 	s.SystemInitialization = SystemInitializationRepository{s}
-	s.SystemSetting = SystemSettingRepository{s}
+	s.SystemSetting = SystemSettingRepository{Store: s}
 	s.Todo = TodoRepository{s}
 	s.TodoList = TodoListRepository{s}
 	s.TodoPriority = TodoPriorityRepository{s}
@@ -107,4 +112,12 @@ func New(db *gorm.DB, rdb *redis.Client) *Store {
 	s.User = UserRepository{s}
 	s.Workbench = WorkbenchQueries{s}
 	return s
+}
+
+// Ready checks only the platform database and session cache.
+func (s *Store) Ready(ctx context.Context) error {
+	if err := s.db.WithContext(ctx).Exec("SELECT 1").Error; err != nil {
+		return err
+	}
+	return s.rdb.Ping(ctx).Err()
 }

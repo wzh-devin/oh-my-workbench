@@ -9,7 +9,6 @@ import (
 	"gorm.io/gorm/clause"
 
 	settings_domain "github.com/devin/oh-my-workbench/api/internal/domain/settings"
-	"github.com/devin/oh-my-workbench/api/internal/platform/outbound"
 	"github.com/devin/oh-my-workbench/api/internal/shared/idgen"
 )
 
@@ -37,7 +36,7 @@ func (r *SystemSettingRepository) ProxyGet(ctx context.Context, userID int64, se
 	return New(r.db, nil).SystemSetting.Get(ctx, userID, settings_domain.ProxyKeyPrefix+service)
 }
 
-// Publish the setting and fence the old mailbox listeners in the same transaction.
+// ProxySave commits the setting and any installed listener invalidation in one transaction.
 func (r *SystemSettingRepository) ProxySave(ctx context.Context, userID int64, service string, ciphertext []byte, version int) (SystemSetting, error) {
 	var record SystemSetting
 	err := r.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
@@ -46,16 +45,8 @@ func (r *SystemSettingRepository) ProxySave(ctx context.Context, userID int64, s
 		if err != nil {
 			return err
 		}
-		provider := ""
-		if service == outbound.QQ {
-			provider = "QQ"
-		}
-		if service == outbound.Gmail {
-			provider = "Gmail"
-		}
-		if provider != "" {
-			return tx.Table("omw_mail_account").Where("user_id = ? AND provider = ?", userID, provider).
-				Updates(map[string]any{"lease_token": nil, "lease_until": nil, "updated_at": time.Now().UTC()}).Error
+		if r.OnProxyChange != nil {
+			return r.OnProxyChange(tx, userID, service)
 		}
 		return nil
 	})
@@ -125,4 +116,7 @@ func (r *SystemSettingRepository) Save(ctx context.Context, userID int64, key st
 	return record, err
 }
 
-type SystemSettingRepository struct{ *Store }
+type SystemSettingRepository struct {
+	*Store
+	OnProxyChange func(tx *gorm.DB, userID int64, service string) error
+}

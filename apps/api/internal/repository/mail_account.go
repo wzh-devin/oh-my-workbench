@@ -9,6 +9,7 @@ import (
 	"gorm.io/gorm/clause"
 
 	mail_domain "github.com/devin/oh-my-workbench/api/internal/domain/mail"
+	"github.com/devin/oh-my-workbench/api/internal/platform/outbound"
 )
 
 type MailAccountView struct {
@@ -170,3 +171,19 @@ func (r *MailAccountRepository) BeginSync(ctx context.Context, a MailAccount, to
 }
 
 type MailAccountRepository struct{ *Store }
+
+// InvalidateMailLeases fences listeners that still use a previous proxy configuration.
+func InvalidateMailLeases(tx *gorm.DB, userID int64, service string) error {
+	provider := ""
+	if service == outbound.QQ {
+		provider = "QQ"
+	}
+	if service == outbound.Gmail {
+		provider = "Gmail"
+	}
+	if provider != "" {
+		return tx.Table("omw_mail_account").Where("user_id = ? AND provider = ?", userID, provider).
+			Updates(map[string]any{"lease_token": nil, "lease_until": nil, "updated_at": time.Now().UTC()}).Error
+	}
+	return nil
+}

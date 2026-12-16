@@ -1,0 +1,21 @@
+# Optional isolated static-route rehearsal. The public Nginx upstream remains unchanged.
+services:
+  app:
+    environment:
+      SUB_APP_ENVOY_REHEARSAL: "true"
+  envoy:
+    image: envoyproxy/envoy@sha256:08acc53db6f4ac46e77e36b203c5254b4a2549869314bb54cf97aab81baa4566
+    network_mode: "service:app"
+    depends_on: [app]
+    volumes:
+      - ./envoy.yaml:/etc/envoy/omw.yaml:ro
+    entrypoint: ["/usr/local/bin/envoy"]
+    command: ["-c", "/etc/envoy/omw.yaml", "--concurrency", "1", "--log-level", "warning"]
+    user: "65534:65534"
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    mem_limit: 256m
+    cpus: 0.5
+    pids_limit: 64
+    restart: unless-stopped

@@ -58,9 +58,10 @@ func authError(c *gin.Context, err error) {
 	}
 }
 
+// setCookie confines the workbench session to the API on the current host.
 func (h Router) setCookie(c *gin.Context, value string, maxAge int) {
 	c.SetSameSite(http.SameSiteLaxMode)
-	c.SetCookie(cookieName, value, maxAge, "/api", "", config.Get().CookieSecure, true)
+	c.SetCookie(auth_domain.SessionCookie, value, maxAge, "/api", "", config.Get().CookieSecure, true)
 }
 
 func (h Router) Login(c *gin.Context) {
@@ -98,8 +99,9 @@ func (h Router) Status(c *gin.Context) {
 	response.Success(c, auth_resp.InitializationStatusResponse{Initialized: initialized})
 }
 
+// requestToken prefers the host session cookie over an explicit bearer token.
 func requestToken(c *gin.Context) string {
-	if value, err := c.Cookie(cookieName); err == nil && value != "" {
+	if value, err := c.Cookie(auth_domain.SessionCookie); err == nil && value != "" {
 		return value
 	}
 	header := strings.Fields(c.GetHeader("Authorization"))
@@ -120,7 +122,12 @@ func (h Router) RequireSession(c *gin.Context) {
 	c.Next()
 }
 
-func (h Router) Me(c *gin.Context) { response.Success(c, c.MustGet("auth.session")) }
+// Me returns the authenticated session and the same legacy app identifiers registered for this process.
+func (h Router) Me(c *gin.Context) {
+	response.Success(c, auth_resp.CurrentSessionResponse{
+		SessionResponse: c.MustGet("auth.session").(auth_resp.SessionResponse), LegacyApps: h.LegacyApps,
+	})
+}
 
 func (h Router) Logout(c *gin.Context) {
 	if err := h.service.Logout(c.Request.Context(), requestToken(c)); err != nil {

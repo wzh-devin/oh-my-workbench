@@ -21,7 +21,10 @@ import (
 	"github.com/devin/oh-my-workbench/api/internal/repository"
 )
 
-type SystemService struct{ repository *repository.Store }
+type SystemService struct {
+	repository   *repository.Store
+	PlatformOnly bool
+}
 
 func NewSystemService(repository *repository.Store) *SystemService {
 	return &SystemService{repository: repository}
@@ -35,7 +38,7 @@ func (s *SystemService) Initialize(ctx context.Context) (settings_dto.RuntimeSet
 		return runtime, settings_domain.ErrSystemUnavailable
 	}
 	if record.ID != 0 {
-		return decodeRuntime(record.Value)
+		return decodeRuntime(record.Value, s.PlatformOnly)
 	}
 	for _, key := range []*string{&runtime.JWTSecret, &runtime.MailEncryptionKey, &runtime.CredentialEncryptionKey} {
 		value := make([]byte, 32)
@@ -56,32 +59,40 @@ func (s *SystemService) Initialize(ctx context.Context) (settings_dto.RuntimeSet
 	if err != nil {
 		return runtime, settings_domain.ErrSystemUnavailable
 	}
-	return decodeRuntime(record.Value)
+	return decodeRuntime(record.Value, s.PlatformOnly)
 }
 
-func decodeRuntime(value []byte) (settings_dto.RuntimeSettings, error) {
+// decodeRuntime validates only the keys required by the installed services.
+func decodeRuntime(value []byte, platformOnly bool) (settings_dto.RuntimeSettings, error) {
 	var runtime settings_dto.RuntimeSettings
 	if err := json.Unmarshal(value, &runtime); err != nil {
 		return runtime, fmt.Errorf("系统密钥配置损坏，请恢复原数据库记录")
 	}
-	return runtime, validateRuntime(runtime)
+	return runtime, validateRuntime(runtime, platformOnly)
 }
 
-func validateRuntime(runtime settings_dto.RuntimeSettings) error {
+// validateRuntime protects platform credentials independently of mail and push configuration.
+func validateRuntime(runtime settings_dto.RuntimeSettings, platformOnly bool) error {
 	if len(runtime.JWTSecret) < 32 {
 		return fmt.Errorf("登录签名密钥无效，请恢复原配置")
 	}
-	for _, encoded := range []string{runtime.MailEncryptionKey, runtime.CredentialEncryptionKey} {
+	keys := []string{runtime.CredentialEncryptionKey}
+	if !platformOnly {
+		keys = append(keys, runtime.MailEncryptionKey)
+	}
+	for _, encoded := range keys {
 		key, err := base64.StdEncoding.DecodeString(encoded)
 		if err != nil || len(key) != 32 {
 			return fmt.Errorf("凭证加密密钥无效，请恢复原配置")
 		}
 	}
-	public, e1 := base64.RawURLEncoding.DecodeString(runtime.VAPIDPublicKey)
-	private, e2 := base64.RawURLEncoding.DecodeString(runtime.VAPIDPrivateKey)
-	key, e3 := ecdh.P256().NewPrivateKey(private)
-	if e1 != nil || e2 != nil || e3 != nil || key == nil || !bytes.Equal(key.PublicKey().Bytes(), public) {
-		return fmt.Errorf("Web Push 密钥无效，请恢复原配置")
+	if !platformOnly {
+		public, e1 := base64.RawURLEncoding.DecodeString(runtime.VAPIDPublicKey)
+		private, e2 := base64.RawURLEncoding.DecodeString(runtime.VAPIDPrivateKey)
+		key, e3 := ecdh.P256().NewPrivateKey(private)
+		if e1 != nil || e2 != nil || e3 != nil || key == nil || !bytes.Equal(key.PublicKey().Bytes(), public) {
+			return fmt.Errorf("Web Push 密钥无效，请恢复原配置")
+		}
 	}
 	return validateSystem(settings_req.SystemSettingsRequest{ConverterURL: runtime.ConverterURL, PushSubject: runtime.PushSubject, Version: 1})
 }
@@ -113,12 +124,13 @@ func validateSystem(input settings_req.SystemSettingsRequest) error {
 	return settings_domain.ErrSystemInvalid
 }
 
+// read returns the configuration version and the validated private settings.
 func (s *SystemService) read(ctx context.Context) (repository.SystemSetting, settings_dto.RuntimeSettings, error) {
 	record, err := s.repository.SystemSetting.Get(ctx, 0, settings_domain.SystemKey)
 	if err != nil || record.ID == 0 {
 		return record, settings_dto.RuntimeSettings{}, settings_domain.ErrSystemUnavailable
 	}
-	runtime, err := decodeRuntime(record.Value)
+	runtime, err := decodeRuntime(record.Value, s.PlatformOnly)
 	if err != nil {
 		return record, runtime, settings_domain.ErrSystemUnavailable
 	}

@@ -21,6 +21,9 @@ node_modules/.tmp
 .env*
 !.env.example
 
+# sub-app release files (SUB_APP_ROOT default)
+/apps/api/data/
+
 # logs
 logs
 *.log

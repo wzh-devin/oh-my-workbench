@@ -3,15 +3,19 @@ package app
 import (
 	"context"
 	"errors"
+	"fmt"
 	"log/slog"
 	"net/http"
 	"os"
 	"os/signal"
+	"strings"
+	"sync"
 	"syscall"
 	"time"
 
 	"github.com/devin/oh-my-workbench/api/internal/config"
 	"github.com/devin/oh-my-workbench/api/internal/platform/agentruntime"
+	"github.com/devin/oh-my-workbench/api/internal/platform/appruntime"
 	"github.com/devin/oh-my-workbench/api/internal/platform/cache"
 	"github.com/devin/oh-my-workbench/api/internal/platform/database"
 	"github.com/devin/oh-my-workbench/api/internal/platform/outbound"
@@ -21,13 +25,16 @@ import (
 	agent_service "github.com/devin/oh-my-workbench/api/internal/service/agent"
 	agent_chat "github.com/devin/oh-my-workbench/api/internal/service/agent/chat"
 	asset_service "github.com/devin/oh-my-workbench/api/internal/service/assets"
+	"github.com/devin/oh-my-workbench/api/internal/service/gateway"
 	mail_service "github.com/devin/oh-my-workbench/api/internal/service/mail"
 	plugin_service "github.com/devin/oh-my-workbench/api/internal/service/plugin"
 	settings_service "github.com/devin/oh-my-workbench/api/internal/service/settings"
+	subapp_service "github.com/devin/oh-my-workbench/api/internal/service/subapp"
 	workspace_service "github.com/devin/oh-my-workbench/api/internal/service/workspace"
 	"github.com/devin/oh-my-workbench/api/migrations"
 )
 
+// Run starts the platform after migrations and recovery, then drains workers on shutdown.
 func Run() error {
 	conf := config.Get()
 	db, pool, err := database.InitDatabase(&conf)
@@ -35,7 +42,12 @@ func Run() error {
 		return err
 	}
 	defer pool.Close()
-	if err := migrations.Up(context.Background(), pool); err != nil {
+	if conf.PlatformOnly {
+		err = migrations.Up(context.Background(), pool, migrations.PlatformOnly)
+	} else {
+		err = migrations.Up(context.Background(), pool)
+	}
+	if err != nil {
 		return err
 	}
 	rdb, err := cache.InitRedis(&conf)
@@ -50,6 +62,7 @@ func Run() error {
 	}
 	defer runtimeClient.Close()
 	systemSettings := settings_service.NewSystemService(repos)
+	systemSettings.PlatformOnly = conf.PlatformOnly
 	runtime, err := systemSettings.Initialize(context.Background())
 	if err != nil {
 		return err
@@ -66,24 +79,26 @@ func Run() error {
 	}
 	routes := outbound.NewRoutes(proxySettings.ProxyURL, nil)
 	defer routes.Close()
-	mailbox, err := mail_service.NewService(repos, mail_service.Options{
-		Routes:        routes,
-		EncryptionKey: runtime.MailEncryptionKey, VAPIDPublicKey: runtime.VAPIDPublicKey,
-		VAPIDPrivateKey: runtime.VAPIDPrivateKey, VAPIDSubject: runtime.PushSubject,
-		PushSubject: systemSettings.PushSubject,
-	})
-	if err != nil {
-		return err
+	var business *legacyApps
+	if !conf.PlatformOnly {
+		business = &legacyApps{}
+		business.mail, err = mail_service.NewService(repos, mail_service.Options{
+			Routes: routes, EncryptionKey: runtime.MailEncryptionKey, VAPIDPublicKey: runtime.VAPIDPublicKey,
+			VAPIDPrivateKey: runtime.VAPIDPrivateKey, VAPIDSubject: runtime.PushSubject, PushSubject: systemSettings.PushSubject,
+		})
+		if err != nil {
+			return err
+		}
+		business.assets, err = asset_service.NewService(repos, asset_service.Options{
+			EncryptionKey: runtime.CredentialEncryptionKey, ConverterURL: runtime.ConverterURL, Routes: routes,
+			ConverterAddress: systemSettings.ConverterURL,
+		})
+		if err != nil {
+			return err
+		}
+		repos.SystemSetting.OnProxyChange = repository.InvalidateMailLeases
 	}
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
-	assetService, err := asset_service.NewService(repos, asset_service.Options{
-		EncryptionKey: runtime.CredentialEncryptionKey, ConverterURL: runtime.ConverterURL, Routes: routes,
-		ConverterAddress: systemSettings.ConverterURL,
-	})
-	if err != nil {
-		stop()
-		return err
-	}
 	defer stop()
 	var storageClient workspace_service.StorageClient
 	if conf.WorkspaceStorageURL != "" && conf.WorkspaceStorageToken != "" {
@@ -158,21 +173,50 @@ func Run() error {
 	if err := chatService.RecoverRuns(ctx); err != nil {
 		return err
 	}
-	router, err := newRouter(repos, mailbox, proxySettings, systemSettings, runtime.JWTSecret, agentService, chatService, workspaceService, pluginService, assetService)
+	// Server apps share the Agent sandbox's docker-socket-proxy; without it only static apps can be deployed.
+	var appRuntime *appruntime.Driver
+	if conf.SandboxProxyURL != "" {
+		if appRuntime, err = appruntime.New(appruntime.Config{
+			ProxyURL: conf.SandboxProxyURL, Network: conf.SubAppNetwork, Image: conf.SubAppImage, HostRoot: conf.SubAppHostRoot,
+			PublishLoopback: conf.SandboxPublishLoopback, User: fmt.Sprintf("%d:%d", os.Getuid(), os.Getgid()),
+		}); err != nil {
+			return err
+		}
+	}
+	subApps, err := subapp_service.NewService(repos, subapp_service.Options{
+		Root: conf.SubAppRoot, Domain: conf.SubAppDomain, Scheme: originScheme(conf.WorkbenchOrigin), EncryptionKey: runtime.CredentialEncryptionKey,
+		Runtime: appRuntime, DeploymentCredentials: conf.SubAppCredentialRehearsal, Registry: appruntime.Registry{Repositories: conf.SubAppImageRepositories},
+	})
 	if err != nil {
 		return err
 	}
-	chatDone := make(chan struct{})
-	go func() { defer close(chatDone); chatService.Run(ctx) }()
-	workersDone := make(chan struct{})
-	go func() { defer close(workersDone); mailbox.Run(ctx) }()
-	assetsDone := make(chan struct{})
-	go func() { defer close(assetsDone); assetService.Run(ctx) }()
-	sandboxGCDone := make(chan struct{})
+	appGateway, err := gateway.New(ctx, repos, subApps, gateway.Options{WorkbenchOrigin: conf.WorkbenchOrigin, Secure: conf.CookieSecure})
+	if err != nil {
+		return err
+	}
+	router, err := newRouter(repos, business, proxySettings, systemSettings, runtime.JWTSecret, agentService, chatService, workspaceService, pluginService, subApps, appGateway)
+	if err != nil {
+		return err
+	}
+	var workers sync.WaitGroup
+	workers.Go(func() { chatService.Run(ctx) })
+	if business != nil {
+		workers.Go(func() { business.mail.Run(ctx) })
+		workers.Go(func() { business.assets.Run(ctx) })
+	}
+	workers.Go(func() { subApps.RunHealthChecks(ctx) })
+	workers.Go(func() { subApps.RunRuntime(ctx) })
+	workers.Go(func() { appGateway.RunFlush(ctx) })
+	if conf.SubAppEnvoyRehearsal {
+		workers.Go(func() {
+			// The private rehearsal listener must not affect the serving gateway.
+			if err := appGateway.RunEnvoy(ctx); err != nil {
+				slog.Error("gateway: Envoy rehearsal stopped", "error", err)
+			}
+		})
+	}
 	if sandboxProvider != nil {
-		go func() { defer close(sandboxGCDone); sandboxProvider.StartGC(ctx) }()
-	} else {
-		close(sandboxGCDone)
+		workers.Go(func() { sandboxProvider.StartGC(ctx) })
 	}
 	server := &http.Server{Addr: ":11990", Handler: router, ReadHeaderTimeout: 10 * time.Second, IdleTimeout: 90 * time.Second,
 		ErrorLog: slog.NewLogLogger(slog.Default().Handler(), slog.LevelError)}
@@ -190,14 +234,18 @@ func Run() error {
 	}()
 	err = server.ListenAndServe()
 	stop()
-	<-workersDone
-	<-assetsDone
-	// 等待执行中的 Run 写回 interrupted 终态后再关闭数据库连接池。
-	<-chatDone
-	<-sandboxGCDone
+	workers.Wait()
 	<-shutdownDone
 	if errors.Is(err, http.ErrServerClosed) {
 		return nil
 	}
 	return err
+}
+
+// originScheme returns http or https for app subdomains, following the workbench origin.
+func originScheme(origin string) string {
+	if strings.HasPrefix(origin, "http://") {
+		return "http"
+	}
+	return "https"
 }

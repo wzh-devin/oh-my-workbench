@@ -1,7 +1,9 @@
 "use client"
 
 import { type ReactNode } from "react"
-import { useLocation } from "react-router"
+import { useAuth } from "@/features/auth/hooks/auth-context"
+import { LEGACY_APP } from "@/features/auth/api/auth-api"
+import { useLocation, Navigate } from "react-router"
 import { AGENT_SETTINGS_ITEMS } from "@/features/agent/settings"
 
 import { SidebarInset } from "@/components/ui/sidebar"
@@ -26,14 +28,36 @@ function isSectionActive(href: string, pathname: string) {
     : pathname === href || pathname.startsWith(`${href}/`)
 }
 
+/** 用同一份安装列表控制菜单可见性和历史入口，避免挂载已停用的页面。 */
 export function AppShellContent({ children }: { children: ReactNode }) {
   const { pathname } = useLocation()
 
-  const activeItem = NAV_ITEMS.find((n) => isSectionActive(n.href, pathname))
+  const { legacyApps } = useAuth()
+  const items = NAV_ITEMS.filter(
+    (item) =>
+      !item.requires || item.requires.every((id) => legacyApps.includes(id))
+  )
+  const activeItem = items.find((n) => isSectionActive(n.href, pathname))
+  const hasMail = legacyApps.includes(LEGACY_APP.MAIL)
+  if (
+    !activeItem &&
+    NAV_ITEMS.some((item) => isSectionActive(item.href, pathname))
+  )
+    return <Navigate to="/apps" replace />
+  if (!hasMail && pathname === "/settings/notifications")
+    return <Navigate to="/settings/general" replace />
   const activeNav = activeItem?.id ?? ""
   const activeLabel = activeItem?.label ?? ""
 
-  const nav = INNER_NAV[activeNav]
+  let nav = INNER_NAV[activeNav]
+  if (!hasMail && activeNav === "settings") {
+    nav = {
+      sections: nav.sections.map((section) => ({
+        ...section,
+        items: section.items.filter((item) => item.id !== "notifications"),
+      })),
+    }
+  }
   // A section with no INNER_NAV entry has no secondary panel at all
   // (Connections): no aside, no rail toggle, no copy in the phone drawer.
   const hasPanel = nav !== undefined
@@ -69,7 +93,11 @@ export function AppShellContent({ children }: { children: ReactNode }) {
         <DetailPanelProvider>
           <InnerPanelProvider>
             {/* Sidebar */}
-            <AppSidebar activeNav={activeNav} innerContent={drawerContent} />
+            <AppSidebar
+              items={items}
+              activeNav={activeNav}
+              innerContent={drawerContent}
+            />
             <InnerSidebarRailToggle absent={!hasPanel} />
 
             <SidebarInset className="overflow-hidden border border-border shadow-none md:peer-data-[variant=inset]:shadow-none">
