@@ -8,6 +8,7 @@
     "node": "^22.22.3 || ^24.16.0 || >=26.3.0"
   },
   "scripts": {
+    "app:build": "go build -C apps/api -o bin/app-build ./cmd/app-build && apps/api/bin/app-build",
     "dev": "pnpm --parallel --filter \"./apps/*\" dev",
     "build": "pnpm --filter @workbench/web build && cd apps/api && go build -o bin/server ./cmd/server",
     "start": "cd apps/api && ./bin/server",

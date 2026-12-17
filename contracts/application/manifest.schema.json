@@ -1,0 +1,95 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Application manifest v1",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schemaVersion", "name", "components"],
+  "properties": {
+    "schemaVersion": {"const": 1},
+    "name": {"type": "string", "minLength": 1, "maxLength": 60},
+    "navigation": {
+      "type": "object", "additionalProperties": false, "required": ["path"],
+      "properties": {"path": {"$ref": "#/$defs/path"}}
+    },
+    "components": {
+      "type": "object", "additionalProperties": false, "minProperties": 1,
+      "properties": {
+        "web": {
+          "type": "object", "additionalProperties": false, "required": ["type", "root", "entry"],
+          "properties": {
+            "type": {"const": "static"},
+            "root": {"$ref": "#/$defs/relative"},
+            "entry": {"$ref": "#/$defs/relative"},
+            "spaFallback": {"type": "boolean", "default": false}
+          }
+        },
+        "api": {
+          "type": "object", "additionalProperties": false, "required": ["type", "image", "port", "healthCheckPath"],
+          "properties": {
+            "type": {"const": "container"},
+            "image": {"type": "string", "pattern": "^[^/]+/.+(:[A-Za-z0-9_.-]+|@sha256:[0-9a-f]{64})$"},
+            "port": {"type": "integer", "minimum": 1, "maximum": 65535},
+            "healthCheckPath": {"$ref": "#/$defs/path", "minLength": 2}
+          }
+        }
+      }
+    },
+    "env": {
+      "type": "array", "maxItems": 200,
+      "items": {
+        "type": "object", "additionalProperties": false, "required": ["key", "stage"],
+        "properties": {
+          "key": {"type": "string", "pattern": "^(?!OMW_|PORT$)[A-Z][A-Z0-9_]{0,63}$"},
+          "stage": {"enum": ["build", "runtime"]},
+          "secret": {"type": "boolean", "default": false},
+          "required": {"type": "boolean", "default": false},
+          "description": {"type": "string"}
+        },
+        "allOf": [
+          {"if": {"properties": {"stage": {"const": "build"}}}, "then": {"properties": {"secret": {"const": false}}}},
+          {"if": {"properties": {"key": {"const": "DATABASE_URL"}}}, "then": {"required": ["secret"], "properties": {"secret": {"const": true}}}}
+        ]
+      }
+    },
+    "deploymentEgress": {"type": "boolean", "default": false},
+    "egress": {"type": "array", "uniqueItems": true, "maxItems": 50, "items": {"type": "string", "pattern": "^[a-z0-9.-]+:[1-9][0-9]{0,4}$"}},
+    "resources": {
+      "type": "object", "additionalProperties": false,
+      "properties": {
+        "memoryMiB": {"type": "integer", "minimum": 64, "maximum": 4096, "default": 256},
+        "cpuMilli": {"type": "integer", "minimum": 100, "maximum": 4000, "default": 500},
+        "idleMinutes": {"type": "integer", "minimum": 0, "maximum": 1440, "default": 0}
+      }
+    },
+    "actions": {"type": "array", "maxItems": 100, "items": {"$ref": "action.schema.json"}},
+    "uses": {
+      "type": "array",
+      "items": {
+        "type": "object", "additionalProperties": false, "required": ["appId", "mode", "reason"],
+        "properties": {
+          "appId": {"type": "string", "pattern": "^[a-z][a-z0-9-]{1,30}[a-z0-9]$"},
+          "mode": {"$ref": "action.schema.json#/properties/mode"},
+          "reason": {"type": "string", "minLength": 1}
+        }
+      }
+    }
+  },
+  "dependentSchemas": {
+    "deploymentEgress": {
+      "if": {"properties": {"deploymentEgress": {"const": true}}},
+      "then": {"properties": {"components": {"required": ["api"]}, "egress": {"maxItems": 0}}}
+    }
+  },
+  "if": {"properties": {"components": {"required": ["api"]}}},
+  "else": {
+    "properties": {
+      "env": {"items": {"properties": {"stage": {"const": "build"}}}},
+      "egress": {"maxItems": 0}, "actions": {"maxItems": 0}, "uses": {"maxItems": 0},
+      "resources": {"maxProperties": 0}
+    }
+  },
+  "$defs": {
+    "path": {"type": "string", "pattern": "^/(?!/|__(omw|actions)(/|$))[^%?#\\\\\\s]*$"},
+    "relative": {"type": "string", "pattern": "^(?!/)(?!.*(?:^|/)\\.{1,2}(?:/|$))[^%?#:\\\\]+$"}
+  }
+}

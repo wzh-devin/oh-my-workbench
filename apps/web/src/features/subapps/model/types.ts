@@ -1,7 +1,68 @@
-/** 旧版部署包的运行档。 */
-export const SUB_APP_RUNTIME = { STATIC: "static", DENO: "deno" } as const
-export type SubAppRuntime =
-  (typeof SUB_APP_RUNTIME)[keyof typeof SUB_APP_RUNTIME]
+import { z } from "zod"
+
+export const SYSTEM_APP = {
+  MAIL: "mail",
+  ASSETS: "assets",
+} as const
+export type SystemApp = (typeof SYSTEM_APP)[keyof typeof SYSTEM_APP]
+
+const externalApp = z.object({
+  external: z.literal(true),
+  id: z.string().regex(/^[a-z][a-z0-9-]{2,31}$/),
+  name: z.string().min(1),
+  version: z.string().min(1),
+})
+const installedApp = externalApp
+  .extend({
+    system: z.literal(true).optional(),
+    installation: z.string().regex(/^[1-9]\d*$/),
+    releaseId: z.string().regex(/^[1-9]\d*$/),
+    installedDigest: z.string().regex(/^[0-9a-f]{64}$/),
+    deployment: z
+      .string()
+      .regex(/^[1-9]\d*$/)
+      .optional(),
+    operations: z.record(z.string(), z.string()).optional(),
+    published: z.boolean().optional(),
+    href: z.string(),
+    enabled: z.boolean(),
+  })
+  .refine((item) => {
+    if (!item.href) return true
+    if (!item.enabled || !item.href.startsWith("/apps/open?")) return false
+    const query = new URLSearchParams(item.href.slice("/apps/open?".length))
+    return (
+      query.get("app") === item.id &&
+      query.get("installation") === item.installation
+    )
+  })
+export const catalogSchema = z.array(
+  externalApp.extend({ digest: z.string().regex(/^[0-9a-f]{64}$/) })
+)
+export const installationSchema = installedApp
+export const marketSchema = z.array(
+  z.union([
+    installedApp,
+    // A shipped service has no installation or route until its first activation.
+    externalApp.pick({ external: true, id: true, name: true }).extend({
+      system: z.literal(true),
+      enabled: z.literal(false),
+      href: z.literal(""),
+      installation: z.never().optional(),
+      published: z.never().optional(),
+    }),
+    z
+      .object({
+        external: z.literal(false).optional(),
+        id: z.enum(SYSTEM_APP),
+        name: z.string().min(1),
+        href: z.string(),
+        enabled: z.boolean(),
+      })
+      .refine((item) => item.href === "/" + item.id),
+  ])
+)
+export type MarketEntry = z.infer<typeof marketSchema>[number]
 
 /** 后端应用容器的状态：没有容器、运行中、空闲休眠。 */
 export const INSTANCE_STATE = {
@@ -43,14 +104,6 @@ export type StepStatus = (typeof STEP_STATUS)[keyof typeof STEP_STATUS]
 export const ENV_STAGE = { BUILD: "build", RUNTIME: "runtime" } as const
 export type EnvStage = (typeof ENV_STAGE)[keyof typeof ENV_STAGE]
 
-/** 动态运行档的存储方式。 */
-export const STORAGE_KIND = {
-  NONE: "none",
-  SQLITE: "managed_sqlite",
-  POSTGRES: "postgres",
-} as const
-export type StorageKind = (typeof STORAGE_KIND)[keyof typeof STORAGE_KIND]
-
 /** 事件分类。 */
 export const EVENT_KIND = {
   RELEASE: "release",
@@ -88,6 +141,9 @@ export type EnvDeclaration = {
 }
 
 export type ActionDeclaration = {
+  input: Record<string, unknown>
+  preload?: boolean
+  maxResultBytes?: number
   mode: string
   title: string
   description?: string
@@ -100,7 +156,7 @@ export type Resources = {
   idleMinutes?: number
 }
 
-export const MANIFEST_VERSION = { COMPONENTS: 2 } as const
+export const MANIFEST_VERSION = { COMPONENTS: 1 } as const
 export const COMPONENT_TYPE = {
   STATIC: "static",
   CONTAINER: "container",
@@ -123,34 +179,20 @@ type ApiComponent = {
 type ManifestBase = {
   name: string
   env?: EnvDeclaration[]
+  deploymentEgress?: boolean
   egress?: string[]
   resources?: Resources
   actions?: ActionDeclaration[]
 }
 
-export type Manifest = ManifestBase &
-  (
-    | {
-        runtime: SubAppRuntime
-        entry?: string
-        spaFallback?: boolean
-        healthCheckPath?: string
-        components?: never
-        schemaVersion?: never
-      }
-    | {
-        schemaVersion: typeof MANIFEST_VERSION.COMPONENTS
-        runtime?: never
-        entry?: never
-        spaFallback?: never
-        healthCheckPath?: never
-        components:
-          | { web: WebComponent; api?: ApiComponent }
-          | { web?: never; api: ApiComponent }
-        storage?: { kinds: StorageKind[] }
-        uses?: { appId: string; mode: string; reason: string }[]
-      }
-  )
+export type Manifest = ManifestBase & {
+  schemaVersion: typeof MANIFEST_VERSION.COMPONENTS
+  navigation?: { path: string }
+  components:
+    | { web: WebComponent; api?: ApiComponent }
+    | { web?: never; api: ApiComponent }
+  uses?: { appId: string; mode: string; reason: string }[]
+}
 
 export type DeploymentSummary = {
   number: number
@@ -159,11 +201,11 @@ export type DeploymentSummary = {
 }
 
 export type SubAppSummary = {
+  system?: boolean
   id: string
   slug: string
   name: string
   summary: string
-  runtime: SubAppRuntime | ""
   status: SubAppStatus
   url: string
   liveRelease: number
@@ -182,6 +224,7 @@ export type SubAppList = {
 }
 
 export type SubAppDetail = SubAppSummary & {
+  catalogReleaseId?: string
   liveDeploymentId: string
   liveManifest: Manifest | null
   createdAt: string
@@ -217,14 +260,23 @@ export type ActionSetting = {
   effect: ActionEffect
 }
 
+export type UseGrant = {
+  appId: string
+  installationId: string
+  mode: string
+  contract: string
+  effect: ActionEffect
+}
+
 export type SubAppConfig = {
+  releaseId: string
   id: string
   number: number
   env: EnvValue[]
-  storage: { kind: StorageKind; databaseHost: string }
   egress: string[] | null
   resources: Resources
   actions: ActionSetting[] | null
+  uses: UseGrant[] | null
   live: boolean
   createdAt: string
 }
@@ -233,7 +285,9 @@ export type DeployDraft = {
   release: Release
   base: SubAppConfig | null
   live: Release | null
-  /** 服务器无法运行该运行档的原因，可以运行时为空串。 */
+  defaults: Resources
+  availableUses: UseGrant[]
+  allowedEffects: Record<string, ActionEffect[]>
   runtimeIssue: string
 }
 
@@ -299,28 +353,14 @@ export type SubAppHealth = {
 
 export type EnvValueInput = {
   key: string
-  stage: EnvStage
-  secret: boolean
   value: string
   keep: boolean
 }
 
 export type ConfigInput = {
   env: EnvValueInput[]
-  storage: { kind: StorageKind; databaseUrl: string; keepDatabaseUrl: boolean }
   egress: string[]
   resources: Resources
   actions: ActionSetting[]
-}
-
-export type LogLine = {
-  time: string
-  stream: "stdout" | "stderr"
-  text: string
-}
-
-export type SubAppLogs = {
-  state: InstanceState
-  startedAt: string | null
-  lines: LogLine[]
+  uses: UseGrant[]
 }

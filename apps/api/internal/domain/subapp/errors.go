@@ -3,6 +3,7 @@ package subapp
 import "errors"
 
 var (
+	ErrHealthCheck          = errors.New("服务就绪检查失败，请检查数据库连通性、运行配置及健康检查路径")
 	ErrDeploymentCredential = errors.New("部署凭据无效或已撤销")
 	ErrInvalid              = errors.New("请求无效")
 	ErrNotFound             = errors.New("应用或版本不存在")

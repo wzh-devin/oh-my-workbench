@@ -1,11 +1,7 @@
 import { useMemo, useState } from "react"
+import { toast } from "sonner"
 import { useNavigate } from "react-router"
-import {
-  GitBranchIcon,
-  PackageIcon,
-  SlidersHorizontalIcon,
-  UploadIcon,
-} from "lucide-react"
+import { PackageIcon, SlidersHorizontalIcon, UploadIcon } from "lucide-react"
 
 import { Badge } from "@/components/reui/badge"
 import { Button } from "@/components/ui/button"
@@ -30,15 +26,29 @@ import { Skeleton } from "@/components/ui/skeleton"
 
 import { subAppsApi } from "../api/subapps-api"
 import {
+  DEPLOYMENT_STATUS_META,
   manifestLabel,
-  STORAGE_LABEL,
   formatBytes,
   formatRelative,
 } from "../model/format"
-import { STORAGE_KIND, type SubAppConfig } from "../model/types"
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogHeader,
+  AlertDialogTitle,
+  AlertDialogDescription,
+  AlertDialogFooter,
+} from "@/components/ui/alert-dialog"
+import { useMarket } from "../model/market"
+import {
+  DEPLOYMENT_STATUS,
+  type Deployment,
+  type SubAppConfig,
+} from "../model/types"
 import { useResource } from "../model/use-resource"
 import { useAppContext } from "./app-detail-layout"
-import { DEPLOY_SOURCE_TAB } from "./deploy-source-dialog"
 import { RegionError } from "./region-error"
 
 /** 计算相邻配置版本的环境变量差异。 */
@@ -59,15 +69,55 @@ function diffEnv(current: SubAppConfig, previous: SubAppConfig | null) {
   })
 }
 
-/** 版本控制页：统一管理 Release 产物版本与配置版本对比。 */
+/** 管理制品、配置版本和部署回退，登记新包时保留线上版本。 */
 export function AppVersions() {
-  const { app, openDeployDialog } = useAppContext()
+  const { app, pickRelease, reload } = useAppContext()
+  const { refreshMarket } = useMarket()
+  const history = useResource(
+    (signal) => subAppsApi.deployments(app.id, signal),
+    [app.id, app.liveDeploymentId]
+  )
+  const [target, setTarget] = useState<Deployment | null>(null)
+  const [busy, setBusy] = useState(false)
+  /** 回退使用原部署绑定的制品、配置和授权。 */
+  async function rollback() {
+    if (!target) return
+    setBusy(true)
+    try {
+      const result = await subAppsApi.publish(app.id, { rollbackOf: target.id })
+      if (result.status === DEPLOYMENT_STATUS.LIVE)
+        toast.success("已回退到部署 #" + target.number)
+      else toast.error(result.error || "回退未完成")
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : "请检查部署记录")
+    } finally {
+      await Promise.all([reload(), history.reload(), refreshMarket()])
+      setBusy(false)
+    }
+  }
   const navigate = useNavigate()
 
   const releases = useResource(
     (signal) => subAppsApi.releases(app.id, signal),
     [app.id, app.liveDeploymentId]
   )
+  /** 仅读取平台预置的系统包，新版本需要另行确认授权和发布。 */
+  async function importSystemBundle() {
+    setBusy(true)
+    try {
+      const installed = await subAppsApi.prepareSystem(app.slug)
+      await Promise.all([reload(), releases.reload(), refreshMarket()])
+      toast.success(
+        installed.releaseId === app.catalogReleaseId
+          ? "已是最新制品"
+          : "已登记新制品，请配置并发布"
+      )
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : "登记失败，请重试")
+    } finally {
+      setBusy(false)
+    }
+  }
   const configs = useResource(
     (signal) => subAppsApi.configs(app.id, signal),
     [app.id, app.liveDeploymentId]
@@ -104,20 +154,35 @@ export function AppVersions() {
           <div className="flex flex-col gap-0.5">
             <CardTitle>Release 版本</CardTitle>
             <CardDescription>
-              所有已上传或通过流水线构建的不可变版本包，可随时切换部署。
+              查看已登记的制品，选择版本配置变量和授权。
             </CardDescription>
           </div>
-          <CardAction>
-            <Button
-              type="button"
-              size="sm"
-              variant="outline"
-              onClick={() => openDeployDialog(DEPLOY_SOURCE_TAB.UPLOAD)}
-            >
-              <UploadIcon aria-hidden="true" />
-              上传新版本
-            </Button>
-          </CardAction>
+          {app.system && (
+            <CardAction>
+              <Button
+                type="button"
+                size="sm"
+                variant="outline"
+                disabled={busy}
+                onClick={() => void importSystemBundle()}
+              >
+                检查系统包
+              </Button>
+            </CardAction>
+          )}
+          {!app.catalogReleaseId && (
+            <CardAction>
+              <Button
+                type="button"
+                size="sm"
+                variant="outline"
+                onClick={() => pickRelease()}
+              >
+                <UploadIcon aria-hidden="true" />
+                上传新版本
+              </Button>
+            </CardAction>
+          )}
         </CardHeader>
         <CardContent>
           {releases.error ? (
@@ -138,15 +203,11 @@ export function AppVersions() {
                 </EmptyMedia>
                 <EmptyTitle>还没有 Release 版本</EmptyTitle>
                 <EmptyDescription>
-                  上传包含 manifest.json 的部署包，或关联 GitHub 仓库构建。
+                  上传根目录包含 manifest.json 的制品。
                 </EmptyDescription>
               </EmptyHeader>
               <EmptyContent>
-                <Button
-                  type="button"
-                  size="sm"
-                  onClick={() => openDeployDialog(DEPLOY_SOURCE_TAB.UPLOAD)}
-                >
+                <Button type="button" size="sm" onClick={() => pickRelease()}>
                   上传部署包
                 </Button>
               </EmptyContent>
@@ -154,7 +215,6 @@ export function AppVersions() {
           ) : (
             <ul className="flex flex-col divide-y">
               {releases.data?.map((release) => {
-                const isGit = release.source.toLowerCase().includes("git")
                 return (
                   <li
                     key={release.id}
@@ -172,15 +232,8 @@ export function AppVersions() {
                           <Badge variant="success-light">线上</Badge>
                         )}
                         <span className="inline-flex items-center gap-1 text-xs text-muted-foreground">
-                          {isGit ? (
-                            <GitBranchIcon
-                              className="size-3"
-                              aria-hidden="true"
-                            />
-                          ) : (
-                            <UploadIcon className="size-3" aria-hidden="true" />
-                          )}
-                          {isGit ? "Git 构建" : "手动上传"}
+                          <UploadIcon aria-hidden="true" />
+                          {app.catalogReleaseId ? "应用市场" : "手动上传"}
                         </span>
                       </div>
                       <span className="truncate font-mono text-xs text-muted-foreground tabular-nums">
@@ -194,14 +247,10 @@ export function AppVersions() {
                       size="xs"
                       variant={release.live ? "ghost" : "outline"}
                       onClick={() =>
-                        navigate(`/apps/${app.id}/deploy/${release.id}`)
+                        navigate(`/apps/${app.id}/configure/${release.id}`)
                       }
                     >
-                      {release.manifest.components
-                        ? "查看组件"
-                        : release.live
-                          ? "改配置重新部署"
-                          : "部署此版本"}
+                      配置此版本
                     </Button>
                   </li>
                 )
@@ -235,9 +284,7 @@ export function AppVersions() {
                   <SlidersHorizontalIcon aria-hidden="true" />
                 </EmptyMedia>
                 <EmptyTitle>尚未生成配置版本</EmptyTitle>
-                <EmptyDescription>
-                  首次完成部署向导后自动生成配置 v1。
-                </EmptyDescription>
+                <EmptyDescription>首次保存后生成配置 v1。</EmptyDescription>
               </EmptyHeader>
             </Empty>
           ) : (
@@ -336,14 +383,6 @@ export function AppVersions() {
                     </dd>
                   </div>
                   <div className="flex items-center justify-between py-2">
-                    <dt className="text-muted-foreground">存储方式</dt>
-                    <dd>
-                      {activeConfig.storage.kind === STORAGE_KIND.NONE
-                        ? "无状态存储"
-                        : STORAGE_LABEL[activeConfig.storage.kind]}
-                    </dd>
-                  </div>
-                  <div className="flex items-center justify-between py-2">
                     <dt className="text-muted-foreground">出口白名单</dt>
                     <dd className="font-mono">
                       {activeConfig.egress?.length
@@ -357,6 +396,89 @@ export function AppVersions() {
           )}
         </CardContent>
       </Card>
+      <Card className="xl:col-span-12">
+        <CardHeader>
+          <CardTitle>部署记录</CardTitle>
+          <CardAction>
+            <Button
+              size="sm"
+              variant="outline"
+              onClick={() => void history.reload()}
+            >
+              刷新
+            </Button>
+          </CardAction>
+        </CardHeader>
+        <CardContent>
+          {history.error ? (
+            <RegionError
+              message={history.error}
+              onRetry={() => void history.reload()}
+            />
+          ) : history.loading && !history.data ? (
+            <Skeleton className="h-16 w-full" />
+          ) : !history.data?.length ? (
+            <p className="text-sm text-muted-foreground">
+              尚未发布。选择制品并在检查配置时发布。
+            </p>
+          ) : (
+            <ul className="divide-y">
+              {history.data.map((row) => (
+                <li
+                  key={row.id}
+                  className="flex flex-wrap items-center gap-3 py-3 text-sm"
+                >
+                  <span>
+                    #{row.number} · r{row.releaseNumber} · v{row.configNumber}
+                  </span>
+                  <Badge variant={DEPLOYMENT_STATUS_META[row.status].variant}>
+                    {DEPLOYMENT_STATUS_META[row.status].label}
+                  </Badge>
+                  <span className="flex-1 text-xs text-muted-foreground">
+                    {row.deployedBy} · {formatRelative(row.createdAt)}
+                  </span>
+                  {row.error && (
+                    <span className="text-destructive">{row.error}</span>
+                  )}
+                  {row.status === DEPLOYMENT_STATUS.SUPERSEDED && (
+                    <Button
+                      size="sm"
+                      variant="outline"
+                      disabled={busy}
+                      onClick={() => setTarget(row)}
+                    >
+                      回退到 #{row.number}
+                    </Button>
+                  )}
+                </li>
+              ))}
+            </ul>
+          )}
+        </CardContent>
+      </Card>
+      <AlertDialog
+        open={!!target}
+        onOpenChange={(open) => {
+          if (!open) setTarget(null)
+        }}
+      >
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>回退到部署 #{target?.number}？</AlertDialogTitle>
+            <AlertDialogDescription>
+              将重新启用制品 r{target?.releaseNumber} 和配置 v
+              {target?.configNumber}
+              ，包括当时的密钥、网络、操作和跨应用调用授权。
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel>取消</AlertDialogCancel>
+            <AlertDialogAction onClick={() => void rollback()}>
+              确认回退
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
     </div>
   )
 }

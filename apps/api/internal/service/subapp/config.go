@@ -3,17 +3,11 @@ package subapp
 import (
 	"context"
 	"encoding/json"
-	"errors"
 	"fmt"
 	"maps"
-	"net/url"
 	"slices"
 	"strings"
 	"time"
-
-	"github.com/jackc/pgx/v5"
-	"github.com/jackc/pgx/v5/pgconn"
-	"github.com/joho/godotenv"
 
 	subapp_req "github.com/devin/oh-my-workbench/api/internal/domain/req/subapp"
 	subapp_resp "github.com/devin/oh-my-workbench/api/internal/domain/resp/subapp"
@@ -21,9 +15,6 @@ import (
 	"github.com/devin/oh-my-workbench/api/internal/repository"
 	"github.com/devin/oh-my-workbench/api/internal/shared/credentialkey"
 )
-
-// databaseURLSecret is where the storage address is kept among a config's encrypted values.
-const databaseURLSecret = "DATABASE_URL"
 
 // envItem is a stored variable; Value is empty for secrets, which live in the encrypted map.
 type envItem struct {
@@ -33,110 +24,20 @@ type envItem struct {
 	Value  string `json:"value,omitempty"`
 }
 
-// storageItem is the stored storage choice; the address itself is a secret.
-type storageItem struct {
-	Kind         string `json:"kind"`
-	DatabaseHost string `json:"databaseHost,omitempty"`
-}
-
 // configDraft is a validated configuration before it is numbered and encrypted.
 type configDraft struct {
 	env       []envItem
 	secrets   map[string]string
-	storage   storageItem
 	egress    []string
 	resources subapp_domain.Resources
+	uses      []subapp_domain.UseGrant
 	actions   []subapp_resp.ActionSettingResponse
-}
-
-// ParseEnv splits .env text into pairs in file order; nothing is stored.
-func (s *Service) ParseEnv(input subapp_req.ParseEnvRequest) ([]subapp_resp.EnvPairResponse, error) {
-	values, err := godotenv.Unmarshal(input.Text)
-	if err != nil {
-		return nil, fmt.Errorf("%w：无法解析 .env 内容", subapp_domain.ErrInvalid)
-	}
-	pairs := make([]subapp_resp.EnvPairResponse, 0, len(values))
-	seen := map[string]bool{}
-	// godotenv returns a map; keep the order keys appear in the text.
-	for _, line := range strings.Split(input.Text, "\n") {
-		key, _, ok := strings.Cut(strings.TrimPrefix(strings.TrimSpace(line), "export "), "=")
-		key = strings.TrimSpace(key)
-		if value, found := values[key]; ok && found && !seen[key] {
-			seen[key] = true
-			pairs = append(pairs, subapp_resp.EnvPairResponse{Key: key, Value: value})
-		}
-	}
-	return pairs, nil
-}
-
-// TestDatabase opens a connection to a Postgres address and reads its version.
-func (s *Service) TestDatabase(ctx context.Context, appID int64, input subapp_req.TestDatabaseRequest) (subapp_resp.DatabaseTestResponse, error) {
-	address := input.URL
-	if input.KeepCurrent {
-		latest, err := s.repo.SubApp.LatestConfig(ctx, appID)
-		if err != nil {
-			return subapp_resp.DatabaseTestResponse{}, err
-		}
-		secrets, err := s.openSecrets(latest)
-		if err != nil {
-			return subapp_resp.DatabaseTestResponse{}, err
-		}
-		address = secrets[databaseURLSecret]
-	} else if _, err := s.repo.SubApp.App(ctx, appID); err != nil {
-		return subapp_resp.DatabaseTestResponse{}, err
-	}
-	if _, err := databaseHost(address); err != nil {
-		return subapp_resp.DatabaseTestResponse{}, err
-	}
-	ctx, cancel := context.WithTimeout(ctx, 8*time.Second)
-	defer cancel()
-	started := time.Now()
-	conn, err := pgx.Connect(ctx, address)
-	if err != nil {
-		return subapp_resp.DatabaseTestResponse{}, fmt.Errorf("%w：%s", subapp_domain.ErrDatabaseConnect, connectReason(err))
-	}
-	defer conn.Close(context.Background())
-	var version string
-	if err := conn.QueryRow(ctx, "SHOW server_version").Scan(&version); err != nil {
-		return subapp_resp.DatabaseTestResponse{}, fmt.Errorf("%w：%s", subapp_domain.ErrDatabaseConnect, connectReason(err))
-	}
-	return subapp_resp.DatabaseTestResponse{ServerVersion: version, LatencyMs: time.Since(started).Milliseconds()}, nil
-}
-
-// connectReason keeps the driver's reason without echoing the address, which may hold a password.
-// pgx joins one error per attempt (each host, TLS then plain); the first attempt says enough.
-func connectReason(err error) string {
-	var connectErr *pgconn.ConnectError
-	if errors.As(err, &connectErr) {
-		cause := connectErr.Unwrap()
-		if joined, ok := cause.(interface{ Unwrap() []error }); ok && len(joined.Unwrap()) > 0 {
-			cause = joined.Unwrap()[0]
-		}
-		return cause.Error()
-	}
-	if errors.Is(err, context.DeadlineExceeded) {
-		return "连接超时"
-	}
-	return err.Error()
-}
-
-// databaseHost validates a Postgres URL and returns host:port for display.
-func databaseHost(address string) (string, error) {
-	parsed, err := url.Parse(strings.TrimSpace(address))
-	if err != nil || (parsed.Scheme != "postgres" && parsed.Scheme != "postgresql") || parsed.Hostname() == "" {
-		return "", subapp_domain.ErrDatabaseURL
-	}
-	port := parsed.Port()
-	if port == "" {
-		port = "5432"
-	}
-	return parsed.Hostname() + ":" + port, nil
 }
 
 // buildConfig validates a deploy request's configuration against the release manifest.
 // Stage and secret flags of declared variables come from the manifest, never from the client.
 func buildConfig(manifest subapp_domain.Manifest, input subapp_req.ConfigRequest, previous map[string]string) (configDraft, error) {
-	static := manifest.Runtime == subapp_domain.RuntimeStatic
+	static := manifest.Components.API == nil
 	draft := configDraft{secrets: map[string]string{}}
 	given := map[string]subapp_req.EnvValueRequest{}
 	for _, item := range input.Env {
@@ -145,13 +46,16 @@ func buildConfig(manifest subapp_domain.Manifest, input subapp_req.ConfigRequest
 		}
 		given[item.Key] = item
 	}
-	declared := map[string]bool{}
+
 	missing := make([]string, 0)
 	for _, decl := range manifest.Env {
-		declared[decl.Key] = true
 		item := given[decl.Key]
 		value := item.Value
-		if decl.Secret && item.Keep {
+		delete(given, decl.Key)
+		if strings.ContainsAny(value, "\x00\r\n") || item.Keep && (!decl.Secret || value != "" || previous[decl.Key] == "") {
+			return draft, fmt.Errorf("%w：变量 %s 无效或无法复用", subapp_domain.ErrInvalid, decl.Key)
+		}
+		if item.Keep {
 			value = previous[decl.Key]
 		}
 		if value == "" {
@@ -165,54 +69,19 @@ func buildConfig(manifest subapp_domain.Manifest, input subapp_req.ConfigRequest
 	if len(missing) > 0 {
 		return draft, fmt.Errorf("%w：缺少必填变量 %s", subapp_domain.ErrConfigIncomplete, strings.Join(missing, "、"))
 	}
-	for _, item := range input.Env {
-		if declared[item.Key] {
-			continue
-		}
-		// Variables the manifest does not declare can only reach a server process, never a static page.
-		if static || item.Stage != subapp_domain.StageRuntime || !subapp_domain.ValidEnvKey(item.Key) {
-			return draft, fmt.Errorf("%w：变量 %s 未在 manifest 中声明", subapp_domain.ErrInvalid, item.Key)
-		}
-		value := item.Value
-		if item.Secret && item.Keep {
-			value = previous[item.Key]
-		}
-		if value != "" {
-			draft.addEnv(item.Key, item.Stage, item.Secret, value)
-		}
+	for key := range given {
+		return draft, fmt.Errorf("%w：变量 %s 未声明", subapp_domain.ErrInvalid, key)
 	}
-	if static {
-		draft.storage = storageItem{Kind: subapp_domain.StorageNone}
-		draft.egress = []string{}
-		draft.actions = []subapp_resp.ActionSettingResponse{}
-		return draft, nil
+	if static && input.Resources != (subapp_req.ResourcesRequest{}) {
+		return draft, subapp_domain.ErrInvalid
 	}
-	draft.storage = storageItem{Kind: input.Storage.Kind}
-	if input.Storage.Kind == subapp_domain.StoragePostgres {
-		address := input.Storage.DatabaseURL
-		if input.Storage.KeepDatabaseURL {
-			address = previous[databaseURLSecret]
-		}
-		host, err := databaseHost(address)
-		if err != nil {
-			return draft, err
-		}
-		draft.storage.DatabaseHost = host
-		draft.secrets[databaseURLSecret] = strings.TrimSpace(address)
+	if err := manifest.ValidateEgress(draft.secrets[subapp_domain.DatabaseURL], input.Egress); err != nil {
+		return draft, err
 	}
-	egress := map[string]bool{}
-	for _, host := range input.Egress {
-		host = strings.ToLower(strings.TrimSpace(host))
-		if !subapp_domain.ValidEgressHost(host) {
-			return draft, fmt.Errorf("%w：出口 %q 需要写成 主机:端口", subapp_domain.ErrInvalid, host)
-		}
-		egress[host] = true
+	draft.egress = slices.Sorted(slices.Values(input.Egress))
+	if !static {
+		draft.resources = resourcesFor(manifest, input.Resources)
 	}
-	if draft.storage.DatabaseHost != "" {
-		egress[draft.storage.DatabaseHost] = true
-	}
-	draft.egress = slices.Sorted(maps.Keys(egress))
-	draft.resources = resourcesFor(manifest, input.Resources)
 	actions, err := actionSettings(manifest, input.Actions)
 	if err != nil {
 		return draft, err
@@ -221,6 +90,7 @@ func buildConfig(manifest subapp_domain.Manifest, input subapp_req.ConfigRequest
 	return draft, nil
 }
 
+// addEnv separates secret bytes from displayable config metadata.
 func (d *configDraft) addEnv(key, stage string, secret bool, value string) {
 	if secret {
 		d.secrets[key] = value
@@ -240,10 +110,14 @@ func resourcesFor(manifest subapp_domain.Manifest, input subapp_req.ResourcesReq
 		}
 		return 0
 	}
+	idle := manifest.Resources.IdleMinutes
+	if input.IdleMinutes != nil {
+		idle = *input.IdleMinutes
+	}
 	return subapp_domain.Resources{
 		MemoryMiB:   pick(input.MemoryMiB, manifest.Resources.MemoryMiB, subapp_domain.DefaultMemoryMiB),
 		CPUMilli:    pick(input.CPUMilli, manifest.Resources.CPUMilli, subapp_domain.DefaultCPUMilli),
-		IdleMinutes: input.IdleMinutes,
+		IdleMinutes: idle,
 	}
 }
 
@@ -251,6 +125,9 @@ func resourcesFor(manifest subapp_domain.Manifest, input subapp_req.ResourcesReq
 func actionSettings(manifest subapp_domain.Manifest, input []subapp_req.ActionRequest) ([]subapp_resp.ActionSettingResponse, error) {
 	given := map[string]subapp_req.ActionRequest{}
 	for _, item := range input {
+		if _, dup := given[item.Mode]; dup {
+			return nil, fmt.Errorf("%w：操作重复", subapp_domain.ErrInvalid)
+		}
 		given[item.Mode] = item
 	}
 	settings := make([]subapp_resp.ActionSettingResponse, 0, len(manifest.Actions))
@@ -258,7 +135,7 @@ func actionSettings(manifest subapp_domain.Manifest, input []subapp_req.ActionRe
 		item, ok := given[decl.Mode]
 		delete(given, decl.Mode)
 		if !ok {
-			settings = append(settings, subapp_resp.ActionSettingResponse{Mode: decl.Mode, Enabled: true, Effect: decl.Effect})
+			settings = append(settings, subapp_resp.ActionSettingResponse{Mode: decl.Mode, Enabled: false, Effect: decl.Effect})
 			continue
 		}
 		if !subapp_domain.AtLeastAsStrict(decl.Effect, item.Effect) {
@@ -272,9 +149,9 @@ func actionSettings(manifest subapp_domain.Manifest, input []subapp_req.ActionRe
 	return settings, nil
 }
 
-// configAAD binds a config's ciphertext to its app and number.
-func configAAD(appID int64, number int) []byte {
-	return fmt.Appendf(nil, "omw-sub-app-config:%d:%d", appID, number)
+// configAAD binds a config's ciphertext to its app, release and number.
+func configAAD(appID, releaseID int64, number int) []byte {
+	return fmt.Appendf(nil, "omw-sub-app-config:%d:%d:%d", appID, releaseID, number)
 }
 
 // openSecrets decrypts a config's secret values.
@@ -283,7 +160,7 @@ func (s *Service) openSecrets(record repository.SubAppConfig) (map[string]string
 	if len(record.Secrets) == 0 {
 		return values, nil
 	}
-	plain, err := credentialkey.Decrypt(s.cipher, record.Secrets, configAAD(record.AppID, record.Number))
+	plain, err := credentialkey.Decrypt(s.cipher, record.Secrets, configAAD(record.AppID, record.ReleaseID, record.Number))
 	if err != nil {
 		return nil, err
 	}
@@ -294,15 +171,15 @@ func (s *Service) openSecrets(record repository.SubAppConfig) (map[string]string
 func (s *Service) sameConfig(draft configDraft, record repository.SubAppConfig) (bool, error) {
 	var saved struct {
 		env       []envItem
-		storage   storageItem
 		egress    []string
 		resources subapp_domain.Resources
+		uses      []subapp_domain.UseGrant
 		actions   []subapp_resp.ActionSettingResponse
 	}
 	for _, pair := range []struct {
 		raw  json.RawMessage
 		into any
-	}{{record.Env, &saved.env}, {record.Storage, &saved.storage}, {record.Egress, &saved.egress}, {record.Resources, &saved.resources}, {record.Actions, &saved.actions}} {
+	}{{record.Env, &saved.env}, {record.Egress, &saved.egress}, {record.Resources, &saved.resources}, {record.Uses, &saved.uses}, {record.Actions, &saved.actions}} {
 		if err := json.Unmarshal(pair.raw, pair.into); err != nil {
 			return false, err
 		}
@@ -311,14 +188,14 @@ func (s *Service) sameConfig(draft configDraft, record repository.SubAppConfig) 
 	if err != nil {
 		return false, err
 	}
-	same := slices.Equal(saved.env, draft.env) && saved.storage == draft.storage && slices.Equal(saved.egress, draft.egress) &&
-		saved.resources == draft.resources && slices.Equal(saved.actions, draft.actions) && maps.Equal(secrets, draft.secrets)
+	same := slices.Equal(saved.env, draft.env) && slices.Equal(saved.egress, draft.egress) &&
+		saved.resources == draft.resources && slices.Equal(saved.uses, draft.uses) && slices.Equal(saved.actions, draft.actions) && maps.Equal(secrets, draft.secrets)
 	return same, nil
 }
 
 // sealConfig turns a draft into a numbered record with encrypted secrets.
-func (s *Service) sealConfig(draft configDraft, id, appID int64, number int, userID int64) (repository.SubAppConfig, error) {
-	record := repository.SubAppConfig{ID: id, AppID: appID, Number: number, CreatedBy: userID, CreatedAt: time.Now()}
+func (s *Service) sealConfig(draft configDraft, id, appID, releaseID int64, number int, userID int64) (repository.SubAppConfig, error) {
+	record := repository.SubAppConfig{ID: id, AppID: appID, ReleaseID: releaseID, Number: number, CreatedBy: userID, CreatedAt: time.Now()}
 	if draft.env == nil {
 		draft.env = []envItem{}
 	}
@@ -326,7 +203,7 @@ func (s *Service) sealConfig(draft configDraft, id, appID int64, number int, use
 	for _, pair := range []struct {
 		value any
 		into  *json.RawMessage
-	}{{draft.env, &record.Env}, {draft.storage, &record.Storage}, {draft.egress, &record.Egress}, {draft.resources, &record.Resources}, {draft.actions, &record.Actions}} {
+	}{{draft.env, &record.Env}, {draft.egress, &record.Egress}, {draft.resources, &record.Resources}, {draft.uses, &record.Uses}, {draft.actions, &record.Actions}} {
 		if *pair.into, err = json.Marshal(pair.value); err != nil {
 			return record, err
 		}
@@ -336,7 +213,7 @@ func (s *Service) sealConfig(draft configDraft, id, appID int64, number int, use
 		if err != nil {
 			return record, err
 		}
-		if record.Secrets, err = credentialkey.Encrypt(s.cipher, plain, configAAD(appID, number)); err != nil {
+		if record.Secrets, err = credentialkey.Encrypt(s.cipher, plain, configAAD(appID, releaseID, number)); err != nil {
 			return record, err
 		}
 	}
@@ -345,18 +222,16 @@ func (s *Service) sealConfig(draft configDraft, id, appID int64, number int, use
 
 // configView shows a saved config without secret values.
 func configView(record repository.SubAppConfig, liveID int64) (subapp_resp.ConfigResponse, error) {
-	view := subapp_resp.ConfigResponse{ID: record.ID, Number: record.Number, Live: record.ID == liveID, CreatedAt: record.CreatedAt}
+	view := subapp_resp.ConfigResponse{ID: record.ID, ReleaseID: record.ReleaseID, Number: record.Number, Live: record.ID == liveID, CreatedAt: record.CreatedAt}
 	var env []envItem
-	var storage storageItem
 	for _, pair := range []struct {
 		raw  json.RawMessage
 		into any
-	}{{record.Env, &env}, {record.Storage, &storage}, {record.Egress, &view.Egress}, {record.Resources, &view.Resources}, {record.Actions, &view.Actions}} {
+	}{{record.Env, &env}, {record.Egress, &view.Egress}, {record.Resources, &view.Resources}, {record.Uses, &view.Uses}, {record.Actions, &view.Actions}} {
 		if err := json.Unmarshal(pair.raw, pair.into); err != nil {
 			return view, err
 		}
 	}
-	view.Storage = subapp_resp.StorageResponse{Kind: storage.Kind, DatabaseHost: storage.DatabaseHost}
 	view.Env = make([]subapp_resp.EnvValueResponse, 0, len(env))
 	for _, item := range env {
 		view.Env = append(view.Env, subapp_resp.EnvValueResponse{Key: item.Key, Stage: item.Stage, Secret: item.Secret, Value: item.Value, HasValue: true})

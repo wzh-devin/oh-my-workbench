@@ -1,12 +1,6 @@
 // Package subapp holds the sub-app platform domain: enums, the release manifest and errors.
 package subapp
 
-// Runtimes a release may declare. Deno releases run in containers and need the container runtime configured.
-const (
-	RuntimeStatic = "static"
-	RuntimeDeno   = "deno"
-)
-
 // Variable stages. Build-time values reach the browser and can never be secret.
 const (
 	StageBuild   = "build"
@@ -18,13 +12,6 @@ const (
 	InstanceNone     = "none"
 	InstanceRunning  = "running"
 	InstanceSleeping = "sleeping"
-)
-
-// Storage kinds for runtimes that keep data.
-const (
-	StorageNone     = "none"
-	StorageSQLite   = "managed_sqlite"
-	StoragePostgres = "postgres"
 )
 
 // App statuses derived from the live deployment, the stop flag and recent health checks.
@@ -83,12 +70,13 @@ const (
 
 // Release sources.
 const (
-	SourceUpload = "upload"
+	SourceUpload  = "upload"
+	SourceCatalog = "catalog"
 )
 
-// Component packages use explicit roles instead of the legacy runtime.
+// Component packages use explicit roles.
 const (
-	SchemaV2           = 2
+	SchemaVersion      = 1
 	ComponentStatic    = "static"
 	ComponentContainer = "container"
 	PlatformPrefix     = "/__omw"
@@ -107,29 +95,44 @@ const (
 	RouteAPI      RouteTarget = "api"
 )
 
-// RecoveryRetained records that an interrupted legacy pipeline never moved the route.
-const RecoveryRetained = "route_retained"
-
-// RecoveryDataRetained records that the candidate never touched the active managed directory.
-const RecoveryDataRetained = "data_retained"
-
 // Browser identity is a short-lived assertion for one installed application and deployment.
 const (
-	AppCookie       = "omw_app"
-	SecureAppCookie = "__Host-omw_app"
-	IdentitySetting = "subapp.identity.ed25519"
-	IdentityHeader  = "X-Omw-Identity"
-	IdentityIssuer  = "omw-gateway"
-	BrowserVia      = "browser"
-	JWKSPath        = PlatformPrefix + "/jwks"
+	AppCookie          = "omw_app"
+	SecureAppCookie    = "__Host-omw_app"
+	IdentitySetting    = "subapp.identity.ed25519"
+	IdentityHeader     = "X-Omw-Identity"
+	IdentityIssuer     = "omw-gateway"
+	BrowserVia         = "browser"
+	VerificationVia    = "verification"
+	AgentVia           = "agent"
+	WorkbenchVia       = "workbench"
+	ApplicationVia     = "application"
+	ActionTicketHeader = "X-Omw-Action-Ticket"
+	JWKSPath           = PlatformPrefix + "/jwks"
 )
 
 // WebDeploymentHeader pins the Go static handler to the selected Envoy route and never grants access.
 const WebDeploymentHeader = "X-Omw-Web-Deployment"
 
+// WakeDeploymentHeader pins the Go cold-start handler to an already selected deployment.
+const WakeDeploymentHeader = "X-Omw-Wake-Deployment"
+
 // Deployment credentials are private to the internal application network.
 const (
+	InstallationIDEnv  = "OMW_APP_ID"
+	DeploymentIDEnv    = "OMW_DEPLOYMENT_ID"
+	IdentityKeysEnv    = "OMW_IDENTITY_JWKS"
 	DeploymentTokenEnv = "OMW_APP_TOKEN"
-	DeploymentIssuer   = "omw-deployment"
-	DeploymentAudience = "omw-internal"
+	ActionURLEnv       = "OMW_ACTION_URL"
+	ActionHost         = "omw.internal"
+	ActionPort         = 11992
+	ActionPath         = "/invoke"
+)
+
+// Source project image metadata and database routing conventions.
+const (
+	ActionManifestLabel = "org.omw.actions"
+	DatabaseURL         = "DATABASE_URL"
+	DatabaseAlias       = "database.omw.internal"
+	DatabaseHostEnv     = "OMW_DATABASE_HOST"
 )
