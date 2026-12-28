@@ -136,6 +136,7 @@ func (s *Service) UpdateProvider(ctx context.Context, input agent_req.UpdateProv
 	return providerDetail(result), nil
 }
 
+// DeleteProviders 在同一事务内校验版本并级联删除服务商及其模型。
 func (s *Service) DeleteProviders(ctx context.Context, input agent_req.DeleteBatchRequest) error {
 	items, err := input.SortedItems()
 	if err != nil {
@@ -153,16 +154,9 @@ func (s *Service) DeleteProviders(ctx context.Context, input agent_req.DeleteBat
 			}
 			providerIDs = append(providerIDs, item.ID)
 		}
-		// 服务商拥有其模型；先锁定并复核全部服务商，再删除模型，最后清理偏好。
-		// 模型新增/迁移同样先锁服务商，因此并发写入不会留下孤儿模型。
-		modelIDs, err := tx.AgentModel.DeleteByProviders(ctx, providerIDs)
-		if err != nil {
+		// 模型新增和迁移同样先锁服务商，锁齐后再级联删除以免留下孤儿模型。
+		if err := tx.AgentModel.DeleteByProviders(ctx, providerIDs); err != nil {
 			return err
-		}
-		if len(modelIDs) > 0 {
-			if err := tx.SystemSetting.ClearAgentDefaultModel(ctx, modelIDs); err != nil {
-				return err
-			}
 		}
 		for _, item := range items {
 			if err := tx.AgentModelProvider.Delete(ctx, item.ID, item.Version); err != nil {
@@ -348,6 +342,7 @@ func (s *Service) TestProvider(ctx context.Context, input agent_req.TestProvider
 	return response, nil
 }
 
+// ListCatalog 按已保存连接获取模型，并检查查询期间配置是否变化。
 func (s *Service) ListCatalog(ctx context.Context, providerID int64) ([]agent_resp.CatalogModelResponse, error) {
 	if providerID <= 0 {
 		return nil, agent_domain.ErrInvalid
@@ -380,6 +375,11 @@ func (s *Service) ListCatalog(ctx context.Context, providerID int64) ([]agent_re
 	if current.ConfigRevision != record.ConfigRevision {
 		return nil, agent_domain.ErrConflict
 	}
+	return validatedCatalog(models)
+}
+
+// validatedCatalog 统一检查服务商返回和 Redis 读取的模型目录。
+func validatedCatalog(models []agent_dto.CatalogModel) ([]agent_resp.CatalogModelResponse, error) {
 	if len(models) > 2000 {
 		return nil, agent_domain.ErrUnavailable
 	}

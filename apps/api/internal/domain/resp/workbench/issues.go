@@ -1,7 +1,5 @@
 package workbench
 
-import todo_resp "github.com/devin/oh-my-workbench/api/internal/domain/resp/todos"
-
 type ConnectionIssueResponse struct {
 	ID     string `json:"id"`
 	Name   string `json:"name"`
@@ -11,11 +9,14 @@ type ConnectionIssueResponse struct {
 }
 
 type PendingTaskResponse struct {
-	todo_resp.TaskResponse
-	ListName string `json:"listName"`
+	ID       string  `json:"id"`
+	Version  int     `json:"version"`
+	Title    string  `json:"title"`
+	ListID   *string `json:"listId"`
+	DueDate  *string `json:"dueDate"`
+	ListName string  `json:"listName"`
 }
 
 type IssuesResponse struct {
 	Connections []ConnectionIssueResponse `json:"connections"`
-	Pending     []PendingTaskResponse     `json:"pending"`
 }

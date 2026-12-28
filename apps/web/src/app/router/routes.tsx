@@ -8,6 +8,7 @@ import NotFound from "@/pages/not-found"
 import { AppLayout } from "../layouts/app-layout"
 import { AppProviders } from "../providers/app-providers"
 
+/** Show a skeleton while a route is loading. */
 function PageLoading() {
   return (
     <main
@@ -27,7 +28,15 @@ export const routes: RouteObject[] = [
     ErrorBoundary: ErrorPage,
     HydrateFallback: PageLoading,
     children: [
-      { index: true, element: <Navigate to="/dashboard" replace /> },
+      { index: true, element: <Navigate to="/agent" replace /> },
+      // 旧书签在挂载工作台布局前跳转，避免登录后再回到已下线的页面。
+      { path: "dashboard", element: <Navigate to="/agent" replace /> },
+      {
+        path: "apps/verify",
+        lazy: async () => ({
+          Component: (await import("@/pages/verify")).default,
+        }),
+      },
       {
         path: "login",
         lazy: async () => ({
@@ -37,6 +46,13 @@ export const routes: RouteObject[] = [
       {
         Component: AppLayout,
         children: [
+          {
+            path: "sandboxes/:view?",
+            lazy: async () => ({
+              Component: (await import("@/features/sandboxes/sandbox-page"))
+                .SandboxPage,
+            }),
+          },
           {
             path: "agent",
             lazy: async () => ({
@@ -51,7 +67,7 @@ export const routes: RouteObject[] = [
           },
           {
             path: "agent/settings",
-            element: <Navigate to="/agent/settings/models" replace />,
+            element: <Navigate to="/agent/settings/plugins" replace />,
           },
           {
             path: "agent/settings/:section",
@@ -72,39 +88,15 @@ export const routes: RouteObject[] = [
             }),
           },
           {
-            path: "notes",
-            lazy: async () => ({
-              Component: (await import("@/pages/notes")).default,
-            }),
-          },
-          {
-            path: "todos",
-            lazy: async () => ({
-              Component: (await import("@/pages/todos")).default,
-            }),
-          },
-          {
-            path: "mail",
-            lazy: async () => ({
-              Component: (await import("@/pages/mail")).default,
-            }),
-          },
-          {
-            path: "assets",
-            lazy: async () => ({
-              Component: (await import("@/pages/assets")).default,
-            }),
-          },
-          {
-            path: "dashboard",
-            lazy: async () => ({
-              Component: (await import("@/pages/dashboard")).default,
-            }),
-          },
-          {
             path: "apps",
             lazy: async () => ({
               Component: (await import("@/pages/apps")).default,
+            }),
+          },
+          {
+            path: "apps/run/:installation",
+            lazy: async () => ({
+              Component: (await import("@/features/subapps")).EmbeddedAppPage,
             }),
           },
           {
@@ -126,10 +118,10 @@ export const routes: RouteObject[] = [
                 }),
               },
               {
-                path: "deployments",
+                path: "development",
                 lazy: async () => ({
                   Component: (await import("@/features/subapps"))
-                    .AppDeployments,
+                    .AppDevelopment,
                 }),
               },
               {
@@ -139,42 +131,18 @@ export const routes: RouteObject[] = [
                 }),
               },
               {
-                path: "cicd",
-                lazy: async () => ({
-                  Component: (await import("@/features/subapps")).AppCicd,
-                }),
-              },
-              {
                 path: "events",
                 lazy: async () => ({
                   Component: (await import("@/features/subapps")).AppEvents,
                 }),
               },
               {
-                path: "logs",
-                lazy: async () => ({
-                  Component: (await import("@/features/subapps")).AppLogs,
-                }),
-              },
-              {
-                path: "deploy/:releaseId",
+                path: "configure/:releaseId",
                 lazy: async () => ({
                   Component: (await import("@/features/subapps")).DeployWizard,
                 }),
               },
             ],
-          },
-          {
-            path: "workflows",
-            lazy: async () => ({
-              Component: (await import("@/pages/workflows")).default,
-            }),
-          },
-          {
-            path: "workflow-editor",
-            lazy: async () => ({
-              Component: (await import("@/pages/workflow-editor")).default,
-            }),
           },
           {
             path: "agents",

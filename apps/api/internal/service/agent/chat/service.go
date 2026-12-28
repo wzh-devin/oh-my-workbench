@@ -48,6 +48,7 @@ type ModelResolver interface {
 
 // Service 编排会话 CRUD、消息发送与执行取消。
 type Service struct {
+	PublishedApps    func() []appaction.App
 	apps             []appaction.App
 	repository       *repository.Store
 	models           ModelResolver
@@ -655,9 +656,14 @@ func (s *Service) prepareRun(
 					StorageToken:   s.workspaceRuntime.StorageToken,
 				}
 				if !input.PlanMode && s.workspaceRuntime.Sandbox != nil {
+					environment, err := sandbox.WorkspaceEnvironment(ws.Config)
+					if err != nil {
+						return err
+					}
 					provider := s.workspaceRuntime.Sandbox
 					acquireSandbox = func(acqCtx context.Context, workspaceID, rootKey string) (string, string, error) {
 						ep, acqErr := provider.Acquire(acqCtx, sandbox.AcquireOptions{
+							Environment: environment,
 							WorkspaceID: workspaceID,
 							RootKey:     rootKey,
 						})

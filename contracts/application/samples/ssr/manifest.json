@@ -1,0 +1,6 @@
+{
+  "schemaVersion": 1,
+  "name": "服务端渲染站点",
+  "navigation": {"path": "/"},
+  "components": {"api": {"type": "container", "image": "registry.example.com/apps/site:1.0", "port": 3000, "healthCheckPath": "/health"}}
+}

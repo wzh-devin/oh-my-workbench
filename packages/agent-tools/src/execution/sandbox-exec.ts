@@ -4,7 +4,7 @@ import { JOB_ACTION, JOB_STATUS } from "../enums.ts"
 
 type JobAction = (typeof JOB_ACTION)[keyof typeof JOB_ACTION]
 type JobStatus = (typeof JOB_STATUS)[keyof typeof JOB_STATUS]
-/** Older daemons reject the route before a job can be created. */
+/** Older executors reject the route before a job can be created. */
 class SandboxJobsUnavailableError extends Error {}
 
 type JobPage = {
@@ -38,6 +38,7 @@ export type SandboxExecConfig = {
 }
 
 export type ExecCommandOptions = {
+  env?: Record<string, string>
   workDir?: string
   timeoutSeconds?: number
   maxOutputBytes?: number
@@ -53,7 +54,7 @@ export type ExecCommandResult = {
   truncated: boolean
 }
 
-/** 算力面执行器：首次执行命令时惰性申请沙箱租约，并逐帧解析 sandbox-daemon 的 NDJSON 流。 */
+/** 算力面执行器：首次执行命令时惰性申请沙箱租约，并逐帧解析 节点执行器的 NDJSON 流。 */
 export class SandboxExecutor {
   private readonly cfg: SandboxExecConfig
   private endpoint?: SandboxEndpoint
@@ -73,28 +74,36 @@ export class SandboxExecutor {
     return Boolean(this.cfg.sessionId && this.cfg.runId)
   }
 
-  /** Passes the authenticated chat identity and decodes the daemon's numeric envelope. */
+  /** Passes the authenticated chat identity and decodes the executor's numeric envelope. */
   private async jobRequest<T>(
     method: string,
     path: string,
     signal?: AbortSignal,
-    body?: object
+    body?: object | string,
+    install?: { ask: boolean; approved: boolean }
   ): Promise<T> {
     if (!this.cfg.sessionId || !this.cfg.runId)
       throw new Error("后台任务缺少会话标识")
     const ep = await this.ensureEndpoint(signal)
-    const timeout = AbortSignal.timeout(10000)
+    const timeout = AbortSignal.timeout(install ? 605000 : 10000)
     const response = await fetch(ep.baseUrl + path, {
       method,
       signal: signal ? AbortSignal.any([signal, timeout]) : timeout,
       redirect: "error",
       headers: {
         Authorization: "Bearer " + ep.token,
-        "Content-Type": "application/json",
+        ...(install
+          ? {
+              "X-Install-Approved": String(install.approved),
+              "X-Install-Ask": String(install.ask),
+            }
+          : {}),
+        "Content-Type":
+          typeof body === "string" ? "text/plain" : "application/json",
         "X-Session-Id": this.cfg.sessionId,
         "X-Run-Id": this.cfg.runId,
       },
-      body: body && JSON.stringify(body),
+      body: typeof body === "string" ? body : JSON.stringify(body),
     })
     if (
       !response.ok &&
@@ -103,7 +112,7 @@ export class SandboxExecutor {
       const message = (await response.text()).trim()
       if (response.status === 404 && message === "404 page not found") {
         throw new SandboxJobsUnavailableError(
-          "当前沙箱缺少后台任务或常驻服务接口。请更新 sandbox-daemon 镜像并重新创建沙箱。"
+          `当前沙箱缺少 ${path.split("?")[0]} 接口（HTTP ${response.status}）。请检查节点执行器版本。`
         )
       }
       throw new Error(`沙箱任务接口返回 HTTP ${response.status}`)
@@ -120,10 +129,30 @@ export class SandboxExecutor {
     return receipt.data
   }
 
+  /** Reacquire before checking or installing so approval waits cannot revive a stale lease. */
+  async packages(
+    request: object,
+    ask: boolean,
+    approved: boolean,
+    signal?: AbortSignal
+  ) {
+    await this.ensureEndpoint(signal, true)
+    const result = await this.jobRequest<{
+      items: { name: string; manager: string; scope: string; version: string }[]
+      versions?: string[]
+      outcome?: string
+      needsApproval?: boolean
+      error?: string
+    }>("POST", "/packages", signal, request, { ask, approved })
+    if (result.error) throw new Error(result.error)
+    return result
+  }
+
   /** Replays a caller-owned log page or manages an existing job without starting another command. */
   async job(
     params: {
       action: JobAction
+      input?: string
       jobId?: string
       cursor?: number
       maxBytes?: number
@@ -140,6 +169,11 @@ export class SandboxExecutor {
     )
       throw new Error("无效的 jobId")
     const path = "/jobs/" + params.jobId
+    if (params.action === JOB_ACTION.INPUT) {
+      if (!params.input || Buffer.byteLength(params.input) > 65536)
+        throw new Error("任务输入需要 1 到 65536 字节")
+      return this.jobRequest("POST", path + "/stdin", signal, params.input)
+    }
     if (params.action === JOB_ACTION.STOP)
       return this.jobRequest("DELETE", path, signal)
     const query = new URLSearchParams({
@@ -154,7 +188,12 @@ export class SandboxExecutor {
   /** Starts once, streams available frames until yield/completion and returns a bounded preview plus a replay cursor. */
   async runJob(
     command: string,
-    opts: ExecCommandOptions & { yieldTimeMs?: number; serviceName?: string }
+    opts: ExecCommandOptions & {
+      yieldTimeMs?: number
+      serviceName?: string
+      interactive?: boolean
+      terminal?: boolean
+    }
   ) {
     const jobId = randomUUID()
     const stop = () => {
@@ -180,6 +219,9 @@ export class SandboxExecutor {
         {
           command,
           jobId,
+          interactive: opts.interactive,
+          terminal: opts.terminal,
+          env: opts.env,
           workDir: opts.workDir,
           ...(opts.serviceName
             ? { serviceName: opts.serviceName }
@@ -224,7 +266,7 @@ export class SandboxExecutor {
           tail = Buffer.concat([tail, data.subarray(first)]).subarray(-4096)
         }
         if (
-          (opts.serviceName
+          (opts.serviceName || opts.interactive || opts.terminal
             ? page.status !== JOB_STATUS.STARTING
             : page.status !== JOB_STATUS.RUNNING && !page.hasMore) ||
           performance.now() >= deadline
@@ -290,6 +332,7 @@ export class SandboxExecutor {
       },
       body: JSON.stringify({
         command,
+        env: opts.env,
         workDir: opts.workDir ?? "",
         timeoutSeconds: opts.timeoutSeconds ?? 60,
         maxOutputBytes: opts.maxOutputBytes ?? 256 * 1024,

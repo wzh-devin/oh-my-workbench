@@ -1,5 +1,6 @@
 package auth
 
 type InitializationStatusResponse struct {
-	Initialized bool `json:"initialized"`
+	Providers   []string `json:"providers"`
+	Initialized bool     `json:"initialized"`
 }

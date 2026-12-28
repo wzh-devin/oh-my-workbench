@@ -9,9 +9,11 @@ import (
 	"gorm.io/gorm/clause"
 
 	"github.com/jackc/pgx/v5/pgconn"
+	"github.com/redis/go-redis/v9"
 	"gorm.io/gorm"
 
 	agent_domain "github.com/devin/oh-my-workbench/api/internal/domain/agent"
+	agent_dto "github.com/devin/oh-my-workbench/api/internal/domain/dto/agent"
 	"github.com/devin/oh-my-workbench/api/internal/shared/idgen"
 )
 
@@ -31,6 +33,43 @@ type AgentModelProvider struct {
 
 type AgentModelProviderRepository struct {
 	*Store
+}
+
+const openRouterCatalogKey = "agent:catalog:openrouter:public:v1"
+
+// OpenRouterCatalog 读取公开目录，缓存未命中时返回 nil。
+func (r *AgentModelProviderRepository) OpenRouterCatalog(ctx context.Context) ([]agent_dto.CatalogModel, error) {
+	if r.rdb == nil {
+		return nil, nil
+	}
+	ctx, cancel := context.WithTimeout(ctx, 250*time.Millisecond)
+	defer cancel()
+	data, err := r.rdb.Get(ctx, openRouterCatalogKey).Bytes()
+	if errors.Is(err, redis.Nil) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	var models []agent_dto.CatalogModel
+	if err := json.Unmarshal(data, &models); err != nil {
+		return nil, err
+	}
+	return models, nil
+}
+
+// CacheOpenRouterCatalog 仅保存匿名模型元数据，不缓存服务商连接或工作区的开关。
+func (r *AgentModelProviderRepository) CacheOpenRouterCatalog(ctx context.Context, models []agent_dto.CatalogModel) error {
+	if r.rdb == nil {
+		return nil
+	}
+	data, err := json.Marshal(models)
+	if err != nil {
+		return err
+	}
+	ctx, cancel := context.WithTimeout(ctx, 250*time.Millisecond)
+	defer cancel()
+	return r.rdb.Set(ctx, openRouterCatalogKey, data, time.Hour).Err()
 }
 
 func (AgentModelProvider) TableName() string { return "omw_agent_model_provider" }

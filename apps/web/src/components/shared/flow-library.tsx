@@ -2,8 +2,7 @@
 
 /**
  * A library of steps in the shell's secondary panel, whose rows are dragged
- * onto an editor's canvas. Shared by the Workflow Editor and the AI Agent
- * Builder: the list, the drag and its motion live here, and each editor says
+ * onto an editor's canvas. The library handles dragging and the editor defines
  * what a point of its canvas takes (`targetAt`) and what a drop or a plain
  * add does there.
  *

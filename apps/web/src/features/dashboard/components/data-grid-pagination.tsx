@@ -1,5 +1,6 @@
 "use client"
 
+import { useState } from "react"
 import {
   useDataGrid,
   type DataGridTableInstance,
@@ -17,30 +18,33 @@ import {
   SelectValue,
 } from "@/components/ui/select"
 
-// The grid's footer, as on the Workflows page. It is a local component because
-// its page sizes need the SelectGroup that gives the Select its p-1: listed
-// straight in the popup, the sizes run edge to edge.
-
 export const PAGE_SIZES = [10, 15, 30, 50, 100]
 const PAGE_GROUP_LIMIT = 5
 
+/** 紧凑分页在窄屏保留当前页及前后翻页，避免挤占表体高度。 */
 export function DataGridPagination<T extends object>({
   table,
   recordCount,
-  recordLabel = "workflows",
+  recordLabel,
+  compact = false,
 }: {
   table: DataGridTableInstance<T>
   recordCount: number
-  recordLabel?: string
+  recordLabel: string
+  compact?: boolean
 }) {
   const { i18n, isLoading } = useDataGrid()
   const pageIndex = table.state.pagination.pageIndex
   const pageSize = table.state.pagination.pageSize
   // 空结果也保留分页按钮，筛选和加载时页脚不会折叠、挤动内容区。
   const pageCount = Math.max(1, table.getPageCount())
-  const pageSizes = [...new Set([...PAGE_SIZES, pageSize])].sort(
-    (a, b) => a - b
-  )
+  // 手选后保留原来的自适应条数。移除当前选项会让 Select 在关闭时重置为初始值。
+  const [savedCustomSize, setSavedCustomSize] = useState<number | null>(null)
+  const customSize = PAGE_SIZES.includes(pageSize) ? savedCustomSize : pageSize
+  const pageSizes =
+    customSize === null
+      ? PAGE_SIZES
+      : [...PAGE_SIZES, customSize].sort((a, b) => a - b)
   const from = recordCount === 0 ? 0 : pageIndex * pageSize + 1
   const to = Math.min((pageIndex + 1) * pageSize, recordCount)
   const currentGroupStart =
@@ -51,25 +55,48 @@ export function DataGridPagination<T extends object>({
     pageCount
   )
   const pageButtonClassName = "text-sm"
+  const extraPageClassName = compact
+    ? "hidden sm:inline-flex"
+    : pageButtonClassName
   const arrowButtonClassName = `${pageButtonClassName} rtl:rotate-180`
 
   return (
     <div
       data-slot="data-grid-pagination"
-      className="flex grow flex-col flex-wrap items-center justify-between gap-2.5 py-0 sm:flex-row"
+      className={
+        compact
+          ? "flex flex-wrap items-center justify-between gap-2 tabular-nums"
+          : "flex grow flex-col flex-wrap items-center justify-between gap-2.5 py-0 sm:flex-row"
+      }
     >
-      <div className="order-2 flex flex-wrap items-center gap-2.5 pb-2.5 sm:order-1 sm:pb-0">
-        <div className="text-sm text-muted-foreground">
+      <div
+        className={
+          compact
+            ? "flex items-center gap-2"
+            : "order-2 flex flex-wrap items-center gap-2.5 pb-2.5 sm:order-1 sm:pb-0"
+        }
+      >
+        <div
+          className={
+            compact
+              ? "hidden text-sm text-muted-foreground sm:block"
+              : "text-sm text-muted-foreground"
+          }
+        >
           {i18n.labels.rowsPerPage}
         </div>
         <Select
           disabled={isLoading}
           value={`${pageSize}`}
-          onValueChange={(value) => table.setPageSize(Number(value))}
+          onValueChange={(value) => {
+            if (value === null) return
+            setSavedCustomSize(customSize)
+            table.setPageSize(Number(value))
+          }}
         >
           <SelectTrigger
             aria-label={i18n.labels.rowsPerPage}
-            className="w-20"
+            className={compact ? "w-16" : "w-20"}
             size="sm"
           >
             <SelectValue />
@@ -86,8 +113,21 @@ export function DataGridPagination<T extends object>({
         </Select>
       </div>
 
-      <div className="order-1 flex flex-col items-center justify-center gap-2.5 pt-2.5 sm:order-2 sm:flex-row sm:justify-end sm:pt-0">
-        <div className="order-2 text-sm text-nowrap text-muted-foreground sm:order-1">
+      <div
+        className={
+          compact
+            ? "flex items-center gap-3"
+            : "order-1 flex flex-col items-center justify-center gap-2.5 pt-2.5 sm:order-2 sm:flex-row sm:justify-end sm:pt-0"
+        }
+      >
+        <div
+          role="status"
+          className={
+            compact
+              ? "text-xs text-nowrap text-muted-foreground"
+              : "order-2 text-sm text-nowrap text-muted-foreground sm:order-1"
+          }
+        >
           {i18n.labels.paginationInfo({ from, to, count: recordCount })}{" "}
           {recordLabel}
         </div>
@@ -110,7 +150,7 @@ export function DataGridPagination<T extends object>({
               type="button"
               size="icon-sm"
               variant="ghost"
-              className={pageButtonClassName}
+              className={extraPageClassName}
               aria-label={i18n.labels.paginationEllipsis}
               disabled={isLoading}
               onClick={() => table.setPageIndex(currentGroupStart - 1)}
@@ -131,7 +171,9 @@ export function DataGridPagination<T extends object>({
                   size="icon-sm"
                   variant="ghost"
                   className={cn(
-                    pageButtonClassName,
+                    pageIndex === page
+                      ? pageButtonClassName
+                      : extraPageClassName,
                     "text-muted-foreground",
                     pageIndex === page && "bg-accent text-accent-foreground"
                   )}
@@ -151,7 +193,7 @@ export function DataGridPagination<T extends object>({
               type="button"
               size="icon-sm"
               variant="ghost"
-              className={pageButtonClassName}
+              className={extraPageClassName}
               aria-label={i18n.labels.paginationEllipsis}
               disabled={isLoading}
               onClick={() => table.setPageIndex(currentGroupEnd)}

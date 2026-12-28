@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"log/slog"
 	"math"
 	"strings"
 	"time"
@@ -185,8 +186,8 @@ func (s *Service) testWorkspaceModel(ctx context.Context, provider repository.Ag
 	return response, raw, err
 }
 
-// 草稿目录/测试都不保存父记录；实际请求只使用本次草稿的地址和凭据。
-func (s *Service) ListWorkspaceCatalog(ctx context.Context, input agent_req.WorkspaceProviderRequest) ([]agent_resp.CatalogModelResponse, error) {
+// ListWorkspaceCatalog 仅对官方匿名预览共享目录，已保存连接、密钥和自定义请求仍按原草稿查询。
+func (s *Service) ListWorkspaceCatalog(ctx context.Context, input agent_req.WorkspaceProviderRequest, refresh bool) ([]agent_resp.CatalogModelResponse, error) {
 	original, provider, err := s.workspaceProvider(ctx, input)
 	if err != nil {
 		return nil, err
@@ -198,6 +199,13 @@ func (s *Service) ListWorkspaceCatalog(ctx context.Context, input agent_req.Work
 	if err != nil {
 		return nil, err
 	}
+	// 预览请求只含地址、协议、认证方式和超时，任何附加字段（包括请求头）都不进入共享缓存。
+	if original.ID == 0 && provider.PresetID == agent_domain.OpenRouterPreset &&
+		len(input.Config) == 4 && snapshot.Protocol == "openai" &&
+		jsonconfig.String(input.Config, "baseUrl") == agent_domain.OpenRouterBaseURL &&
+		jsonconfig.String(input.Config, "authType") == "none" && string(input.Config["timeoutMs"]) == "60000" {
+		return s.openRouterCatalog(ctx, snapshot, refresh)
+	}
 	models, err := s.runtime.ListModels(ctx, snapshot)
 	if err != nil {
 		return nil, err
@@ -208,20 +216,58 @@ func (s *Service) ListWorkspaceCatalog(ctx context.Context, input agent_req.Work
 	if ctx.Err() != nil {
 		return nil, ctx.Err()
 	}
-	if len(models) > 2000 {
-		return nil, agent_domain.ErrUnavailable
-	}
-	result := make([]agent_resp.CatalogModelResponse, 0, len(models))
-	seen := make(map[string]bool)
-	for _, model := range models {
-		if seen[model.ModelID] || agent_domain.ValidateModel(model.ModelID, model.Name, model.Config) != nil {
-			return nil, agent_domain.ErrUnavailable
-		}
-		seen[model.ModelID] = true
-		result = append(result, agent_resp.CatalogModelResponse{ModelID: model.ModelID, Name: model.Name, Config: model.Config})
-	}
-	return result, nil
+	return validatedCatalog(models)
 }
+
+// openRouterCatalog 合并并发回源。Redis 故障不影响读取，失败或空响应不覆盖有效缓存。
+func (s *Service) openRouterCatalog(ctx context.Context, snapshot agent_dto.ProviderSnapshot, refresh bool) ([]agent_resp.CatalogModelResponse, error) {
+	repo := &s.repository.AgentModelProvider
+	if !refresh {
+		models, err := repo.OpenRouterCatalog(ctx)
+		if err == nil && len(models) > 0 {
+			var rows []agent_resp.CatalogModelResponse
+			rows, err = validatedCatalog(models)
+			if err == nil {
+				return rows, nil
+			}
+		}
+		if ctx.Err() != nil {
+			return nil, ctx.Err()
+		}
+		if err != nil {
+			slog.Warn("read public OpenRouter catalog cache failed", "error", err)
+		}
+	}
+	pending := s.catalogRefresh.DoChan(agent_domain.OpenRouterPreset, func() (any, error) {
+		// 首个页面离开时其他请求可能仍在等待，共享回源使用独立的有限超时。
+		loadCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), time.Minute)
+		defer cancel()
+		models, err := s.runtime.ListModels(loadCtx, snapshot)
+		if err != nil {
+			return nil, err
+		}
+		rows, err := validatedCatalog(models)
+		if err != nil {
+			return nil, err
+		}
+		if len(rows) > 0 {
+			if err := repo.CacheOpenRouterCatalog(loadCtx, models); err != nil {
+				slog.Warn("write public OpenRouter catalog cache failed", "error", err)
+			}
+		}
+		return rows, nil
+	})
+	select {
+	case <-ctx.Done():
+		return nil, ctx.Err()
+	case result := <-pending:
+		if result.Err != nil {
+			return nil, result.Err
+		}
+		return result.Val.([]agent_resp.CatalogModelResponse), nil
+	}
+}
+
 func (s *Service) checkWorkspaceProvider(ctx context.Context, original repository.AgentModelProvider) error {
 	if original.ID == 0 {
 		return nil
@@ -395,12 +441,10 @@ func (s *Service) SaveWorkspace(ctx context.Context, input agent_req.SaveWorkspa
 				return e
 			}
 		}
-		removedIDs := make([]int64, 0, len(removed))
 		for _, item := range removed {
 			if e := tx.AgentModel.Delete(ctx, item.ID, item.Version); e != nil {
 				return e
 			}
-			removedIDs = append(removedIDs, item.ID)
 		}
 		for _, model := range models {
 			if model.original.ID == 0 {
@@ -412,11 +456,6 @@ func (s *Service) SaveWorkspace(ctx context.Context, input agent_req.SaveWorkspa
 				if e := tx.AgentModel.Update(ctx, model.record, model.original.Version); e != nil {
 					return e
 				}
-			}
-		}
-		if len(removedIDs) > 0 {
-			if e := tx.SystemSetting.ClearAgentDefaultModel(ctx, removedIDs); e != nil {
-				return e
 			}
 		}
 		return nil

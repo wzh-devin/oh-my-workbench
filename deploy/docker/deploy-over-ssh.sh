@@ -1,5 +1,5 @@
 #!/bin/bash
-# Run on the Actions runner; only the release Compose and server script are uploaded.
+# Run on the Actions runner; the Compose file, Traefik entrypoint and server script are uploaded.
 set -euo pipefail
 
 : "${APP_IMAGE:?}"
@@ -53,7 +53,7 @@ if [[ "$transport" == ssh ]]; then
   [[ "$platform" == linux/amd64 || "$platform" == linux/arm64 ]] || fail 'Unsupported deployment platform'
   docker_client=(docker --config "$ssh_dir/docker")
   printf '%s\n' "$GHCR_TOKEN" | "${docker_client[@]}" login ghcr.io --username "$GHCR_USER" --password-stdin
-  images=("$APP_IMAGE" "${APP_IMAGE}-storage" "${APP_IMAGE}-sandbox")
+  images=("$APP_IMAGE" "${APP_IMAGE}-storage" "${APP_IMAGE}-sandbox" "${APP_IMAGE}-sandbox-workspace" "${APP_IMAGE}-sandbox-toolchain")
   for image in "${images[@]}"; do
     "${docker_client[@]}" pull --platform "$platform" "$image"
   done
@@ -63,9 +63,10 @@ fi
 
 mkdir "$ssh_dir/release"
 sed "s|\${WORKBENCH_IMAGE:-ghcr\.io/wzh-devin/oh-my-workbench:latest}|$APP_IMAGE|g" deploy/docker/compose.yaml > "$ssh_dir/release/compose.yaml"
+cp deploy/docker/traefik.sh "$ssh_dir/release/traefik.sh"
 cp deploy/docker/deploy.sh "$ssh_dir/release/deploy.sh"
 printf -v remote_path '%q' "$DEPLOY_PATH"
-tar -C "$ssh_dir/release" -cf - compose.yaml deploy.sh |
+tar -C "$ssh_dir/release" -cf - compose.yaml traefik.sh deploy.sh |
   ssh "${ssh_options[@]}" "$target" "mkdir -p -- $remote_path && tar -xf - -C $remote_path"
 
 printf -v remote_command 'bash %q %q %q %q' "$DEPLOY_PATH/deploy.sh" "$GHCR_USER" "$APP_IMAGE" "$transport"

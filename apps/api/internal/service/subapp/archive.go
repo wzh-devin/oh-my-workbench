@@ -10,7 +10,6 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"maps"
 	"os"
 	"path"
 	"path/filepath"
@@ -29,9 +28,8 @@ type extracted struct {
 	manifest  subapp_domain.Manifest
 }
 
-// extractRelease unpacks a .zip or .tar.gz into a new directory under staging, refusing links,
-// absolute or escaping paths, and anything over the limits. A single top-level folder is stripped,
-// so archives made by zipping a project folder work too. The digest covers every path and its content.
+// extractRelease unpacks a .zip or .tar.gz into a new directory under staging, refusing environment files, links,
+// absolute or escaping paths, and anything over the limits. The manifest belongs at the archive root.
 func extractRelease(staging string, data []byte) (extracted, error) {
 	dir, err := os.MkdirTemp(staging, "release-")
 	if err != nil {
@@ -50,6 +48,13 @@ func extractRelease(staging string, data []byte) (extracted, error) {
 		}
 		if clean == "" {
 			return nil
+		}
+		// Check every directory before copying bytes, including nested static web assets.
+		for _, part := range strings.Split(clean, "/") {
+			base := strings.ToLower(part)
+			if base == ".env" || strings.HasPrefix(base, ".env.") {
+				return fmt.Errorf("%w：制品中不能包含 .env 文件，请在部署配置中单独导入", subapp_domain.ErrArchiveInvalid)
+			}
 		}
 		result.fileCount++
 		if result.fileCount > subapp_domain.MaxReleaseFiles {
@@ -90,9 +95,6 @@ func extractRelease(staging string, data []byte) (extracted, error) {
 	if err != nil {
 		return fail(err)
 	}
-	if err := stripSingleRoot(dir, files); err != nil {
-		return fail(err)
-	}
 	raw, err := os.ReadFile(filepath.Join(dir, "manifest.json"))
 	if err != nil {
 		return fail(subapp_domain.ErrManifestMissing)
@@ -101,43 +103,36 @@ func extractRelease(staging string, data []byte) (extracted, error) {
 	if err != nil {
 		return fail(err)
 	}
-	if c := result.manifest.Components; c != nil {
-		// Only files in the declared static tree belong to a component package. A server arrives solely by image.
-		delete(files, "manifest.json")
-		if c.Web == nil {
-			if len(files) > 0 {
-				return fail(fmt.Errorf("%w：纯服务包只能包含 manifest.json", subapp_domain.ErrManifestInvalid))
-			}
-			return result, nil
-		}
-		prefix := c.Web.Root + "/"
-		web := make(map[string]string, len(files))
-		for name, hash := range files {
-			relative, ok := strings.CutPrefix(name, prefix)
-			if !ok {
-				return fail(fmt.Errorf("%w：文件 %q 不属于公开静态资源", subapp_domain.ErrManifestInvalid, name))
-			}
-			web[relative] = hash
-		}
-		result.webDigest, err = c.WebDigest(web)
-		if err != nil {
-			return fail(err)
+	c := result.manifest.Components
+	// Only files in the declared static tree belong to a component package. A server arrives solely by image.
+	delete(files, "manifest.json")
+	if c.Web == nil {
+		if len(files) > 0 {
+			return fail(fmt.Errorf("%w：纯服务包只能包含 manifest.json", subapp_domain.ErrManifestInvalid))
 		}
 		return result, nil
 	}
-	if result.manifest.Runtime == subapp_domain.RuntimeStatic {
-		if _, ok := files[result.manifest.Entry]; !ok {
-			return fail(fmt.Errorf("%w：找不到入口文件 %s", subapp_domain.ErrManifestInvalid, result.manifest.Entry))
+	prefix := c.Web.Root + "/"
+	web := make(map[string]string, len(files))
+	for name, hash := range files {
+		relative, ok := strings.CutPrefix(name, prefix)
+		if !ok {
+			return fail(fmt.Errorf("%w：文件 %q 不属于公开静态资源", subapp_domain.ErrManifestInvalid, name))
 		}
+		web[relative] = hash
 	}
-	// Legacy releases include manifest.json and the original archive-relative file names.
-	result.digest = subapp_domain.FileDigest(files)
+	result.webDigest, err = c.WebDigest(web)
+	if err != nil {
+		return fail(err)
+	}
 	return result, nil
 }
 
 // cleanEntry normalizes an archive path; directories return "" and unsafe paths return false.
 func cleanEntry(name string) (string, bool) {
-	name = strings.ReplaceAll(name, "\\", "/")
+	if strings.Contains(name, "\\") || path.Clean(strings.TrimSuffix(name, "/")) != strings.TrimSuffix(name, "/") {
+		return "", false
+	}
 	if strings.HasSuffix(name, "/") {
 		return "", true
 	}
@@ -208,50 +203,4 @@ func readTarGz(data []byte, write func(string, io.Reader) error) error {
 			return fmt.Errorf("%w：不支持链接或特殊文件 %q", subapp_domain.ErrArchiveInvalid, header.Name)
 		}
 	}
-}
-
-// stripSingleRoot moves the contents of a lone top-level folder up when manifest.json sits inside it.
-func stripSingleRoot(dir string, files map[string]string) error {
-	if _, ok := files["manifest.json"]; ok {
-		return nil
-	}
-	root := ""
-	for name := range files {
-		first, _, found := strings.Cut(name, "/")
-		if !found || (root != "" && first != root) {
-			return nil
-		}
-		root = first
-	}
-	if _, ok := files[root+"/manifest.json"]; !ok {
-		return nil
-	}
-	inner := filepath.Join(dir, root)
-	entries, err := os.ReadDir(inner)
-	if err != nil {
-		return err
-	}
-	// Keep the wrapper out of the way when a package and its static root share a name.
-	temp, err := os.MkdirTemp(dir, ".wrapper-")
-	if err != nil {
-		return err
-	}
-	if err := os.Rename(inner, filepath.Join(temp, "contents")); err != nil {
-		return err
-	}
-	for _, entry := range entries {
-		if err := os.Rename(filepath.Join(temp, "contents", entry.Name()), filepath.Join(dir, entry.Name())); err != nil {
-			return err
-		}
-	}
-	if err := os.RemoveAll(temp); err != nil {
-		return err
-	}
-	stripped := make(map[string]string, len(files))
-	for name, sum := range files {
-		stripped[strings.TrimPrefix(name, root+"/")] = sum
-	}
-	clear(files)
-	maps.Copy(files, stripped)
-	return nil
 }

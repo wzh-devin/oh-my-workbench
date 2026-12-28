@@ -1,13 +1,11 @@
 package config
 
 import (
-	"cmp"
 	"crypto/x509"
 	"errors"
 	"net/netip"
 	"net/url"
 	"os"
-	"path/filepath"
 	"strconv"
 	"strings"
 	"sync"
@@ -15,21 +13,27 @@ import (
 	"github.com/joho/godotenv"
 )
 
+type OAuthClient struct {
+	ClientID, ClientSecret string
+}
+
 type Config struct {
-	PlatformOnly           bool
-	CookieSecure           bool
-	WorkerID               int64
-	DatabaseURL            string
-	RedisAddr              string
-	RedisPassword          string
-	WorkspaceStorageURL    string
-	WorkspaceStorageToken  string
-	SandboxProxyURL        string
-	SandboxNetwork         string
-	SandboxImage           string
-	SandboxPublishLoopback bool
-	// HomeHostRoot is OMW_HOME as seen by the Docker daemon; sandboxes bind subdirectories of it.
-	HomeHostRoot string
+	Google, GitHub                                                             OAuthClient
+	BuilderSocket                                                              string
+	BuilderApps                                                                []string
+	SubAppCatalogURL                                                           string
+	SystemAppRoot                                                              string
+	DeployerSocket                                                             string
+	SubAppActionHost                                                           string
+	CookieSecure                                                               bool
+	WorkerID                                                                   int64
+	DatabaseURL                                                                string
+	RedisAddr                                                                  string
+	RedisPassword                                                              string
+	WorkspaceStorageURL                                                        string
+	WorkspaceStorageToken                                                      string
+	SandboxEnabled                                                             bool
+	SubAppControlHost, SubAppTraefikHost, SubAppControlAddress, SubAppRouteDir string
 	// AgentHomeToken authorizes the storage home API. Only the API holds it; runtimes and sandboxes never do.
 	AgentHomeToken string
 	// PluginAllowedNetworks lists private prefixes plugin traffic may reach, e.g. a LAN MCP server.
@@ -41,16 +45,8 @@ type Config struct {
 	// SubAppDomain is the parent of app subdomains with an optional port, e.g. apps.example.net; empty turns the gateway off.
 	SubAppDomain string
 	// WorkbenchOrigin is the main site's origin, where app visitors sign in, e.g. https://workbench.example.net.
-	WorkbenchOrigin string
-	// SubAppHostRoot is SubAppRoot as the Docker daemon sees it; server app containers bind its subdirectories.
-	SubAppHostRoot string
-	// SubAppNetwork is the Docker network server app containers join.
-	SubAppNetwork string
-	// SubAppImage is the pre-pulled Deno image server apps run in.
-	SubAppImage               string
-	SubAppImageRepositories   []string
-	SubAppEnvoyRehearsal      bool
-	SubAppCredentialRehearsal bool
+	WorkbenchOrigin         string
+	SubAppImageRepositories []string
 	// AgentRunConcurrency 为本进程同时执行的聊天 Run 上限，超出部分排队。
 	AgentRunConcurrency int
 }
@@ -71,14 +67,6 @@ func read() Config {
 	if err != nil || workerID < 0 || workerID > 1023 {
 		panic("WORKER_ID 必须配置为 0 到 1023 的整数")
 	}
-	sandboxNetwork := os.Getenv("SANDBOX_NETWORK")
-	if sandboxNetwork == "" {
-		sandboxNetwork = "sandbox-net"
-	}
-	sandboxImage := os.Getenv("SANDBOX_IMAGE")
-	if sandboxImage == "" {
-		sandboxImage = "omw-sandbox-daemon:latest"
-	}
 	runConcurrency := 4
 	if raw := os.Getenv("AGENT_RUN_CONCURRENCY"); raw != "" {
 		value, err := strconv.Atoi(raw)
@@ -88,64 +76,43 @@ func read() Config {
 		runConcurrency = value
 	}
 	conf := Config{
-		AgentRunConcurrency:    runConcurrency,
-		CookieSecure:           os.Getenv("COOKIE_SECURE") != "false",
-		WorkerID:               workerID,
-		DatabaseURL:            os.Getenv("DATABASE_URL"),
-		RedisAddr:              os.Getenv("REDIS_ADDR"),
-		RedisPassword:          os.Getenv("REDIS_PASSWORD"),
-		WorkspaceStorageURL:    os.Getenv("WORKSPACE_STORAGE_URL"),
-		WorkspaceStorageToken:  os.Getenv("WORKSPACE_STORAGE_TOKEN"),
-		SandboxProxyURL:        os.Getenv("SANDBOX_PROXY_URL"),
-		SandboxNetwork:         sandboxNetwork,
-		SandboxImage:           sandboxImage,
-		SandboxPublishLoopback: os.Getenv("SANDBOX_PUBLISH_LOOPBACK") == "true",
-		HomeHostRoot:           os.Getenv("OMW_HOME_HOST"),
-		AgentHomeToken:         os.Getenv("AGENT_HOME_TOKEN"),
-		SubAppRoot:             os.Getenv("SUB_APP_ROOT"),
-		SubAppDomain:           strings.ToLower(strings.TrimSpace(os.Getenv("SUB_APP_DOMAIN"))),
-		WorkbenchOrigin:        strings.TrimSuffix(strings.TrimSpace(os.Getenv("WORKBENCH_ORIGIN")), "/"),
+		Google:                OAuthClient{ClientID: os.Getenv("GOOGLE_CLIENT_ID"), ClientSecret: os.Getenv("GOOGLE_CLIENT_SECRET")},
+		GitHub:                OAuthClient{ClientID: os.Getenv("GITHUB_CLIENT_ID"), ClientSecret: os.Getenv("GITHUB_CLIENT_SECRET")},
+		AgentRunConcurrency:   runConcurrency,
+		CookieSecure:          os.Getenv("COOKIE_SECURE") != "false",
+		WorkerID:              workerID,
+		DatabaseURL:           os.Getenv("DATABASE_URL"),
+		RedisAddr:             os.Getenv("REDIS_ADDR"),
+		RedisPassword:         os.Getenv("REDIS_PASSWORD"),
+		WorkspaceStorageURL:   os.Getenv("WORKSPACE_STORAGE_URL"),
+		WorkspaceStorageToken: os.Getenv("WORKSPACE_STORAGE_TOKEN"),
+		SandboxEnabled:        os.Getenv("SANDBOX_ENABLED") == "true",
+		SubAppControlHost:     os.Getenv("SUB_APP_CONTROL_HOST"),
+		SubAppTraefikHost:     os.Getenv("SUB_APP_TRAEFIK_HOST"),
+		SubAppRouteDir:        os.Getenv("SUB_APP_ROUTE_DIR"),
+		SubAppControlAddress:  os.Getenv("SUB_APP_CONTROL_ADDRESS"),
+		AgentHomeToken:        os.Getenv("AGENT_HOME_TOKEN"),
+		SubAppRoot:            os.Getenv("SUB_APP_ROOT"),
+		SubAppDomain:          strings.ToLower(strings.TrimSpace(os.Getenv("SUB_APP_DOMAIN"))),
+		WorkbenchOrigin:       strings.TrimSuffix(strings.TrimSpace(os.Getenv("WORKBENCH_ORIGIN")), "/"),
 	}
+	conf.BuilderSocket = os.Getenv("SUB_APP_BUILDER_SOCKET")
+	if conf.BuilderSocket != "" {
+		conf.BuilderApps = strings.FieldsFunc(os.Getenv("SUB_APP_BUILDER_APPS"), func(r rune) bool { return r == ',' || r == ' ' })
+	}
+	conf.SystemAppRoot = os.Getenv("SYSTEM_APP_ROOT")
+	conf.SubAppCatalogURL = os.Getenv("SUB_APP_CATALOG_URL")
+	conf.DeployerSocket = os.Getenv("DEPLOYER_SOCKET")
+	conf.SubAppActionHost = os.Getenv("SUB_APP_ACTION_HOST")
 	conf.SubAppImageRepositories = ImageRepositories()
-	switch os.Getenv("OMW_PLATFORM_ONLY") {
-	case "true":
-		conf.PlatformOnly = true
-	case "", "false":
-	default:
-		panic("OMW_PLATFORM_ONLY 必须为 true 或 false")
-	}
-	switch os.Getenv("SUB_APP_CREDENTIAL_REHEARSAL") {
-	case "true":
-		conf.SubAppCredentialRehearsal = true
-	case "false", "":
-	default:
-		panic("SUB_APP_CREDENTIAL_REHEARSAL 必须为 true 或 false")
-	}
-	switch os.Getenv("SUB_APP_ENVOY_REHEARSAL") {
-	case "true":
-		if conf.SubAppDomain == "" {
-			panic("Envoy 演练需要配置 SUB_APP_DOMAIN")
-		}
-		conf.SubAppEnvoyRehearsal = true
-	case "", "false":
-	default:
-		panic("SUB_APP_ENVOY_REHEARSAL 必须为 true 或 false")
-	}
 	if conf.SubAppRoot == "" {
 		conf.SubAppRoot = "data/sub-apps"
 	}
-	// Bind mounts need absolute paths; an API on the Docker host itself sees the same paths as the daemon.
-	if root, err := filepath.Abs(conf.SubAppRoot); err == nil {
-		conf.SubAppRoot = root
-	}
-	conf.SubAppHostRoot = cmp.Or(os.Getenv("SUB_APP_HOST_ROOT"), conf.SubAppRoot)
-	conf.SubAppImage = cmp.Or(os.Getenv("SUB_APP_IMAGE"), "denoland/deno:distroless-2.9.9")
-	// A host-run API reaches containers through published loopback ports, so the default bridge network will do.
-	conf.SubAppNetwork = os.Getenv("SUB_APP_NETWORK")
-	if conf.SubAppNetwork == "" {
-		conf.SubAppNetwork = "omw-apps"
-		if conf.SandboxPublishLoopback {
-			conf.SubAppNetwork = "bridge"
+	if conf.Google.ClientID != "" || conf.Google.ClientSecret != "" || conf.GitHub.ClientID != "" || conf.GitHub.ClientSecret != "" {
+		origin, err := url.Parse(conf.WorkbenchOrigin)
+		if err != nil || origin.Hostname() == "" || origin.Scheme+"://"+origin.Host != conf.WorkbenchOrigin ||
+			(origin.Scheme != "https" && !(origin.Scheme == "http" && (origin.Hostname() == "localhost" || origin.Hostname() == "127.0.0.1" || origin.Hostname() == "::1"))) {
+			panic("配置第三方登录时请将 WORKBENCH_ORIGIN 设为 HTTPS 站点或本机开发地址")
 		}
 	}
 	// App visitors without a session are sent to the workbench to sign in, so the gateway needs its origin.
@@ -178,7 +145,7 @@ func read() Config {
 
 func Get() Config { return load() }
 
-// ImageRepositories reads the exact allowlist without requiring API or database credentials on the image worker.
+// ImageRepositories reads the exact allowlist used for release registration.
 func ImageRepositories() []string {
 	var repos []string
 	for _, repo := range strings.Split(os.Getenv("SUB_APP_IMAGE_REPOSITORIES"), ",") {

@@ -36,7 +36,7 @@ export function projectMessageReferences(
       part.name &&
       part.href &&
       // Built-in apps link to their page; skills and MCP servers carry the server-set settings link.
-      /^\/(?:(?:todos|mail|notes|assets|workflows)(?:[/?]|$)|agent\/settings\/plugins\?ext=)/.test(
+      /^\/(?:(?:mail|assets)(?:[/?]|$)|apps\/[1-9]\d*$|agent\/settings\/plugins\?ext=)/.test(
         part.href
       )
     ) {

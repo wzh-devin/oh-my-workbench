@@ -4,11 +4,17 @@ WORKDIR /src
 RUN npm install --global pnpm@12.6.0
 COPY package.json pnpm-lock.yaml pnpm-workspace.yaml tsconfig.base.json ./
 COPY apps/web/package.json apps/web/package.json
+COPY packages/ui/package.json packages/ui/package.json
+COPY packages/rules/core/package.json packages/rules/core/package.json
+COPY packages/rules/react/package.json packages/rules/react/package.json
 COPY apps/api/package.json apps/api/package.json
 COPY packages/agent-tools/package.json packages/agent-tools/package.json
 RUN --mount=type=cache,id=flowly-pnpm,target=/pnpm/store \
     pnpm install --frozen-lockfile --store-dir=/pnpm/store
 COPY apps/web/ apps/web/
+COPY packages/ui/src/ packages/ui/src/
+COPY packages/rules/core/src/ packages/rules/core/src/
+COPY packages/rules/react/src/ packages/rules/react/src/
 COPY packages/agent-tools/ packages/agent-tools/
 COPY CHANGELOG.md ./
 COPY scripts/changelog.mjs scripts/changelog.d.mts scripts/
@@ -30,13 +36,15 @@ COPY contracts/agent-runtime/v1/runtime.proto contracts/agent-runtime/v1/
 FROM --platform=$BUILDPLATFORM golang:1.26.5-alpine AS api-build
 ARG TARGETOS
 ARG TARGETARCH
-WORKDIR /src
+WORKDIR /src/apps/api
+COPY packages/rules/go/ /src/packages/rules/go/
 COPY apps/api/go.mod apps/api/go.sum ./
 RUN --mount=type=cache,target=/go/pkg/mod go mod download
 COPY apps/api/ ./
 RUN --mount=type=cache,target=/go/pkg/mod \
     --mount=type=cache,target=/root/.cache/go-build \
     CGO_ENABLED=0 GOOS=$TARGETOS GOARCH=$TARGETARCH go build -trimpath -ldflags="-s -w" -o /out/flowly-api ./cmd/server \
+    && CGO_ENABLED=0 GOOS=$TARGETOS GOARCH=$TARGETARCH go build -trimpath -ldflags="-s -w" -o /out/deployer ./cmd/deployer \
     && CGO_ENABLED=0 GOOS=$TARGETOS GOARCH=$TARGETARCH go build -trimpath -ldflags="-s -w" -o /out/asset-renderer ./cmd/asset-renderer
 
 # Office conversion, PDF tools and CJK fonts ship with the application.
@@ -53,7 +61,7 @@ RUN sed -i 's|http://deb.debian.org|https://deb.debian.org|g' /etc/apt/sources.l
     && apt-get -o Acquire::Retries=3 install -y --no-install-recommends \
        nginx libvips-tools ffmpeg \
     && rm -rf /var/lib/apt/lists/*
-COPY --from=api-build /out/flowly-api /out/asset-renderer /usr/local/bin/
+COPY --from=api-build /out/flowly-api /out/deployer /out/asset-renderer /usr/local/bin/
 COPY --from=web-build /src/apps/web/dist/ /app/web/
 COPY --from=agent-runtime /usr/local/bin/node /usr/local/bin/node
 COPY --from=agent-runtime /src/ /app/agent/

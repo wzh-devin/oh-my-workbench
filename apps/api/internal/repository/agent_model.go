@@ -61,22 +61,10 @@ func (r *AgentModelRepository) Lock(ctx context.Context, id int64) (AgentModel, 
 	return record, agentStorageError(err)
 }
 
-// DeleteByProviders 由 Service 在锁定全部服务商后调用；返回实际删除的模型 ID，供同一事务清理默认引用。
-func (r *AgentModelRepository) DeleteByProviders(ctx context.Context, providerIDs []int64) ([]int64, error) {
-	if len(providerIDs) == 0 {
-		return nil, nil
-	}
-	var records []AgentModel
-	err := r.db.WithContext(ctx).Clauses(clause.Returning{Columns: []clause.Column{{Name: "id"}}}).
-		Where("provider_id IN ?", providerIDs).Delete(&records).Error
-	if err != nil {
-		return nil, agentStorageError(err)
-	}
-	ids := make([]int64, len(records))
-	for i, record := range records {
-		ids[i] = record.ID
-	}
-	return ids, nil
+// DeleteByProviders 在服务商已锁定的事务中删除其全部模型。
+func (r *AgentModelRepository) DeleteByProviders(ctx context.Context, providerIDs []int64) error {
+	err := r.db.WithContext(ctx).Where("provider_id IN ?", providerIDs).Delete(&AgentModel{}).Error
+	return agentStorageError(err)
 }
 
 func (r *AgentModelRepository) Create(ctx context.Context, record *AgentModel) error {

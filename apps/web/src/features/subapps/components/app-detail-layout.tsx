@@ -1,4 +1,4 @@
-import { useCallback, useMemo, useState } from "react"
+import { useCallback, useEffect, useState } from "react"
 import {
   Link,
   Outlet,
@@ -6,38 +6,37 @@ import {
   useNavigate,
   useOutletContext,
   useParams,
+  useSearchParams,
 } from "react-router"
 import { toast } from "sonner"
 import {
-  ActivityIcon,
-  ArrowLeftIcon,
+  CheckIcon,
+  ChevronsUpDownIcon,
+  CodeXmlIcon,
   ExternalLinkIcon,
-  GitBranchIcon,
   HistoryIcon,
+  PackageIcon,
   LayoutDashboardIcon,
-  ListIcon,
+  TerminalIcon,
   MoreHorizontalIcon,
   PauseIcon,
   PlayIcon,
   RocketIcon,
-  TerminalIcon,
   Trash2Icon,
 } from "lucide-react"
 
-import type { InnerNavSection } from "@/components/app-shell/data"
 import { HeaderActions } from "@/components/app-shell/header-actions"
-import { InnerPanel } from "@/components/app-shell/inner-panel"
-import { InnerSidebarNav } from "@/components/app-shell/inner-sidebar-nav"
+import { AppNavigation } from "./app-navigation"
 import {
-  AlertDialog,
-  AlertDialogAction,
-  AlertDialogCancel,
-  AlertDialogContent,
-  AlertDialogDescription,
-  AlertDialogFooter,
-  AlertDialogHeader,
-  AlertDialogTitle,
-} from "@/components/ui/alert-dialog"
+  Popover,
+  PopoverContent,
+  PopoverTrigger,
+} from "@/components/ui/popover"
+import { Input } from "@/components/ui/input"
+import {
+  UninstallAppDialog,
+  type UninstallTarget,
+} from "./uninstall-app-dialog"
 import { Button } from "@/components/ui/button"
 import {
   DropdownMenu,
@@ -45,23 +44,16 @@ import {
   DropdownMenuItem,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu"
-import { ScrollArea } from "@/components/ui/scroll-area"
-import { useSidebar } from "@/components/ui/sidebar"
+
 import { Skeleton } from "@/components/ui/skeleton"
 
 import { subAppsApi } from "../api/subapps-api"
-import { RUNTIME_LABEL } from "../model/format"
-import {
-  SUB_APP_RUNTIME,
-  SUB_APP_STATUS,
-  type SubAppDetail,
-} from "../model/types"
+import { SUB_APP_STATUS, VERSION_TAB, type SubAppDetail } from "../model/types"
 import { useResource } from "../model/use-resource"
-import {
-  DEPLOY_SOURCE_TAB,
-  DeploySourceDialog,
-  type DeploySourceTab,
-} from "./deploy-source-dialog"
+import { useMarket } from "../model/market"
+import { IconTile } from "@/components/reui/icon-tile"
+import { AppIcon } from "./app-icon"
+import { DeploySourceDialog } from "./deploy-source-dialog"
 import { RegionError } from "./region-error"
 import { AppStatusBadge } from "./status-badges"
 
@@ -71,8 +63,7 @@ export type AppOutletContext = {
   reload: () => Promise<void>
   /** 打开上传部署包入口。 */
   pickRelease: () => void
-  /** 打开新建部署弹窗，可指定默认来源页签。 */
-  openDeployDialog: (tab?: DeploySourceTab) => void
+  versionTab: (typeof VERSION_TAB)[keyof typeof VERSION_TAB]
 }
 
 /** 读取应用详情布局提供的上下文。 */
@@ -80,12 +71,88 @@ export function useAppContext() {
   return useOutletContext<AppOutletContext>()
 }
 
-/** 应用详情布局：复用平台二级侧栏做子页面导航，右侧全高展示当前子视图。 */
+/** 打开切换器时读取应用清单，切换后保留日志或发布视图，丢弃特定版本参数。 */
+function AppChoices({
+  current,
+  suffix,
+  onSelect,
+}: {
+  current: string
+  suffix: string
+  onSelect: () => void
+}) {
+  const { data, loading, error, reload } = useResource(subAppsApi.list, [])
+  const [query, setQuery] = useState("")
+  const keyword = query.trim().toLowerCase()
+  const apps = data?.items.filter((app) =>
+    [app.slug, app.name].some((value) => value.toLowerCase().includes(keyword))
+  )
+  return (
+    <>
+      <Input
+        type="search"
+        aria-label="切换应用"
+        placeholder="搜索应用或子域名"
+        value={query}
+        onChange={(e) => setQuery(e.target.value)}
+      />
+      {loading && (
+        <Skeleton
+          role="status"
+          aria-label="正在加载应用列表"
+          className="h-12"
+        />
+      )}
+      {error && <RegionError message={error} onRetry={() => void reload()} />}
+      <div className="flex min-h-0 flex-col overflow-y-auto">
+        {apps?.map((app) => (
+          <Link
+            key={app.id}
+            to={"/apps/" + app.id + suffix}
+            onClick={onSelect}
+            aria-current={current === app.id ? "page" : undefined}
+            className="group/choice flex items-center gap-2 rounded-lg p-2 text-sm focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring aria-current:font-medium"
+          >
+            <IconTile size="sm" variant="outline" aria-hidden="true">
+              <AppIcon app={app} />
+            </IconTile>
+            <span className="min-w-0 flex-1 truncate group-hover/choice:underline">
+              {app.name}
+            </span>
+            {current === app.id && (
+              <CheckIcon aria-hidden="true" className="size-4 shrink-0" />
+            )}
+            <AppStatusBadge status={app.status} />
+          </Link>
+        ))}
+        {apps?.length === 0 && (
+          <div
+            role="status"
+            className="flex items-center justify-between text-sm"
+          >
+            没有匹配的应用
+            <Button
+              type="button"
+              size="xs"
+              variant="ghost"
+              onClick={() => setQuery("")}
+            >
+              清空搜索
+            </Button>
+          </div>
+        )}
+      </div>
+    </>
+  )
+}
+
+/** 应用导航保留当前任务，运行控制复用工作台顶栏。 */
 export function AppDetailLayout() {
+  const { refreshMarket } = useMarket()
   const { appId = "" } = useParams()
   const navigate = useNavigate()
-  const { pathname } = useLocation()
-  const { isMobile, setOpenMobile } = useSidebar()
+  const { pathname, state } = useLocation()
+
   const {
     data: app,
     error,
@@ -93,30 +160,28 @@ export function AppDetailLayout() {
     reload,
   } = useResource((signal) => subAppsApi.get(appId, signal), [appId])
 
-  const [deployOpen, setDeployOpen] = useState(false)
-  const [deployTab, setDeployTab] = useState<DeploySourceTab>(
-    DEPLOY_SOURCE_TAB.UPLOAD
-  )
+  const [switching, setSwitching] = useState(false)
+  const [deployOpen, setDeployOpen] = useState(state?.upload === true)
+  // Consume the creation intent once so returning from configuration does not reopen the dialog.
+  useEffect(() => {
+    if (state?.upload === true)
+      navigate(pathname, { replace: true, state: null })
+  }, [state, pathname, navigate])
   const [toggling, setToggling] = useState(false)
-  const [deleteOpen, setDeleteOpen] = useState(false)
+  const [uninstall, setUninstall] = useState<UninstallTarget | null>(null)
 
   const base = `/apps/${appId}`
   const rest = pathname.slice(base.length).replace(/^\//, "")
   const tab = rest.split("/")[0] ?? ""
 
-  const openDeployDialog = useCallback(
-    (initial: DeploySourceTab = DEPLOY_SOURCE_TAB.UPLOAD) => {
-      setDeployTab(initial)
-      setDeployOpen(true)
-    },
-    []
-  )
+  /** 目录应用使用已安装制品，手动应用直接上传。 */
+  const pickRelease = useCallback(() => {
+    if (app?.catalogReleaseId)
+      navigate(base + "/configure/" + app.catalogReleaseId)
+    else setDeployOpen(true)
+  }, [app, base, navigate])
 
-  const pickRelease = useCallback(
-    () => openDeployDialog(DEPLOY_SOURCE_TAB.UPLOAD),
-    [openDeployDialog]
-  )
-
+  /** 同步应用状态与导航信息。 */
   const toggleStopped = async () => {
     if (!app) return
     setToggling(true)
@@ -126,211 +191,233 @@ export function AppDetailLayout() {
     } catch (err: unknown) {
       toast.error(err instanceof Error ? err.message : "操作失败")
     } finally {
+      await refreshMarket()
       setToggling(false)
     }
   }
 
-  const remove = async () => {
-    try {
-      await subAppsApi.remove(appId)
-      toast.success("应用已删除")
-      navigate("/apps")
-    } catch (err: unknown) {
-      toast.error(err instanceof Error ? err.message : "删除失败")
-    }
-  }
-
   const deployed = !!app && app.liveRelease > 0
+  const overview = tab === ""
+  const needsAttention =
+    app?.status === SUB_APP_STATUS.UNHEALTHY ||
+    app?.status === SUB_APP_STATUS.UNKNOWN
+  // 导航和内容共用同一个解析结果，兼容已有部署、日志和配置版本链接。
+  const [params] = useSearchParams()
+  const versionTab =
+    Object.values(VERSION_TAB).find((value) => value === params.get("tab")) ??
+    (app?.lastDeployment || deployed
+      ? VERSION_TAB.HISTORY
+      : VERSION_TAB.RELEASES)
+  // 运行操作始终针对当前应用，发布时不显示可能改变配置基线的入口。
+  const accessAction = (
+    <>
+      {deployed && app.status === SUB_APP_STATUS.STOPPED && (
+        <Button
+          type="button"
+          size="sm"
+          variant={
+            tab === "versions" && versionTab === VERSION_TAB.RELEASES
+              ? "outline"
+              : "default"
+          }
+          disabled={toggling}
+          onClick={() => void toggleStopped()}
+        >
+          <PlayIcon aria-hidden="true" />
+          <span className="sr-only sm:not-sr-only">
+            {toggling ? "启动中…" : "启动服务"}
+          </span>
+        </Button>
+      )}
+      {app?.url && deployed && app.status !== SUB_APP_STATUS.STOPPED && (
+        <Button
+          size="sm"
+          variant={
+            overview ? (needsAttention ? "outline" : "default") : "ghost"
+          }
+          render={
+            <a href={app.url} target="_blank" rel="noopener noreferrer" />
+          }
+          nativeButton={false}
+        >
+          <ExternalLinkIcon aria-hidden="true" />
+          <span className="sr-only sm:not-sr-only">
+            {overview && app.status === SUB_APP_STATUS.SLEEPING
+              ? "唤醒并打开"
+              : "打开应用"}
+          </span>
+        </Button>
+      )}
+      {overview && deployed && needsAttention && (
+        <Button
+          size="sm"
+          nativeButton={false}
+          render={<Link to={base + "/events"} />}
+        >
+          <TerminalIcon aria-hidden="true" />
+          <span className="sr-only sm:not-sr-only">查看运行日志</span>
+        </Button>
+      )}
+    </>
+  )
   const context: AppOutletContext | null = app
-    ? { app, reload, pickRelease, openDeployDialog }
+    ? { app, reload, pickRelease, versionTab }
     : null
 
-  const navSections = useMemo<InnerNavSection[]>(() => {
-    const monitorItems = [
-      {
-        id: "overview",
-        label: "概览",
-        icon: <LayoutDashboardIcon aria-hidden="true" />,
-        href: base,
-      },
-      {
-        id: "events",
-        label: "事件",
-        icon: <ListIcon aria-hidden="true" />,
-        href: `${base}/events`,
-      },
-      ...(app?.runtime === SUB_APP_RUNTIME.DENO
-        ? [
-            {
-              id: "logs",
-              label: "日志",
-              icon: <TerminalIcon aria-hidden="true" />,
-              href: `${base}/logs`,
-            },
-          ]
-        : []),
-    ]
-    const deliveryItems = [
-      {
-        id: "deployments",
-        label: "部署记录",
-        icon: <ActivityIcon aria-hidden="true" />,
-        href: `${base}/deployments`,
-      },
-      {
-        id: "versions",
-        label: "版本控制",
-        icon: <HistoryIcon aria-hidden="true" />,
-        href: `${base}/versions`,
-      },
-      {
-        id: "cicd",
-        label: "CI/CD 流水线",
-        icon: <GitBranchIcon aria-hidden="true" />,
-        href: `${base}/cicd`,
-      },
-    ]
-    return [
-      { id: "monitor", title: "运行监控", items: monitorItems },
-      { id: "delivery", title: "交付与版本", items: deliveryItems },
-    ]
-  }, [base, app?.runtime])
-
+  const editable = !!app && !app.catalogReleaseId && !app.system
+  const showWorkspace = editable && !app.buildSource
+  const links = [
+    {
+      id: "overview",
+      label: "服务概览",
+      icon: <LayoutDashboardIcon aria-hidden="true" />,
+      href: base,
+    },
+    {
+      id: "events",
+      label: "运行日志",
+      icon: <TerminalIcon aria-hidden="true" />,
+      href: base + "/events",
+    },
+    ...(showWorkspace
+      ? [
+          {
+            id: "development",
+            label: "开发构建",
+            icon: <CodeXmlIcon aria-hidden="true" />,
+            href: base + "/development",
+          },
+        ]
+      : []),
+    {
+      id: VERSION_TAB.RELEASES,
+      label: "版本发布",
+      icon: <PackageIcon aria-hidden="true" />,
+      href: base + "/versions?tab=" + VERSION_TAB.RELEASES,
+    },
+    {
+      id: VERSION_TAB.HISTORY,
+      label: "部署记录",
+      icon: <HistoryIcon aria-hidden="true" />,
+      href: base + "/versions?tab=" + VERSION_TAB.HISTORY,
+    },
+  ]
+  // 保留历史配置的直达链接，侧栏归到部署记录。
+  const versionNav =
+    versionTab === VERSION_TAB.CONFIGS ? VERSION_TAB.HISTORY : versionTab
   const activeNavId =
-    tab === "deployments" || tab === "deploy"
-      ? "deployments"
-      : tab === "versions"
-        ? "versions"
-        : tab === "cicd"
-          ? "cicd"
-          : tab === "events"
-            ? "events"
-            : tab === "logs"
-              ? "logs"
-              : "overview"
-
+    tab === "versions"
+      ? versionNav
+      : tab === "configure"
+        ? VERSION_TAB.RELEASES
+        : tab || "overview"
+  const suffix =
+    tab === "versions"
+      ? "/versions?tab=" + versionTab
+      : tab === "events"
+        ? "/events"
+        : ""
   return (
     <div className="-m-4 flex min-h-0 min-w-0 flex-1 flex-col">
-      {app && <title>{`${app.name} · 应用`}</title>}
-
-      <InnerPanel>
-        <div className="flex shrink-0 flex-col gap-2 border-b border-border p-3">
-          <Link
-            to="/apps"
-            onClick={() => {
-              if (isMobile) setOpenMobile(false)
-            }}
-            className="inline-flex items-center gap-1.5 text-xs text-muted-foreground transition-colors hover:text-foreground"
-          >
-            <ArrowLeftIcon className="size-3.5" aria-hidden="true" />
-            返回全部应用
-          </Link>
-          {app ? (
-            <div className="flex flex-col gap-1">
-              <div className="flex items-center gap-2">
-                <h2 className="truncate text-sm font-semibold text-foreground">
-                  {app.name}
-                </h2>
-                <AppStatusBadge status={app.status} />
-              </div>
-              <p className="truncate text-xs text-muted-foreground tabular-nums">
-                {[
-                  app.runtime ? RUNTIME_LABEL[app.runtime] : null,
-                  deployed
-                    ? `线上 r${app.liveRelease} · v${app.liveConfig}`
-                    : "尚未部署",
-                ]
-                  .filter(Boolean)
-                  .join(" · ")}
-              </p>
-            </div>
-          ) : (
-            <div className="flex flex-col gap-1.5">
-              <Skeleton className="h-4 w-28" />
-              <Skeleton className="h-3.5 w-36" />
-            </div>
-          )}
-        </div>
-        <div className="max-h-full min-h-0 grow">
-          <ScrollArea className="scroll-fade-y h-full grow">
-            <InnerSidebarNav
-              sections={navSections}
-              activeItem={activeNavId}
-              onItemChange={() => {
-                if (isMobile) setOpenMobile(false)
-              }}
-            />
-          </ScrollArea>
-        </div>
-      </InnerPanel>
-
-      {app && (
-        <HeaderActions>
-          {app.url && deployed && (
-            <Button
-              size="sm"
-              variant="ghost"
-              render={
-                <a href={app.url} target="_blank" rel="noopener noreferrer" />
-              }
-              nativeButton={false}
+      {app && <title>{app.name + " · 应用"}</title>}
+      <AppNavigation
+        active={activeNavId}
+        section={{
+          id: "service",
+          title: "应用管理",
+          items: links,
+        }}
+      />
+      <HeaderActions>
+        {app && (
+          <Popover open={switching} onOpenChange={setSwitching}>
+            <PopoverTrigger
+              type="button"
+              aria-label={"切换应用，当前为" + app.name}
+              render={<Button variant="ghost" size="sm" />}
             >
-              <ExternalLinkIcon aria-hidden="true" />
-              <span className="sr-only sm:not-sr-only">打开应用</span>
-            </Button>
-          )}
-          <Button
-            type="button"
-            size="sm"
-            onClick={() => openDeployDialog(DEPLOY_SOURCE_TAB.GITHUB)}
-          >
-            <RocketIcon aria-hidden="true" />
-            新建部署
-          </Button>
-          <DropdownMenu>
-            <DropdownMenuTrigger
-              render={
-                <Button
-                  type="button"
-                  size="icon-sm"
-                  variant="ghost"
-                  aria-label="更多操作"
-                />
-              }
-            >
-              <MoreHorizontalIcon aria-hidden="true" />
-            </DropdownMenuTrigger>
-            <DropdownMenuContent align="end">
-              {deployed && (
-                <DropdownMenuItem
-                  disabled={toggling}
-                  onClick={() => void toggleStopped()}
-                >
-                  {app.status === SUB_APP_STATUS.STOPPED ? (
-                    <PlayIcon aria-hidden="true" />
-                  ) : (
-                    <PauseIcon aria-hidden="true" />
-                  )}
-                  {app.status === SUB_APP_STATUS.STOPPED ? "启用" : "停用"}
-                </DropdownMenuItem>
-              )}
-              <DropdownMenuItem
-                variant="destructive"
-                onClick={() => setDeleteOpen(true)}
+              <AppIcon app={app} />
+              <span
+                className="max-w-16 truncate text-sm font-medium sm:max-w-36"
+                title={app.name}
               >
-                <Trash2Icon aria-hidden="true" />
-                删除应用
-              </DropdownMenuItem>
-            </DropdownMenuContent>
-          </DropdownMenu>
-        </HeaderActions>
-      )}
+                {app.name}
+              </span>
+              <ChevronsUpDownIcon
+                className="size-4 shrink-0 text-muted-foreground"
+                aria-hidden="true"
+              />
+            </PopoverTrigger>
+            <PopoverContent
+              align="end"
+              className="max-h-[min(26rem,var(--available-height))] max-w-[calc(100vw-2rem)]"
+            >
+              <AppChoices
+                current={app.id}
+                suffix={suffix}
+                onSelect={() => setSwitching(false)}
+              />
+            </PopoverContent>
+          </Popover>
+        )}
+        {app && tab !== "configure" && (
+          <>
+            {accessAction}
+            <DropdownMenu>
+              <DropdownMenuTrigger
+                render={
+                  <Button
+                    type="button"
+                    size="icon-sm"
+                    variant="ghost"
+                    aria-label="更多操作"
+                  />
+                }
+              >
+                <MoreHorizontalIcon aria-hidden="true" />
+              </DropdownMenuTrigger>
+              <DropdownMenuContent align="end">
+                <DropdownMenuItem onClick={pickRelease}>
+                  <RocketIcon aria-hidden="true" />
+                  {app.catalogReleaseId ? "配置部署" : "上传部署包"}
+                </DropdownMenuItem>
+                {deployed && (
+                  <DropdownMenuItem
+                    disabled={toggling}
+                    onClick={() => void toggleStopped()}
+                  >
+                    {app.status === SUB_APP_STATUS.STOPPED ? (
+                      <PlayIcon aria-hidden="true" />
+                    ) : (
+                      <PauseIcon aria-hidden="true" />
+                    )}
+                    {app.status === SUB_APP_STATUS.STOPPED ? "启用" : "停用"}
+                  </DropdownMenuItem>
+                )}
+                <DropdownMenuItem
+                  variant="destructive"
+                  onClick={() => setUninstall(app)}
+                >
+                  <Trash2Icon aria-hidden="true" />
+                  卸载应用
+                </DropdownMenuItem>
+              </DropdownMenuContent>
+            </DropdownMenu>
+          </>
+        )}
+      </HeaderActions>
 
-      <div className="min-h-0 flex-1 overflow-y-auto p-4 [scrollbar-gutter:stable]">
-        {error && !app ? (
-          <RegionError message={error} onRetry={() => void reload()} />
-        ) : !app || (loading && !app) ? (
-          <div className="flex flex-col gap-4">
+      <div
+        key={appId + activeNavId + tab}
+        className="mx-auto min-h-0 w-full max-w-7xl flex-1 overflow-y-auto p-4 sm:p-6"
+      >
+        {error && <RegionError message={error} onRetry={() => void reload()} />}
+        {loading && !app ? (
+          <div
+            role="status"
+            aria-label="正在加载应用"
+            className="flex flex-col gap-4"
+          >
             <Skeleton className="h-24 w-full" />
             <Skeleton className="h-64 w-full" />
           </div>
@@ -339,37 +426,24 @@ export function AppDetailLayout() {
         )}
       </div>
 
-      {app && (
+      {app && deployOpen && (
         <DeploySourceDialog
           appId={app.id}
+          nextVersion={app.nextReleaseVersion}
+          onUploaded={reload}
           open={deployOpen}
-          initialTab={deployTab}
           onOpenChange={setDeployOpen}
         />
       )}
 
-      <AlertDialog open={deleteOpen} onOpenChange={setDeleteOpen}>
-        <AlertDialogContent>
-          <AlertDialogHeader>
-            <AlertDialogTitle>删除「{app?.name}」？</AlertDialogTitle>
-            <AlertDialogDescription>
-              应用的
-              release、配置版本、部署记录和事件都会删除，子域名随即失效，无法恢复。
-              {app?.runtime === SUB_APP_RUNTIME.DENO &&
-                " 容器和托管 SQLite 数据一并删除；自有 Postgres 中的数据不受影响。"}
-            </AlertDialogDescription>
-          </AlertDialogHeader>
-          <AlertDialogFooter>
-            <AlertDialogCancel>取消</AlertDialogCancel>
-            <AlertDialogAction
-              variant="destructive"
-              onClick={() => void remove()}
-            >
-              删除
-            </AlertDialogAction>
-          </AlertDialogFooter>
-        </AlertDialogContent>
-      </AlertDialog>
+      <UninstallAppDialog
+        app={uninstall}
+        onClose={() => setUninstall(null)}
+        onSettled={(removed) => {
+          if (removed) navigate("/apps", { replace: true })
+          else return reload()
+        }}
+      />
     </div>
   )
 }

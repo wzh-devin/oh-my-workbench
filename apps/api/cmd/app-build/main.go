@@ -7,6 +7,7 @@ import (
 	"bytes"
 	"crypto/rand"
 	"crypto/sha256"
+	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"flag"
@@ -21,6 +22,7 @@ import (
 	"runtime"
 	"strings"
 
+	"github.com/devin/oh-my-workbench/api/internal/deployer/protocol"
 	"github.com/devin/oh-my-workbench/api/internal/domain/subapp"
 	strict_json "sigs.k8s.io/json"
 )
@@ -31,7 +33,44 @@ func main() {
 	registry := flag.String("registry", "omw.local/system", "registry and repository prefix")
 	expected := flag.String("id", "", "required system application ID")
 	packageURL := flag.String("package-url", "", "HTTPS download URL for an optional single-app catalog")
+	check := flag.String("check", "", "run this check in a fresh sandbox before image assembly")
+	image := flag.String("check-image", "", "approved tool image for -check")
+	settings := flag.String("check-environment", "", "JSON file with image, cpuMilli, memoryMiB, offline and env for -check")
+	socket := flag.String("deployer-socket", os.Getenv("DEPLOYER_SOCKET"), "private sandbox runtime socket")
+	listen := flag.String("listen", "", "private Unix socket for manual builds")
+	projects := flag.String("projects", "", "restrict local builds to this directory tree")
+	local := flag.Bool("local", false, "allow explicitly selected local projects on this node")
+	ids := flag.String("apps", "", "comma-separated allowed application IDs")
+	hosts := flag.String("git-hosts", "github.com,gitlab.com", "approved Git hosts")
+	repos := flag.String("repositories", "", "approved image repositories")
 	flag.Parse()
+	if *listen != "" {
+		if err := serveBuilder(*listen, *projects, *ids, *hosts, *repos, *local); err != nil {
+			log.Fatal(err)
+		}
+		return
+	}
+	if (*check != "" && !filepath.IsAbs(*socket)) || ((*image != "" || *settings != "") && *check == "") {
+		log.Fatal("沙箱检查需要 -check 和绝对路径的 -deployer-socket 或 DEPLOYER_SOCKET")
+	}
+	checks := buildCheck{socket: *socket, command: *check, environment: protocol.Environment{Image: *image}}
+	if *settings != "" {
+		if *image != "" {
+			log.Fatal("-check-environment 与 -check-image 只能指定其一")
+		}
+		file, err := os.Open(*settings)
+		if err != nil {
+			log.Fatal(err)
+		}
+		err = protocol.Decode(file, &checks.environment)
+		file.Close()
+		if err != nil {
+			log.Fatal(err)
+		}
+		if err := checks.environment.Validate(); err != nil {
+			log.Fatal(err)
+		}
+	}
 	if *packageURL != "" {
 		u, err := url.Parse(*packageURL)
 		if err != nil || u.Scheme != "https" || u.Hostname() == "" || u.User != nil || u.Fragment != "" {
@@ -41,7 +80,7 @@ func main() {
 	if flag.NArg() != 1 || *out == "" {
 		log.Fatal("app-build -out <directory> [-registry <prefix>] [-id <id>] [-package-url <https-url>] <project>")
 	}
-	if err := build(flag.Arg(0), *out, *registry, *expected, *packageURL); err != nil {
+	if err := build(flag.Arg(0), *out, *registry, *expected, *packageURL, checks); err != nil {
 		log.Fatal(err)
 	}
 }
@@ -55,7 +94,7 @@ func excluded(name string) bool {
 	return strings.HasPrefix(name, ".env.") || strings.HasSuffix(name, ".key") || strings.HasSuffix(name, ".pem")
 }
 
-// projectPath resolves both build paths from the project root, including symlink targets.
+// projectPath resolves project files and build paths from the project root, including symlink targets.
 func projectPath(root, name string) (string, error) {
 	if !filepath.IsLocal(name) {
 		return "", errors.New("构建路径必须相对于应用根目录")
@@ -177,8 +216,63 @@ func actions(image, path string) (result []subapp.ActionDecl, err error) {
 	return result, nil
 }
 
+// readProjectFile applies the build exclusions and confines each read to the project root.
+func readProjectFile(root, name string, limit int64) ([]byte, error) {
+	resolved, err := projectPath(root, name)
+	if err != nil {
+		return nil, err
+	}
+	relative, err := filepath.Rel(root, resolved)
+	if err != nil {
+		return nil, err
+	}
+	dir, err := os.OpenRoot(root)
+	if err != nil {
+		return nil, err
+	}
+	defer dir.Close()
+	info, err := dir.Stat(relative)
+	if err != nil {
+		return nil, err
+	}
+	if !info.Mode().IsRegular() {
+		return nil, fmt.Errorf("%s 必须是常规文件", name)
+	}
+	file, err := dir.Open(relative)
+	if err != nil {
+		return nil, err
+	}
+	defer file.Close()
+	raw, err := io.ReadAll(io.LimitReader(file, limit+1))
+	if err != nil {
+		return nil, err
+	}
+	if int64(len(raw)) > limit {
+		return nil, fmt.Errorf("%s 超出 %d 字节限制", name, limit)
+	}
+	return raw, nil
+}
+
+// readProject freezes local icons into the same release metadata for preview and build.
+func readProject(root string) (subapp.Project, error) {
+	raw, err := readProjectFile(root, "omw.json", subapp.MaxManifestBytes)
+	if err != nil {
+		return subapp.Project{}, err
+	}
+	project, err := subapp.ParseProject(raw)
+	if err != nil || !strings.HasSuffix(project.Icon, ".png") {
+		return project, err
+	}
+	data, err := readProjectFile(root, project.Icon, subapp.MaxIconBytes)
+	if err != nil {
+		return project, fmt.Errorf("读取应用图标失败：%w", err)
+	}
+	project.Icon = subapp.IconPNGPrefix + base64.StdEncoding.EncodeToString(data)
+	return project, nil
+}
+
 // build validates the source contract, builds one Linux image and publishes the bundle metadata last.
-func build(dir, out, registry, expected, packageURL string) error {
+func build(dir, out, registry, expected, packageURL string, check buildCheck) error {
 	abs, err := filepath.Abs(dir)
 	if err != nil {
 		return err
@@ -187,27 +281,7 @@ func build(dir, out, registry, expected, packageURL string) error {
 	if err != nil {
 		return err
 	}
-	config, err := projectPath(root, "omw.json")
-	if err != nil {
-		return err
-	}
-	info, err := os.Stat(config)
-	if err != nil {
-		return err
-	}
-	if !info.Mode().IsRegular() {
-		return errors.New("omw.json 必须是常规文件")
-	}
-	inputConfig, err := os.Open(config)
-	if err != nil {
-		return err
-	}
-	defer inputConfig.Close()
-	raw, err := io.ReadAll(io.LimitReader(inputConfig, 1<<20+1))
-	if err != nil {
-		return err
-	}
-	p, err := subapp.ParseProject(raw)
+	p, err := readProject(root)
 	if err != nil {
 		return err
 	}
@@ -225,7 +299,7 @@ func build(dir, out, registry, expected, packageURL string) error {
 	if err != nil {
 		return err
 	}
-	info, err = os.Stat(dockerfile)
+	info, err := os.Stat(dockerfile)
 	if err != nil {
 		return err
 	}
@@ -238,10 +312,10 @@ func build(dir, out, registry, expected, packageURL string) error {
 	if err != nil {
 		return err
 	}
-	if err = buildImage(context, dockerfile, repo, &manifest); err != nil {
+	if err = buildImage(context, dockerfile, repo, &manifest, check); err != nil {
 		return err
 	}
-	raw, err = json.Marshal(manifest)
+	raw, err := json.Marshal(manifest)
 	if err != nil {
 		return err
 	}
@@ -255,8 +329,8 @@ func build(dir, out, registry, expected, packageURL string) error {
 	return nil
 }
 
-// buildImage pins the image and imports its optional actions before the release is validated.
-func buildImage(context, dockerfile, repo string, manifest *subapp.Manifest) error {
+// buildImage pins the image and imports only a single source of actions before the release is validated.
+func buildImage(context, dockerfile, repo string, manifest *subapp.Manifest, check buildCheck) error {
 	api := manifest.Components.API
 	tag := api.Image
 	temp, err := os.MkdirTemp("", "omw-build-")
@@ -266,6 +340,11 @@ func buildImage(context, dockerfile, repo string, manifest *subapp.Manifest) err
 	defer os.RemoveAll(temp)
 	if err = stage(context, temp); err != nil {
 		return err
+	}
+	if check.command != "" {
+		if err := check.run(temp); err != nil {
+			return err
+		}
 	}
 	input, err := os.Open(dockerfile)
 	if err != nil {
@@ -297,7 +376,7 @@ func buildImage(context, dockerfile, repo string, manifest *subapp.Manifest) err
 	if api.Image == tag {
 		return errors.New("缺少本机镜像摘要")
 	}
-	// Keep one tag per digest for rollback instead of accumulating a tag on every dev restart.
+	// Keep a single rollback tag per digest across repeated builds.
 	stable := repo + ":sha256-" + strings.TrimPrefix(api.Image, repo+"@sha256:")
 	if err = exec.Command("docker", "image", "tag", tag, stable).Run(); err != nil {
 		return err
@@ -305,7 +384,11 @@ func buildImage(context, dockerfile, repo string, manifest *subapp.Manifest) err
 	if err = exec.Command("docker", "image", "rm", tag).Run(); err != nil {
 		return err
 	}
-	if path, ok := image.Config.Labels[subapp.ActionManifestLabel]; ok {
+	// An image label describes implementations. Only the application project can opt into scoped access.
+	if path, ok := image.Config.Labels[subapp.ActionManifestLabel]; ok && len(manifest.Scopes) > 0 {
+		if len(manifest.Actions) > 0 {
+			return errors.New("omw.json 与镜像不能同时提供 actions 声明")
+		}
 		manifest.Actions, err = actions(api.Image, path)
 		if err != nil {
 			return err
@@ -314,7 +397,7 @@ func buildImage(context, dockerfile, repo string, manifest *subapp.Manifest) err
 	return nil
 }
 
-// publish preserves the installation identity and derives release versions from the immutable package.
+// publish preserves the system bundle identity and derives release versions from the immutable package.
 func publish(out string, p subapp.Project, raw []byte, packageURL string) error {
 	var buf bytes.Buffer
 	writer := zip.NewWriter(&buf)
@@ -343,7 +426,7 @@ func publish(out string, p subapp.Project, raw []byte, packageURL string) error 
 	} else if err != nil {
 		return err
 	} else if json.Unmarshal(previous, &meta) != nil || meta.Installation <= 0 {
-		return errors.New("无效的系统应用安装编号")
+		return errors.New("无效的系统应用制品编号")
 	}
 	meta.SHA256 = fmt.Sprintf("%x", sha256.Sum256(buf.Bytes()))
 	meta.Version = meta.SHA256[:16]
@@ -359,6 +442,9 @@ func publish(out string, p subapp.Project, raw []byte, packageURL string) error 
 	}
 	if packageURL != "" {
 		item := map[string]string{"id": p.ID, "name": p.Name, "summary": p.Description, "url": packageURL, "version": meta.Version, "sha256": meta.SHA256}
+		if p.Icon != "" {
+			item["icon"] = p.Icon
+		}
 		catalog, err := json.Marshal(map[string]any{"schemaVersion": subapp.SchemaVersion, "items": []map[string]string{item}})
 		if err != nil {
 			return err

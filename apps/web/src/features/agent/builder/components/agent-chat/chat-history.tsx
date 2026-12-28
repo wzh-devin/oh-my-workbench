@@ -1,5 +1,6 @@
 "use client"
 
+import { useViewMotion } from "@workbench/ui/use-view-motion"
 import { useRef, useState, type RefCallback } from "react"
 
 import {
@@ -218,6 +219,7 @@ export function ChatHistory({
 }) {
   const [open, setOpen] = useState(false)
   const [tab, setTab] = useState(THREAD_TABS[0].id)
+  const historyPanel = useViewMotion(tab)
   const [confirmOpen, setConfirmOpen] = useState(false)
   /** Kept after the confirm closes, so its copy holds through the exit. */
   const [doomed, setDoomed] = useState<ThreadRecord | null>(null)
@@ -376,6 +378,7 @@ export function ChatHistory({
             return (
               // A leaving panel is hidden at once, so a switch never stacks two lists.
               <TabsContent
+                ref={tab === item.id ? historyPanel : undefined}
                 key={item.id}
                 value={item.id}
                 className="scrollbar min-h-0 flex-1 overflow-y-auto data-ending-style:hidden"

@@ -7,6 +7,8 @@
   "properties": {
     "schemaVersion": {"const": 1},
     "name": {"type": "string", "minLength": 1, "maxLength": 60},
+    "description": {"type": "string", "maxLength": 200},
+    "icon": {"$ref": "#/$defs/icon"},
     "navigation": {
       "type": "object", "additionalProperties": false, "required": ["path"],
       "properties": {"path": {"$ref": "#/$defs/path"}}
@@ -61,9 +63,20 @@
         "idleMinutes": {"type": "integer", "minimum": 0, "maximum": 1440, "default": 0}
       }
     },
+    "scopes": {
+      "type": "array", "maxItems": 100,
+      "items": {
+        "type": "object", "additionalProperties": false, "required": ["name", "title"],
+        "properties": {
+          "name": {"$ref": "action.schema.json#/properties/mode"},
+          "title": {"type": "string", "minLength": 1},
+          "description": {"type": "string"}
+        }
+      }
+    },
     "actions": {"type": "array", "maxItems": 100, "items": {"$ref": "action.schema.json"}},
     "uses": {
-      "type": "array",
+      "type": "array", "maxItems": 100,
       "items": {
         "type": "object", "additionalProperties": false, "required": ["appId", "mode", "reason"],
         "properties": {
@@ -84,11 +97,20 @@
   "else": {
     "properties": {
       "env": {"items": {"properties": {"stage": {"const": "build"}}}},
-      "egress": {"maxItems": 0}, "actions": {"maxItems": 0}, "uses": {"maxItems": 0},
+      "egress": {"maxItems": 0}, "scopes": {"maxItems": 0}, "actions": {"maxItems": 0}, "uses": {"maxItems": 0},
       "resources": {"maxProperties": 0}
     }
   },
   "$defs": {
+    "lucideIcon": {
+      "enum": ["lucide:notebook-pen", "lucide:list-checks", "lucide:list-todo", "lucide:calendar", "lucide:clock", "lucide:folder", "lucide:files", "lucide:mail", "lucide:book-open", "lucide:database", "lucide:globe", "lucide:chart-column", "lucide:terminal", "lucide:code", "lucide:bot", "lucide:image", "lucide:music", "lucide:message-square", "lucide:settings", "lucide:star"]
+    },
+    "icon": {
+      "oneOf": [
+        {"$ref": "#/$defs/lucideIcon"},
+        {"type": "string", "maxLength": 43714, "pattern": "^data:image/png;base64,[A-Za-z0-9+/]+={0,2}$"}
+      ]
+    },
     "path": {"type": "string", "pattern": "^/(?!/|__(omw|actions)(/|$))[^%?#\\\\\\s]*$"},
     "relative": {"type": "string", "pattern": "^(?!/)(?!.*(?:^|/)\\.{1,2}(?:/|$))[^%?#:\\\\]+$"}
   }

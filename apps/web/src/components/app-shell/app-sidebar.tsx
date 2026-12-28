@@ -1,37 +1,48 @@
 "use client"
 
+import { useTaskCapabilities } from "@/features/workbench/model/tasks"
+import { saveSidebarAppOrder, useMarket } from "@/features/subapps/model/market"
 import { useState, type ReactNode } from "react"
 
 import {
   Sidebar,
   SidebarContent,
   SidebarFooter,
+  SidebarGroup,
   SidebarHeader,
+  SidebarSeparator,
   useSidebar,
 } from "@/components/ui/sidebar"
 import { Logo } from "@/components/shared/logo"
 
-import { type NavItem } from "./data"
+import { NAV_ITEMS, type NavItem } from "./data"
 import { NavMain } from "./nav-main"
 import { NavUser } from "./nav-user"
 import { NotificationsPopover } from "./notifications-popover"
 
-// ── App Sidebar ──
+const visibleItems = NAV_ITEMS.filter((item) => !item.hidden)
+const mainItems = visibleItems.filter((item) => !item.footer)
+const footerItems = visibleItems.filter((item) => item.footer)
 
 interface AppSidebarProps {
-  items: NavItem[]
+  subApps: NavItem[]
   activeNav: string
   /** Inner sidebar content, shown in the mobile drawer beside the nav icons */
   innerContent?: ReactNode
+  /** 没有工作台顶栏时，在用户菜单上方放置页面操作。 */
+  footerActions?: ReactNode
 }
 
-/** 仅为已启用的业务看板挂载通知查询。 */
+/** 桌面侧栏和移动抽屉共用固定的主导航与底部操作，子应用独立滚动。 */
 export function AppSidebar({
-  items,
+  subApps,
   activeNav,
   innerContent,
+  footerActions,
 }: AppSidebarProps) {
   const { isMobile, openMobile } = useSidebar()
+  const { hasActivity } = useMarket()
+  const { activity } = useTaskCapabilities()
 
   // A tap on a rail item can close the drawer and change the route at once,
   // and the new section's panel may be empty. The drawer keeps the panel it
@@ -54,18 +65,30 @@ export function AppSidebar({
             <Logo />
           </SidebarHeader>
 
-          <SidebarContent className="flex-row md:flex-col">
-            <NavMain
-              items={items.filter((item) => !item.hidden)}
-              activeNav={activeNav}
-            />
+          <SidebarGroup>
+            <NavMain label="主导航" items={mainItems} activeNav={activeNav} />
+          </SidebarGroup>
+
+          {subApps.length > 0 && (
+            <SidebarSeparator className="mx-3 data-horizontal:w-auto" />
+          )}
+          <SidebarContent>
+            {subApps.length > 0 && (
+              <SidebarGroup>
+                <NavMain
+                  label="子应用"
+                  items={subApps}
+                  activeNav={activeNav}
+                  onReorder={saveSidebarAppOrder}
+                />
+              </SidebarGroup>
+            )}
           </SidebarContent>
 
-          {/* Notifications sit just above the user, as in app-shell-3. */}
           <SidebarFooter>
-            {items.some((item) => item.id === "dashboard") && (
-              <NotificationsPopover />
-            )}
+            {footerActions}
+            <NavMain label="系统" items={footerItems} activeNav={activeNav} />
+            {(hasActivity || activity) && <NotificationsPopover />}
             <NavUser />
           </SidebarFooter>
         </nav>

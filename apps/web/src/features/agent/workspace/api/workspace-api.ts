@@ -1,6 +1,39 @@
 import { z } from "zod"
 import { JOB_STATUS, SERVICE_ACTION } from "@workbench/agent-tools/enums"
 
+export const environmentSchema = z.object({
+  image: z.string().optional(),
+  env: z.record(z.string(), z.string()).optional(),
+  memoryMiB: z.number().int().optional(),
+  cpuMilli: z.number().int().optional(),
+  offline: z.boolean().optional(),
+})
+export const profileSchema = z.object({
+  id: z.string().min(1),
+  name: z.string(),
+  enabled: z.boolean(),
+  version: z.number().int().positive(),
+  environment: environmentSchema,
+  updatedAt: z.string(),
+})
+export type SandboxProfile = z.infer<typeof profileSchema>
+export const imageGrantSchema = z.object({
+  name: z.string(),
+  digest: z.string(),
+  description: z.string().optional(),
+})
+export type ImageGrant = z.infer<typeof imageGrantSchema>
+
+const settingsSchema = z.object({
+  profiles: z.array(profileSchema).default([]),
+  version: z.number().int().positive(),
+  images: z.array(z.string()).min(1),
+  managed: z.array(imageGrantSchema).default([]),
+  active: z.string().optional(),
+  environment: environmentSchema,
+})
+export type SandboxSettings = z.infer<typeof settingsSchema>
+
 const workspaceSummarySchema = z.object({
   id: z.string().min(1),
   name: z.string(),
@@ -59,7 +92,8 @@ export type WorkspaceServiceAction =
 const servicesPath = (workspaceId: string) =>
   `/workspaces/${encodeURIComponent(workspaceId)}/services`
 
-async function request<T>(
+/** Request a session-scoped Agent resource and validate its success envelope. */
+export async function request<T>(
   path: string,
   schema: z.ZodType<T>,
   signal?: AbortSignal,
@@ -89,6 +123,31 @@ async function request<T>(
 
 /** 工作区元数据与独立文件面（workspace-storage）前端请求封装。 */
 export const workspaceApi = {
+  /** Reads current node grants without acquiring a lease. */
+  environment: (id: string, signal: AbortSignal) =>
+    request(
+      `/workspaces/${encodeURIComponent(id)}/environment`,
+      settingsSchema,
+      signal
+    ),
+  /** Saves a versioned launch profile and optionally stops the selected instance. */
+  saveEnvironment: (
+    id: string,
+    version: number,
+    environment: SandboxSettings["environment"],
+    stop?: string
+  ) =>
+    request(
+      `/workspaces/${encodeURIComponent(id)}/environment`,
+      z.object({ ok: z.boolean() }),
+      undefined,
+      {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ version, environment, stop }),
+      }
+    ),
+
   list: async (signal?: AbortSignal, archived = false) => {
     const query = archived ? "?archived=true" : ""
     const data = await request(

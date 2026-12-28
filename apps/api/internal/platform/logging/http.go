@@ -103,9 +103,13 @@ func HTTP() gin.HandlerFunc {
 		}
 		writer := &responseCapture{ResponseWriter: c.Writer}
 		c.Writer = writer
-		// The one-use app code appears in a response URL and again in a callback query.
-		sensitiveRoute := c.Request.URL.Path == "/__omw/callback" || c.Request.URL.Path == "/api/sub-apps/authorize" ||
-			c.Request.URL.Path == "/api/notes" || strings.HasPrefix(c.Request.URL.Path, "/api/notes/")
+		// Callback codes, passkey challenges and application proofs must stay out of logs.
+		path := c.Request.URL.Path
+		sensitiveRoute := path == "/__omw/callback" || path == "/api/sub-apps/authorize" ||
+			strings.HasPrefix(path, "/api/auth/sso/") ||
+			strings.HasPrefix(path, "/api/account/security/sso/") ||
+			strings.HasPrefix(path, "/api/account/security/passkeys/") ||
+			strings.HasPrefix(path, "/api/account/security/verify/")
 		var query any = map[string]any{"omitted": "size_limit"}
 		if sensitiveRoute {
 			query = map[string]any{"omitted": "sensitive_route"}

@@ -50,8 +50,14 @@ const sandbox =
 const api = resolve(root, "apps/api")
 const bin = resolve(api, "bin")
 const managed = systemApps || sandbox
+const builderApps = (env.DEV_SYSTEM_APP_IDS ?? config.DEV_SYSTEM_APP_IDS ?? "")
+  .split(",")
+  .map((id) => id.trim())
+  .filter(Boolean)
+  .join(",")
 const programs = managed ? ["server", "deployer"] : ["server"]
-if (systemApps) programs.push("app-build")
+// Compile the worker itself only. No application code runs until an authenticated build request.
+if (systemApps && builderApps) programs.push("app-build")
 if (process.argv.includes("--prebuilt")) {
   for (const name of programs) {
     if (!existsSync(resolve(bin, name)))
@@ -86,9 +92,24 @@ if (managed) {
     worker.OMW_HOME_HOST = home
     worker.SANDBOX_NETWORK =
       env.SANDBOX_NETWORK ?? config.SANDBOX_NETWORK ?? "sandbox-net"
+    const presets = [
+      "omw-sandbox:workspace",
+      "omw-sandbox:latest",
+      "omw-sandbox:toolchain",
+    ]
     worker.SANDBOX_IMAGE =
-      env.SANDBOX_IMAGE ?? config.SANDBOX_IMAGE ?? "omw-sandbox-daemon:latest"
-    worker.SANDBOX_PUBLISH_LOOPBACK = "true"
+      env.SANDBOX_IMAGE ?? config.SANDBOX_IMAGE ?? presets[0]
+    // Only advertise built presets. Other local tags still require explicit registration.
+    if (presets.includes(worker.SANDBOX_IMAGE)) {
+      const localImages = execFileSync(
+        "docker",
+        ["image", "ls", "--format", "{{.Repository}}:{{.Tag}}", "omw-sandbox"],
+        { encoding: "utf8" }
+      ).split("\n")
+      worker.SANDBOX_PRESET_IMAGES = presets
+        .filter((name) => localImages.includes(name))
+        .join(" ")
+    }
     const networks = execFileSync(
       "docker",
       ["network", "ls", "--format", "{{.Name}}"],
@@ -102,7 +123,13 @@ if (managed) {
       })
   }
   if (systemApps) {
-    const repositories = prepareSystemApps(state)
+    const repositories = prepareSystemApps(
+      state,
+      builderApps,
+      env.DEV_SYSTEM_IMAGE_REPOSITORIES ??
+        config.DEV_SYSTEM_IMAGE_REPOSITORIES ??
+        ""
+    )
     // The host API and its worker share a private Unix socket outside the container namespace.
     env.SYSTEM_APP_ROOT = resolve(state, "bundles")
     worker.RELEASE_ROOT = resolve(
@@ -111,7 +138,9 @@ if (managed) {
       env.SUB_APP_ROOT ?? config.SUB_APP_ROOT ?? "data/sub-apps",
       "releases"
     )
-    env.SUB_APP_ENVOY_BIND = "10.254.184.2"
+    env.SUB_APP_CONTROL_ADDRESS = "host.docker.internal"
+    env.SUB_APP_ACTION_HOST ??= config.SUB_APP_ACTION_HOST || "127.0.0.1"
+    env.SUB_APP_ROUTE_DIR = resolve(state, "traefik")
     env.SUB_APP_IMAGE_REPOSITORIES = [
       ...new Set([
         ...repositories,
@@ -124,6 +153,27 @@ if (managed) {
           .filter(Boolean),
       ]),
     ].join(",")
+    if (builderApps) {
+      env.SUB_APP_BUILDER_APPS = builderApps
+      env.SUB_APP_BUILDER_SOCKET = resolve(state, "builder.sock")
+      run(
+        resolve(bin, "app-build"),
+        [
+          "-listen",
+          env.SUB_APP_BUILDER_SOCKET,
+          "-local",
+          "-apps",
+          builderApps,
+          "-repositories",
+          repositories.join(","),
+          "-git-hosts",
+          env.SUB_APP_GIT_HOSTS ??
+            config.SUB_APP_GIT_HOSTS ??
+            "github.com,gitlab.com",
+        ],
+        { PATH: env.PATH, HOME: env.HOME }
+      )
+    }
     env.SUB_APP_DOMAIN ??= config.SUB_APP_DOMAIN || "apps.localhost:19091"
     env.WORKBENCH_ORIGIN ??= config.WORKBENCH_ORIGIN || "http://localhost:3000"
     env.COOKIE_SECURE ??= config.COOKIE_SECURE || "false"

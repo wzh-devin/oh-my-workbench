@@ -1,3 +1,4 @@
+import { useAuth } from "@/features/auth/hooks/auth-context"
 import { useEffect, useRef, useState } from "react"
 import { z } from "zod"
 import { toast } from "sonner"
@@ -11,6 +12,7 @@ import {
 import { notifyResourceChange } from "@/lib/requests/invalidation"
 /** 全局通知独立分页，已读偏好参与服务器计数，追加页绑定同一快照。 */
 export const useNotifications = (open: boolean) => {
+  const { refresh } = useAuth()
   const { data } = useWorkbench()
   const kinds = Object.entries(data.preferences.notifications)
     .filter(([, enabled]) => enabled)
@@ -41,6 +43,7 @@ export const useNotifications = (open: boolean) => {
     extra.base === feed.data
       ? [...feed.data.records, ...extra.records]
       : feed.data.records
+  /** Load the next authenticated page for this snapshot. */
   const loadMore = async () => {
     if (pending.current || feed.status !== "ready") return
     const base = feed.data,
@@ -53,6 +56,7 @@ export const useNotifications = (open: boolean) => {
         "/notifications/page",
         notificationPageSchema,
         controller.signal,
+        refresh,
         { ...body, pageNum: page }
       )
       if (!controller.signal.aborted)
@@ -76,6 +80,7 @@ export const useNotifications = (open: boolean) => {
       setLoadingMore(false)
     }
   }
+  /** Mark visible notification channels as read. */
   const readAll = async () => {
     const controller = new AbortController()
     try {
@@ -83,6 +88,7 @@ export const useNotifications = (open: boolean) => {
         "/notifications/readAll",
         z.null(),
         controller.signal,
+        refresh,
         { kinds }
       )
       feed.reload()

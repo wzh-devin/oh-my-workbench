@@ -2,16 +2,17 @@
 package subapp
 
 import (
+	"encoding/json"
 	"time"
 
-	"github.com/devin/oh-my-workbench/api/internal/domain/appaction"
 	subapp_domain "github.com/devin/oh-my-workbench/api/internal/domain/subapp"
 )
 
 // GatewayResponse describes where apps are served.
 type GatewayResponse struct {
-	Enabled bool   `json:"enabled"`
-	Domain  string `json:"domain"`
+	BuilderApps []string `json:"builderApps,omitempty"`
+	Enabled     bool     `json:"enabled"`
+	Domain      string   `json:"domain"`
 }
 
 // AppListResponse is the apps page.
@@ -20,27 +21,54 @@ type AppListResponse struct {
 	Items   []AppSummaryResponse `json:"items"`
 }
 
+// RuntimeLogsResponse carries the current deployment's sanitized output and any collection limitation.
+type RuntimeLogsResponse struct {
+	Lines        []subapp_domain.LogLine `json:"lines"`
+	DeploymentID int64                   `json:"deploymentId,string,omitempty"`
+	Notice       string                  `json:"notice,omitempty"`
+}
+
+// MonitorResponse pairs current deployment states with 24 consecutive hours ending at GeneratedAt.
+type MonitorResponse struct {
+	AppListResponse
+	GeneratedAt time.Time               `json:"generatedAt"`
+	Hours       map[int64][]CheckCounts `json:"hours"`
+}
+
+// CheckCounts distinguishes a missing sample from a failed check.
+type CheckCounts struct {
+	Total  int64 `json:"total"`
+	Passed int64 `json:"passed"`
+}
+
 // AppSummaryResponse is one row of the apps page.
 type AppSummaryResponse struct {
-	ID             int64                      `json:"id,string"`
-	Slug           string                     `json:"slug"`
-	Name           string                     `json:"name"`
-	Summary        string                     `json:"summary"`
-	Runtime        string                     `json:"runtime"`
-	Status         string                     `json:"status"`
-	URL            string                     `json:"url"`
-	LiveRelease    int                        `json:"liveRelease"`
-	LiveConfig     int                        `json:"liveConfig"`
-	PendingRelease int                        `json:"pendingRelease"`
-	Availability   *float64                   `json:"availability"`
-	Requests24h    int64                      `json:"requests24h"`
-	LastDeployment *DeploymentSummaryResponse `json:"lastDeployment"`
-	Version        int                        `json:"version"`
-	UpdatedAt      time.Time                  `json:"updatedAt"`
+	LiveVersion      string                     `json:"liveVersion"`
+	PendingVersion   string                     `json:"pendingVersion"`
+	Icon             string                     `json:"icon,omitempty"`
+	ActiveBuildPhase string                     `json:"activeBuildPhase,omitempty"`
+	System           bool                       `json:"system,omitempty"`
+	ID               int64                      `json:"id,string"`
+	Slug             string                     `json:"slug"`
+	Name             string                     `json:"name"`
+	Summary          string                     `json:"summary"`
+	Status           string                     `json:"status"`
+	URL              string                     `json:"url"`
+	LiveRelease      int                        `json:"liveRelease"`
+	LiveConfig       int                        `json:"liveConfig"`
+	PendingRelease   int                        `json:"pendingRelease"`
+	Availability     *float64                   `json:"availability"`
+	Requests24h      int64                      `json:"requests24h"`
+	LastCheckedAt    *time.Time                 `json:"lastCheckedAt"`
+	StatusDetail     string                     `json:"statusDetail"`
+	LastDeployment   *DeploymentSummaryResponse `json:"lastDeployment"`
+	Version          int                        `json:"version"`
+	UpdatedAt        time.Time                  `json:"updatedAt"`
 }
 
 // DeploymentSummaryResponse is the latest deployment on the apps page.
 type DeploymentSummaryResponse struct {
+	Phase     string    `json:"phase,omitempty"`
 	Number    int       `json:"number"`
 	Status    string    `json:"status"`
 	CreatedAt time.Time `json:"createdAt"`
@@ -48,6 +76,13 @@ type DeploymentSummaryResponse struct {
 
 // AppDetailResponse is the header shared by the app tabs.
 type AppDetailResponse struct {
+	NextReleaseVersion string          `json:"nextReleaseVersion"`
+	LiveReleaseID      int64           `json:"liveReleaseId,string,omitempty"`
+	BuildEnabled       bool            `json:"buildEnabled,omitempty"`
+	BuildSource        json.RawMessage `json:"buildSource,omitempty"`
+	LiveRevision       string          `json:"liveRevision,omitempty"`
+	Project            json.RawMessage `json:"project,omitempty"`
+	CatalogReleaseID   *int64          `json:"catalogReleaseId,string,omitempty"`
 	AppSummaryResponse
 	LiveDeploymentID int64                   `json:"liveDeploymentId,string"`
 	LiveManifest     *subapp_domain.Manifest `json:"liveManifest"`
@@ -56,7 +91,9 @@ type AppDetailResponse struct {
 
 // ReleaseResponse is one uploaded package.
 type ReleaseResponse struct {
-	WebDigest string `json:"webDigest,omitempty"`
+	Version    string          `json:"version"`
+	Provenance json.RawMessage `json:"provenance,omitempty"`
+	WebDigest  string          `json:"webDigest,omitempty"`
 	subapp_domain.ImagePin
 	ID        int64                  `json:"id,string"`
 	Number    int                    `json:"number"`
@@ -78,51 +115,56 @@ type EnvValueResponse struct {
 	HasValue bool   `json:"hasValue"`
 }
 
-// StorageResponse is the saved storage choice with the database address reduced to its host.
-type StorageResponse struct {
-	Kind         string `json:"kind"`
-	DatabaseHost string `json:"databaseHost"`
-}
-
-// ActionSettingResponse is a saved action switch.
-type ActionSettingResponse struct {
-	Mode    string           `json:"mode"`
-	Enabled bool             `json:"enabled"`
-	Effect  appaction.Effect `json:"effect"`
-}
-
 // ConfigResponse is one saved configuration version.
 type ConfigResponse struct {
-	ID        int64                   `json:"id,string"`
-	Number    int                     `json:"number"`
-	Env       []EnvValueResponse      `json:"env"`
-	Storage   StorageResponse         `json:"storage"`
-	Egress    []string                `json:"egress"`
-	Resources subapp_domain.Resources `json:"resources"`
-	Actions   []ActionSettingResponse `json:"actions"`
-	Live      bool                    `json:"live"`
-	CreatedAt time.Time               `json:"createdAt"`
+	Scopes    []string                 `json:"scopes"`
+	Uses      []subapp_domain.UseGrant `json:"uses"`
+	ReleaseID int64                    `json:"releaseId,string"`
+	ID        int64                    `json:"id,string"`
+	Number    int                      `json:"number"`
+	Env       []EnvValueResponse       `json:"env"`
+	Egress    []string                 `json:"egress"`
+	Resources subapp_domain.Resources  `json:"resources"`
+	Live      bool                     `json:"live"`
+	CreatedAt time.Time                `json:"createdAt"`
 }
 
-// DeployDraftResponse is what the wizard starts from.
+// DeployDraftResponse binds the editor to a registered release.
 type DeployDraftResponse struct {
-	Release ReleaseResponse  `json:"release"`
-	Base    *ConfigResponse  `json:"base"`
-	Live    *ReleaseResponse `json:"live"`
-	// RuntimeIssue says why this server cannot run the release's runtime; empty when it can.
-	RuntimeIssue string `json:"runtimeIssue"`
+	DraftSettings
+	LiveDeploymentID int64            `json:"liveDeploymentId,string"`
+	Release          ReleaseResponse  `json:"release"`
+	Live             *ReleaseResponse `json:"live"`
+}
+
+// BuildDraftResponse identifies a source snapshot before a release exists.
+type BuildDraftResponse struct {
+	DraftSettings
+	Revision string                 `json:"revision"`
+	Manifest subapp_domain.Manifest `json:"manifest"`
+	Reuse    bool                   `json:"reuse"`
+}
+
+// DraftSettings contains the editable baseline without exposing saved secrets.
+type DraftSettings struct {
+	AvailableUses []subapp_domain.UseGrant `json:"availableUses"`
+	Base          *ConfigResponse          `json:"base"`
+	Defaults      subapp_domain.Resources  `json:"defaults"`
+	RuntimeIssue  string                   `json:"runtimeIssue"`
 }
 
 // DeploymentStepResponse is one stage of a deployment.
 type DeploymentStepResponse struct {
-	Name     string `json:"name"`
-	Status   string `json:"status"`
-	Detail   string `json:"detail"`
-	Duration int64  `json:"durationMs"`
+	Console  []subapp_domain.LogLine `json:"console,omitempty"`
+	Name     string                  `json:"name"`
+	Status   string                  `json:"status"`
+	Detail   string                  `json:"detail"`
+	Duration int64                   `json:"durationMs"`
 }
 
 // DeploymentResponse is one row of the deployment history.
 type DeploymentResponse struct {
+	ReleaseVersion       string                   `json:"releaseVersion"`
 	PreviousDeploymentID *int64                   `json:"previousDeploymentId,string,omitempty"`
 	DesiredRouteVersion  string                   `json:"desiredRouteVersion,omitempty"`
 	Phase                string                   `json:"phase,omitempty"`
@@ -139,18 +181,6 @@ type DeploymentResponse struct {
 	DeployedBy           string                   `json:"deployedBy"`
 	CreatedAt            time.Time                `json:"createdAt"`
 	FinishedAt           *time.Time               `json:"finishedAt"`
-}
-
-// EnvPairResponse is one parsed .env line.
-type EnvPairResponse struct {
-	Key   string `json:"key"`
-	Value string `json:"value"`
-}
-
-// DatabaseTestResponse is a successful connection check.
-type DatabaseTestResponse struct {
-	ServerVersion string `json:"serverVersion"`
-	LatencyMs     int64  `json:"latencyMs"`
 }
 
 // HealthCheckResponse is one check result.
@@ -183,6 +213,7 @@ type HealthResponse struct {
 	ErrorRate     *float64                `json:"errorRate"`
 	AvgLatencyMs  *float64                `json:"avgLatencyMs"`
 	MaxLatencyMs  int                     `json:"maxLatencyMs"`
+	CheckCounts   CheckCounts             `json:"checkCounts"`
 	Checks        []HealthCheckResponse   `json:"checks"`
 	Traffic       []TrafficBucketResponse `json:"traffic"`
 	Events        []EventResponse         `json:"events"`
@@ -197,16 +228,22 @@ type EventResponse struct {
 	CreatedAt time.Time `json:"createdAt"`
 }
 
-// LogsResponse is the recent output of a server app's container.
-type LogsResponse struct {
-	State     string            `json:"state"`
-	StartedAt *time.Time        `json:"startedAt"`
-	Lines     []LogLineResponse `json:"lines"`
-}
-
-// LogLineResponse is one line of container output with secrets masked.
-type LogLineResponse struct {
-	Time   time.Time `json:"time"`
-	Stream string    `json:"stream"`
-	Text   string    `json:"text"`
+// MarketEntryResponse exposes the registered local page without disclosing executable actions.
+type MarketEntryResponse struct {
+	Summary         string            `json:"summary,omitempty"`
+	Icon            string            `json:"icon,omitempty"`
+	System          bool              `json:"system,omitempty"`
+	Deployment      string            `json:"deployment,omitempty"`
+	Capabilities    map[string]string `json:"capabilities,omitempty"`
+	ID              string            `json:"id"`
+	Name            string            `json:"name"`
+	Href            string            `json:"href"`
+	Enabled         bool              `json:"enabled"`
+	External        bool              `json:"external,omitempty"`
+	Installation    string            `json:"installation,omitempty"`
+	Version         string            `json:"version,omitempty"`
+	Digest          string            `json:"digest,omitempty"`
+	InstalledDigest string            `json:"installedDigest,omitempty"`
+	ReleaseID       string            `json:"releaseId,omitempty"`
+	Published       bool              `json:"published,omitempty"`
 }

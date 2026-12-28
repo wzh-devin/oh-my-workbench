@@ -1,17 +1,18 @@
 import {
   ACTION_EFFECT,
+  BUILD_PHASE,
+  CONTAINER_SOURCE,
+  ROLLOUT_PHASE,
+  type ContainerBuild,
   DEPLOYMENT_STATUS,
   ENV_STAGE,
   EVENT_KIND,
-  STORAGE_KIND,
-  SUB_APP_RUNTIME,
   SUB_APP_STATUS,
   type ActionEffect,
   type DeploymentStatus,
   type EnvStage,
   type EventKind,
   type Manifest,
-  type StorageKind,
   type SubAppStatus,
 } from "./types"
 
@@ -20,16 +21,18 @@ type BadgeVariant =
   | "destructive-light"
   | "warning-light"
   | "info-light"
-  | "secondary"
+  | "outline"
 
 export const APP_STATUS_META: Record<
   SubAppStatus,
   { label: string; variant: BadgeVariant }
 > = {
   [SUB_APP_STATUS.RUNNING]: { label: "运行中", variant: "success-light" },
-  [SUB_APP_STATUS.UNHEALTHY]: { label: "异常", variant: "destructive-light" },
+  [SUB_APP_STATUS.UNHEALTHY]: { label: "不可用", variant: "destructive-light" },
+  [SUB_APP_STATUS.UNKNOWN]: { label: "待确认", variant: "warning-light" },
+  [SUB_APP_STATUS.SLEEPING]: { label: "休眠中", variant: "info-light" },
   [SUB_APP_STATUS.FAILED]: { label: "部署失败", variant: "destructive-light" },
-  [SUB_APP_STATUS.STOPPED]: { label: "已停用", variant: "secondary" },
+  [SUB_APP_STATUS.STOPPED]: { label: "已停用", variant: "outline" },
   [SUB_APP_STATUS.DRAFT]: { label: "未部署", variant: "warning-light" },
 }
 
@@ -40,17 +43,11 @@ export const DEPLOYMENT_STATUS_META: Record<
   [DEPLOYMENT_STATUS.LIVE]: { label: "线上", variant: "success-light" },
   [DEPLOYMENT_STATUS.RUNNING]: { label: "部署中", variant: "info-light" },
   [DEPLOYMENT_STATUS.FAILED]: { label: "失败", variant: "destructive-light" },
-  [DEPLOYMENT_STATUS.SUPERSEDED]: { label: "已替换", variant: "secondary" },
-}
-
-export const RUNTIME_LABEL: Record<string, string> = {
-  [SUB_APP_RUNTIME.STATIC]: "静态",
-  [SUB_APP_RUNTIME.DENO]: "Deno",
+  [DEPLOYMENT_STATUS.SUPERSEDED]: { label: "已替换", variant: "outline" },
 }
 
 /** 组件角色决定入口，API 和 SSR 都由同一类 HTTP 服务承接。 */
 export function manifestLabel(manifest: Manifest) {
-  if (!manifest.components) return RUNTIME_LABEL[manifest.runtime]
   const { web, api } = manifest.components
   if (web && api) return "静态页面 + HTTP 服务"
   return web ? "静态页面" : "HTTP 服务"
@@ -61,38 +58,50 @@ export const STAGE_LABEL: Record<EnvStage, string> = {
   [ENV_STAGE.RUNTIME]: "运行期",
 }
 
-export const STORAGE_LABEL: Record<StorageKind, string> = {
-  [STORAGE_KIND.NONE]: "不使用存储",
-  [STORAGE_KIND.SQLITE]: "托管 SQLite",
-  [STORAGE_KIND.POSTGRES]: "自有 Postgres",
-}
-
 export const EVENT_KIND_LABEL: Record<EventKind, string> = {
   [EVENT_KIND.DEPLOY]: "部署",
-  [EVENT_KIND.RELEASE]: "Release",
+  [EVENT_KIND.RELEASE]: "制品",
   [EVENT_KIND.CONFIG]: "配置",
   [EVENT_KIND.HEALTH]: "健康检查",
   [EVENT_KIND.CONTROL]: "启停",
 }
 
-/** action 级别，顺序即严格程度，供“只能调严”的选择使用。 */
+/** 操作权限的展示名称。 */
 export const EFFECT_ORDER: {
   value: ActionEffect
   label: string
-  rank: number
 }[] = [
-  { value: ACTION_EFFECT.READ, label: "读", rank: 0 },
-  { value: ACTION_EFFECT.SENSITIVE, label: "敏感读", rank: 1 },
-  { value: ACTION_EFFECT.UPLOAD, label: "上传", rank: 2 },
-  { value: ACTION_EFFECT.WRITE, label: "写", rank: 2 },
-  { value: ACTION_EFFECT.DESTRUCTIVE, label: "删除级", rank: 3 },
+  { value: ACTION_EFFECT.READ, label: "读" },
+  { value: ACTION_EFFECT.SENSITIVE, label: "敏感读" },
+  { value: ACTION_EFFECT.UPLOAD, label: "上传" },
+  { value: ACTION_EFFECT.WRITE, label: "写" },
+  { value: ACTION_EFFECT.DESTRUCTIVE, label: "删除级" },
 ]
+
+/** Match the source-specific image operation in the status badge, history and build timeline. */
+export function buildPhaseLabel(job: ContainerBuild, phase = job.phase) {
+  if (phase === BUILD_PHASE.BUILDING)
+    return job.source.kind === CONTAINER_SOURCE.IMAGE ? "拉取镜像" : "构建镜像"
+  return phaseLabels[phase]
+}
+
+export const phaseLabels: Record<ContainerBuild["phase"], string> = {
+  [BUILD_PHASE.RESOLVING]: "解析来源",
+  [BUILD_PHASE.BUILDING]: "准备镜像",
+  [BUILD_PHASE.REGISTERING]: "登记版本",
+  [BUILD_PHASE.DEPLOYING]: "部署与健康检查",
+  [BUILD_PHASE.READY]: "待部署",
+  [BUILD_PHASE.REVIEW]: "待确认",
+  [BUILD_PHASE.LIVE]: "发布成功",
+  [BUILD_PHASE.UNCHANGED]: "版本相同",
+  [BUILD_PHASE.FAILED]: "失败",
+}
 
 export const STEP_LABEL: Record<string, string> = {
   validate: "校验",
-  prepare: "准备文件",
+  [ROLLOUT_PHASE.PREPARE]: "准备与启动",
   health: "健康检查",
-  switch: "切换流量",
+  [ROLLOUT_PHASE.SWITCH]: "验证路由与切换流量",
 }
 
 /** 百分比，保留一位小数；没有数据时显示占位。 */
@@ -123,4 +132,17 @@ export const formatRelative = (value: string) => {
     minute: "2-digit",
     hourCycle: "h23",
   }).format(new Date(value))
+}
+
+export const ANSI_ESCAPE_RE = new RegExp(
+  `${String.fromCharCode(27)}\\[[0-9;]*[a-zA-Z]`,
+  "g"
+)
+
+/** 清理日志和错误摘要中的 ANSI 颜色转义符，避免表格与详情出现乱码。 */
+export function stripAnsi(text: string): string {
+  return text
+    .replace(ANSI_ESCAPE_RE, "")
+    .replace(/\[(?:\d{1,3};)*\d{1,3}m/g, "")
+    .trim()
 }

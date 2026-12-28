@@ -9,13 +9,22 @@ import (
 	"strings"
 )
 
-// AllowedDestination restricts policy pins to unicast IPv4 destinations outside the per-app bridge pool.
+// AllowedDestination restricts deployment destinations to unicast IPv4 destinations outside the per-app bridge pool.
 func AllowedDestination(ip netip.Addr) bool {
 	if !ip.Is4() || !ip.IsGlobalUnicast() {
 		return false
 	}
 	bytes := ip.As4()
 	return bytes[0] != 0 && bytes[0] < 224 && !(bytes[0] == 10 && bytes[1] == 231)
+}
+
+// BusinessPort excludes Docker and the workbench's API, storage, control and routing listeners.
+func BusinessPort(port uint16) bool {
+	switch port {
+	case 0, 2375, 2376, 11990, 11991, ActionPort, 19080, 19090, 19091, 19093, ProxyControlPort:
+		return false
+	}
+	return true
 }
 
 // DeploymentTarget validates an explicit TCP grant before storing its non-secret address.
@@ -71,31 +80,23 @@ func PostgresTarget(value string) (string, error) {
 	return target, nil
 }
 
-// ValidateEgress binds source applications to the confirmed destination and keeps v1 release allowlists intact.
+// ValidateEgress keeps the database first for secret reuse and requires explicit, distinct extra targets.
 func (m Manifest) ValidateEgress(database string, targets []string) error {
-	if m.DeploymentEgress {
+	if len(targets) > MaxEgressTargets {
+		return fmt.Errorf("%w：网络目标不能超过 %d 个", ErrInvalid, MaxEgressTargets)
+	}
+	if m.DeploymentEgress && database != "" {
 		endpoint, err := PostgresTarget(database)
 		if err != nil {
 			return err
 		}
-		if len(targets) == 0 && database == "" {
-			return nil
+		if len(targets) == 0 || endpoint != "" && targets[0] != endpoint {
+			return fmt.Errorf("%w：请确认数据库主机和端口", ErrConfigIncomplete)
 		}
-		if len(targets) != 1 {
-			return fmt.Errorf("%w：请确认一个 TCP 目标", ErrConfigIncomplete)
-		}
-		if endpoint != "" {
-			if targets[0] != endpoint {
-				return fmt.Errorf("%w：请重新确认数据库目标 %s 的 TCP 访问权限", ErrConfigIncomplete, endpoint)
-			}
-		} else if !DeploymentTarget(targets[0]) {
-			return fmt.Errorf("%w：请填写有效的 TCP 主机和端口", ErrInvalid)
-		}
-		return nil
 	}
-	seen := map[string]bool{}
+	seen := make(map[string]bool, len(targets))
 	for _, target := range targets {
-		if seen[target] || !slices.Contains(m.Egress, target) {
+		if seen[target] || (m.DeploymentEgress && !DeploymentTarget(target)) || (!m.DeploymentEgress && !slices.Contains(m.Egress, target)) {
 			return fmt.Errorf("%w：网络目标无效、未声明或重复", ErrInvalid)
 		}
 		seen[target] = true

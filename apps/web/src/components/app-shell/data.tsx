@@ -1,25 +1,21 @@
-import { LEGACY_APP, type LegacyApp } from "@/features/auth/api/auth-api"
 import { type ReactNode } from "react"
 import { SETTINGS_SECTIONS } from "@/features/settings/components/data"
 import { CURRENT_USER } from "@/lib/workspace/team"
 import {
+  BoxIcon,
+  BoxesIcon,
+  ServerIcon,
+  LayersIcon,
+  FolderCodeIcon,
   BlocksIcon,
   BotIcon,
   BrainCircuitIcon,
-  LayoutDashboardIcon,
   SettingsIcon,
-  SplinePointerIcon,
-  WorkflowIcon,
-  ListTodoIcon,
-  MailIcon,
-  FilesIcon,
-  NotebookPenIcon,
 } from "lucide-react"
 
 // ── Types ──
 
 export type NavItem = {
-  requires?: LegacyApp[]
   id: string
   label: string
   href: string
@@ -27,6 +23,7 @@ export type NavItem = {
   /** The page puts its own actions in the header, in place of Publish */
   pageActions?: boolean
   hidden?: boolean
+  footer?: boolean
 }
 
 export type InnerNavItem = {
@@ -35,6 +32,8 @@ export type InnerNavItem = {
   icon: ReactNode
   /** A route of its own; the route then decides which item is active */
   href?: string
+  /** Place this page’s control at the end of its breadcrumb. */
+  breadcrumbAction?: boolean
   isActive?: boolean
   badge?: number
 }
@@ -68,51 +67,10 @@ export const USER = {
 
 export const NAV_ITEMS: NavItem[] = [
   {
-    id: "dashboard",
-    // The current dashboard still reads all three business schemas in one query.
-    requires: [LEGACY_APP.TODOS, LEGACY_APP.MAIL, LEGACY_APP.ASSETS],
-    label: "Dashboard",
-    href: "/dashboard",
-    icon: <LayoutDashboardIcon aria-hidden="true" />,
-    pageActions: true,
-  },
-  {
     id: "agent",
     label: "Agent",
     href: "/agent",
     icon: <BotIcon aria-hidden="true" />,
-    pageActions: true,
-  },
-  {
-    id: LEGACY_APP.TODOS,
-    requires: [LEGACY_APP.TODOS],
-    label: "Todo",
-    href: "/todos",
-    icon: <ListTodoIcon aria-hidden="true" />,
-    pageActions: true,
-  },
-  {
-    id: LEGACY_APP.MAIL,
-    requires: [LEGACY_APP.MAIL],
-    label: "邮箱",
-    href: "/mail",
-    icon: <MailIcon aria-hidden="true" />,
-    pageActions: true,
-  },
-  {
-    id: LEGACY_APP.ASSETS,
-    requires: [LEGACY_APP.ASSETS],
-    label: "资产",
-    href: "/assets",
-    icon: <FilesIcon aria-hidden="true" />,
-    pageActions: true,
-  },
-  {
-    id: LEGACY_APP.NOTES,
-    requires: [LEGACY_APP.NOTES],
-    label: "记事本",
-    href: "/notes",
-    icon: <NotebookPenIcon aria-hidden="true" />,
     pageActions: true,
   },
   {
@@ -123,11 +81,10 @@ export const NAV_ITEMS: NavItem[] = [
     pageActions: true,
   },
   {
-    id: "workflow-editor",
-    hidden: true,
-    label: "Workflow Editor",
-    href: "/workflow-editor",
-    icon: <SplinePointerIcon aria-hidden="true" />,
+    id: "sandboxes",
+    label: "沙箱",
+    href: "/sandboxes",
+    icon: <BoxIcon aria-hidden="true" />,
     pageActions: true,
   },
   {
@@ -136,13 +93,6 @@ export const NAV_ITEMS: NavItem[] = [
     label: "AI Agent Builder",
     href: "/agent-builder",
     icon: <BotIcon aria-hidden="true" />,
-    pageActions: true,
-  },
-  {
-    id: "workflows",
-    label: "Workflow 总览",
-    href: "/workflows",
-    icon: <WorkflowIcon aria-hidden="true" />,
     pageActions: true,
   },
   {
@@ -155,6 +105,7 @@ export const NAV_ITEMS: NavItem[] = [
   },
   {
     id: "settings",
+    footer: true,
     label: "设置",
     href: "/settings",
     icon: <SettingsIcon aria-hidden="true" />,
@@ -165,20 +116,48 @@ export const NAV_ITEMS: NavItem[] = [
 // Each section uses the shared inner sidebar or supplies its own panel.
 export const INNER_NAV: Record<string, InnerNavData> = {
   agent: { sections: [], pagePanel: "Agent 会话" },
-  notes: { sections: [], pagePanel: "记事本分类" },
-  todos: { sections: [], pagePanel: "待办清单" },
-  mail: { sections: [], pagePanel: "邮箱分类" },
-  assets: { sections: [], pagePanel: "资产分类" },
   apps: { sections: [], pagePanel: "应用导航" },
-  workflows: { sections: [], pagePanel: "资源分类" },
-  // The editor owns its panel: the page portals its step library into the
-  // slot the shell renders here (see inner-panel.tsx), so the list can reach
-  // the canvas it drops onto.
-  "workflow-editor": {
-    sections: [],
-    pagePanel: "Step library",
+  sandboxes: {
+    sections: [
+      {
+        id: "config",
+        title: "沙箱管理",
+        items: [
+          {
+            id: "workspaces",
+            label: "工作区环境",
+            href: "/sandboxes",
+            breadcrumbAction: true,
+            icon: <FolderCodeIcon aria-hidden="true" />,
+          },
+          {
+            id: "profiles",
+            label: "环境模板",
+            href: "/sandboxes/profiles",
+            icon: <LayersIcon aria-hidden="true" />,
+          },
+          {
+            id: "images",
+            label: "工具镜像",
+            href: "/sandboxes/images",
+            icon: <BoxesIcon aria-hidden="true" />,
+          },
+        ],
+      },
+      {
+        id: "runtime",
+        title: "运行管理",
+        items: [
+          {
+            id: "running",
+            label: "运行实例",
+            href: "/sandboxes/running",
+            icon: <ServerIcon aria-hidden="true" />,
+          },
+        ],
+      },
+    ],
   },
-  // The builder owns its panel too, for its step library.
   "agent-builder": {
     sections: [],
     pagePanel: "Step library",

@@ -1,6 +1,36 @@
 // Package subapp holds the sub-app platform domain: enums, the release manifest and errors.
 package subapp
 
+// Icon references either select a bundled glyph or carry a self-contained PNG.
+const (
+	IconPNGPrefix = "data:image/png;base64,"
+	MaxIconBytes  = 32 << 10
+	MaxIconSide   = 256
+)
+
+var lucideIcons = map[string]bool{
+	"lucide:notebook-pen":   true,
+	"lucide:list-checks":    true,
+	"lucide:list-todo":      true,
+	"lucide:calendar":       true,
+	"lucide:clock":          true,
+	"lucide:folder":         true,
+	"lucide:files":          true,
+	"lucide:mail":           true,
+	"lucide:book-open":      true,
+	"lucide:database":       true,
+	"lucide:globe":          true,
+	"lucide:chart-column":   true,
+	"lucide:terminal":       true,
+	"lucide:code":           true,
+	"lucide:bot":            true,
+	"lucide:image":          true,
+	"lucide:music":          true,
+	"lucide:message-square": true,
+	"lucide:settings":       true,
+	"lucide:star":           true,
+}
+
 // Variable stages. Build-time values reach the browser and can never be secret.
 const (
 	StageBuild   = "build"
@@ -18,6 +48,8 @@ const (
 const (
 	AppDraft     = "draft"
 	AppRunning   = "running"
+	AppSleeping  = "sleeping"
+	AppUnknown   = "unknown"
 	AppUnhealthy = "unhealthy"
 	AppStopped   = "stopped"
 	AppFailed    = "failed"
@@ -68,8 +100,15 @@ const (
 	LevelError = "error"
 )
 
+// Starter templates create isolated source workspaces.
+const (
+	TemplateStatic = "static"
+	TemplateNode   = "node"
+)
+
 // Release sources.
 const (
+	SourceBuild   = "build"
 	SourceUpload  = "upload"
 	SourceCatalog = "catalog"
 )
@@ -111,7 +150,7 @@ const (
 	JWKSPath           = PlatformPrefix + "/jwks"
 )
 
-// WebDeploymentHeader pins the Go static handler to the selected Envoy route and never grants access.
+// WebDeploymentHeader pins the Go static handler to the selected Traefik route and never grants access.
 const WebDeploymentHeader = "X-Omw-Web-Deployment"
 
 // WakeDeploymentHeader pins the Go cold-start handler to an already selected deployment.
@@ -135,4 +174,39 @@ const (
 	DatabaseURL         = "DATABASE_URL"
 	DatabaseAlias       = "database.omw.internal"
 	DatabaseHostEnv     = "OMW_DATABASE_HOST"
+	EgressGatewayEnv    = "OMW_EGRESS_GATEWAY"
+	EgressRoutesEnv     = "OMW_EGRESS_ROUTES"
+	EgressProxyEnv      = "OMW_EGRESS_PROXY"
+	ProxyListener       = 1080
+	ProxyControlPort    = 19094
+	EgressCheckPath     = PlatformPrefix + "/egress"
+	EgressTargetHeader  = "X-Omw-Egress-Target"
+	MaxEgressTargets    = 50
+	DatabaseListener    = 5432
+	FirstEgressSlot     = 21000
+)
+
+// Container sources and durable build phases are shared by the node and management API.
+const (
+	SourceGit        = "git"
+	SourceLocal      = "local"
+	SourceImage      = "image"
+	BuildResolving   = "resolving"
+	BuildRunning     = "building"
+	BuildRegistering = "registering"
+	BuildDeploying   = "deploying"
+	BuildReady       = "ready"
+	BuildReview      = "review"
+	BuildLive        = "live"
+	BuildUnchanged   = "unchanged"
+	BuildFailed      = "failed"
+)
+
+// Private builder operations distinguish local preflight from snapshotting and execution.
+const (
+	NodeProgressStream = "application/x-ndjson"
+	NodeValidate       = "validate"
+	NodeCheck          = "check"
+	NodePreview        = "preview"
+	NodeBuildSource    = "build"
 )

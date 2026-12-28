@@ -41,7 +41,11 @@ import {
   composeSystemPrompt,
   summaryBlock,
 } from "../../prompt/index.ts"
-import { Agent, type AgentMessage, type ThinkingLevel } from "@mariozechner/pi-agent-core"
+import {
+  Agent,
+  type AgentMessage,
+  type ThinkingLevel,
+} from "@mariozechner/pi-agent-core"
 import { APP_FAILURE, APP_RECEIPT_STATUS } from "@workbench/agent-tools/enums"
 import {
   APP_TOOL,
@@ -267,16 +271,21 @@ function resolvePiModel(input: RunInput) {
     !Array.isArray(config.modalities)
       ? (config.modalities as Record<string, unknown>)
       : {}
-  // 优先采用已通过「图片识别」能力测试的事实；未显式禁用视觉的模型保持默认放行原生多模态图片输入。
-  const visionVerified = snapshot.checks.includes("vision")
-  const explicitlyNoImage =
-    !visionVerified &&
-    (capabilities.vision === false ||
-      capabilities.image === false ||
-      (Array.isArray(modalities.input) &&
-        modalities.input.length > 0 &&
-        !modalities.input.includes("image")))
-  const supportsImage = visionVerified || !explicitlyNoImage
+  // 旧模型没有显式配置时，保留原先对原生图片输入、工作区图片工具和应用工具的不同默认值。
+  const vision =
+    typeof capabilities.vision === "boolean" ? capabilities.vision : undefined
+  const imageTools = vision ?? snapshot.checks.includes("vision")
+  const supportsImage =
+    vision ??
+    (imageTools ||
+      (capabilities.image !== false &&
+        (!Array.isArray(modalities.input) ||
+          !modalities.input.length ||
+          modalities.input.includes("image"))))
+  const supportsTools =
+    typeof capabilities.tools === "boolean"
+      ? capabilities.tools
+      : snapshot.checks.includes("tools")
 
   // 显式构造 Model 对象，不读取 Pi 底层自带的模型目录。
   const model: Model<Api> = {
@@ -308,7 +317,10 @@ function resolvePiModel(input: RunInput) {
     onPayload,
     thinkingLevel,
     supportsImage,
-    visionVerified,
+    imageTools,
+    supportsTools,
+    workspaceTools: capabilities.tools !== false,
+    streaming: capabilities.streaming !== false,
   }
 }
 
@@ -321,23 +333,25 @@ export const executePiLoop: RunLoopExecutor = async (input, signal, emit) => {
     onPayload,
     thinkingLevel,
     supportsImage,
-    visionVerified,
+    imageTools,
+    supportsTools,
+    workspaceTools,
+    streaming,
   } = resolvePiModel(input)
-  const tools = input.workspace
-    ? createWorkspaceTools(
-        {
-          ...input.workspace,
-          sessionId: input.sessionId,
-          runId: input.runId,
-          runSignal: signal,
-          // Workspace image tools are advertised only after this model passed its vision probe.
-          supportsImages: visionVerified,
-        },
-        input.planMode
-      )
-    : []
+  const tools =
+    input.workspace && workspaceTools
+      ? createWorkspaceTools(
+          {
+            ...input.workspace,
+            sessionId: input.sessionId,
+            runId: input.runId,
+            runSignal: signal,
+            supportsImages: imageTools,
+          },
+          input.planMode
+        )
+      : []
   // A tools-capable conversation always has exactly the same two app schemas, even before its first mention.
-  const supportsTools = input.model.checks.includes("tools")
   const apps = supportsTools ? createAppTools(input.apps) : undefined
   // Skills and MCP servers have their own tools; each is offered only when something is installed or granted.
   const skills =
@@ -345,7 +359,7 @@ export const executePiLoop: RunLoopExecutor = async (input, signal, emit) => {
   const mcp = supportsTools && input.mcp ? createMcpTools(input.mcp) : undefined
   const approvedSteps = input.planMode ? [] : (input.planSteps ?? [])
   const workspaceNames = new Set(tools.map((tool) => tool.name))
-  if (approvedSteps.length > 0) {
+  if (workspaceTools && approvedSteps.length > 0) {
     tools.push(
       updatePlan(approvedSteps, async ({ step, status }) => {
         // update_plan has no tool span of its own, so each reported step hangs under the model turn that reported it.
@@ -380,7 +394,7 @@ export const executePiLoop: RunLoopExecutor = async (input, signal, emit) => {
   const promptModes = {
     appTools: Boolean(apps),
     planMode: Boolean(input.planMode),
-    hasPlanProgressTool: approvedSteps.length > 0,
+    hasPlanProgressTool: workspaceTools && approvedSteps.length > 0,
     skills: skills
       ? (input.skills?.skills ?? []).map((skill) => ({
           id: skill.skillId,
@@ -499,7 +513,10 @@ export const executePiLoop: RunLoopExecutor = async (input, signal, emit) => {
               thresholdTokens: report.thresholdTokens,
               beforeTokens: report.beforeTokens,
               afterTokens: report.afterTokens,
-              savedTokens: Math.max(0, report.beforeTokens - report.afterTokens),
+              savedTokens: Math.max(
+                0,
+                report.beforeTokens - report.afterTokens
+              ),
               level: TRACE_LEVEL.DEFAULT,
             }
           : {
@@ -837,7 +854,8 @@ export const executePiLoop: RunLoopExecutor = async (input, signal, emit) => {
       checkpointSummarySeq: compactor.checkpoint.summarySeq,
       lastContextTokens: input.lastContextTokens ?? 0,
       historyTruncated: Boolean(input.historyTruncated),
-      estimatedPromptTokens: estimateTokens(systemPrompt) + estimateTokens(prompt),
+      estimatedPromptTokens:
+        estimateTokens(systemPrompt) + estimateTokens(prompt),
     },
     systemPrompt,
     toolSchemas: serializeTraceTools(tools),
@@ -1039,7 +1057,7 @@ export const executePiLoop: RunLoopExecutor = async (input, signal, emit) => {
       ) {
         activeLlmSpan.firstTokenAtUnixMs = Date.now()
       }
-      if (update.type === "text_delta" && update.delta) {
+      if (streaming && update.type === "text_delta" && update.delta) {
         await emit({
           type: RUN_EVENT_TYPE.TEXT_DELTA,
           partIndex: update.contentIndex,
@@ -1070,6 +1088,18 @@ export const executePiLoop: RunLoopExecutor = async (input, signal, emit) => {
     }
     if (event.type === "message_end" && event.message.role === "assistant") {
       final = event.message
+      // 上游仍按协议消费事件，关闭流式输出时每段文本仅在消息完成后发送一次。
+      if (!streaming) {
+        for (const [partIndex, block] of final.content.entries()) {
+          if (block.type === "text" && block.text) {
+            await emit({
+              type: RUN_EVENT_TYPE.TEXT_DELTA,
+              partIndex,
+              text: block.text,
+            })
+          }
+        }
+      }
       compactor.observe(final)
       if (activeLlmSpan) {
         const llm = activeLlmSpan
@@ -1229,7 +1259,9 @@ export const executePiLoop: RunLoopExecutor = async (input, signal, emit) => {
         toolName,
         category,
         argsJson,
-        ...(argsStartedAt ? { argsStreamMs: toolStartedAt - argsStartedAt } : {}),
+        ...(argsStartedAt
+          ? { argsStreamMs: toolStartedAt - argsStartedAt }
+          : {}),
       })
       emitTrace({
         spanId: toolSpanId,
@@ -1247,7 +1279,9 @@ export const executePiLoop: RunLoopExecutor = async (input, signal, emit) => {
           toolName,
           category,
           phase: "executing",
-          ...(argsStartedAt ? { argsStreamMs: toolStartedAt - argsStartedAt } : {}),
+          ...(argsStartedAt
+            ? { argsStreamMs: toolStartedAt - argsStartedAt }
+            : {}),
         },
       })
       await emit({

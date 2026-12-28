@@ -2,12 +2,10 @@
 
 import { createContext, useContext, useState, type ReactNode } from "react"
 import { createPortal } from "react-dom"
+import { BreadcrumbItem, BreadcrumbSeparator } from "@/components/ui/breadcrumb"
 
 // ── Header Actions ──
-// A section whose NAV_ITEMS entry sets `pageActions` hands the header's right
-// side to its page: the header renders an empty slot in place of Publish, and
-// the page portals its own controls into it. A portal rather than lifted
-// state, so the controls keep the page's providers and state where they are.
+// Page controls render in the header while retaining their own providers and state.
 
 type HeaderActionsContextType = {
   slot: HTMLElement | null
@@ -29,14 +27,22 @@ export function HeaderActionsProvider({ children }: { children: ReactNode }) {
   )
 }
 
-/**
- * The empty slot the header renders for a section that owns its actions.
- * The page portals its controls in; nothing fades on a route change, so the
- * header swaps with the page.
- */
-export function HeaderActionsSlot() {
+/** Keep the trailing separator hidden until the page supplies its breadcrumb. */
+export function HeaderActionsSlot({
+  breadcrumb = false,
+}: {
+  breadcrumb?: boolean
+}) {
   const { setSlot } = useContext(HeaderActionsContext)
 
+  if (breadcrumb) {
+    return (
+      <>
+        <BreadcrumbSeparator className="has-[+li:empty]:hidden" />
+        <BreadcrumbItem ref={setSlot} className="min-w-0 empty:hidden" />
+      </>
+    )
+  }
   return <div ref={setSlot} className="flex items-center gap-2" />
 }
 

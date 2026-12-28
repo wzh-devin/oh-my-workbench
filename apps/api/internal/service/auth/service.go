@@ -9,6 +9,7 @@ import (
 
 	jwt "github.com/golang-jwt/jwt/v5"
 
+	"github.com/devin/oh-my-workbench/api/internal/config"
 	auth_domain "github.com/devin/oh-my-workbench/api/internal/domain/auth"
 	auth_resp "github.com/devin/oh-my-workbench/api/internal/domain/resp/auth"
 	"github.com/devin/oh-my-workbench/api/internal/repository"
@@ -19,12 +20,16 @@ import (
 const dummyHash = "$argon2id$v=19$m=19456,t=2,p=1$AAAAAAAAAAAAAAAAAAAAAA$AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"
 
 type Service struct {
+	providers  map[string]provider
+	origin     string
 	repo       *repository.Store
 	signingKey string
 }
 
+// NewService configures the available login methods once per server.
 func NewService(repository *repository.Store, signingKey string) *Service {
-	return &Service{repo: repository, signingKey: signingKey}
+	cfg := config.Get()
+	return &Service{repo: repository, signingKey: signingKey, providers: providers(cfg), origin: cfg.WorkbenchOrigin}
 }
 
 func (s Service) Initialized(ctx context.Context) (bool, error) {

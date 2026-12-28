@@ -1,6 +1,28 @@
 package subapp
 
-import "errors"
+import (
+	"errors"
+	"fmt"
+)
+
+// ProbeError identifies the upstream that blocked publication without retaining the response body.
+type ProbeError struct {
+	Host, Path string
+	Status     int
+	Reason     string
+}
+
+// Error reports only routing metadata and a controlled diagnostic.
+func (e *ProbeError) Error() string {
+	status := ""
+	if e.Status != 0 {
+		status = fmt.Sprintf(" · HTTP %d", e.Status)
+	}
+	return fmt.Sprintf("健康检查 GET %s%s%s · %s", e.Host, e.Path, status, e.Reason)
+}
+
+// Unwrap preserves the common health failure classification during rollback.
+func (e *ProbeError) Unwrap() error { return ErrHealthCheck }
 
 var (
 	ErrHealthCheck          = errors.New("服务就绪检查失败，请检查数据库连通性、运行配置及健康检查路径")
@@ -8,17 +30,16 @@ var (
 	ErrInvalid              = errors.New("请求无效")
 	ErrNotFound             = errors.New("应用或版本不存在")
 	ErrConflict             = errors.New("应用状态已变化，请刷新后重试")
+	ErrVersionTaken         = errors.New("版本号已被使用，请选择其他版本号")
 	ErrSlugTaken            = errors.New("该子域名已被使用")
 	ErrSlugReserved         = errors.New("该子域名为保留名称")
-	ErrArchiveInvalid       = errors.New("release 包格式无效，需要 .zip 或 .tar.gz")
-	ErrArchiveTooLarge      = errors.New("release 包超出大小或文件数量限制")
-	ErrManifestMissing      = errors.New("release 包根目录缺少 manifest.json")
+	ErrArchiveInvalid       = errors.New("部署包格式无效，需要 .zip 或 .tar.gz")
+	ErrArchiveTooLarge      = errors.New("部署包超出大小或文件数量限制")
+	ErrManifestMissing      = errors.New("部署包根目录缺少 manifest.json")
 	ErrManifestInvalid      = errors.New("manifest.json 无效")
-	ErrComponentsPending    = errors.New("组件包仅支持上传和检查，尚未开放部署")
-	ErrRuntimeUnavailable   = errors.New("服务器未配置 Deno 运行环境")
+	ErrComponentsPending    = errors.New("部署执行器或网关尚未就绪，请检查服务配置后重试")
+	ErrCatalog              = errors.New("应用目录或制品暂不可用，请稍后重试")
 	ErrConfigIncomplete     = errors.New("配置不完整")
-	ErrDatabaseURL          = errors.New("数据库地址格式无效，需要 postgres:// 或 postgresql://")
-	ErrDatabaseConnect      = errors.New("无法连接数据库")
 	ErrNotDeployed          = errors.New("应用尚未部署")
 	ErrDraining             = errors.New("应用正在切换版本，请稍后重试")
 	ErrStopped              = errors.New("应用已停用")

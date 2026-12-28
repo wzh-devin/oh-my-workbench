@@ -12,6 +12,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/devin/oh-my-workbench/api/internal/deployer/protocol"
 	agent_domain "github.com/devin/oh-my-workbench/api/internal/domain/agent"
 	"github.com/devin/oh-my-workbench/api/internal/platform/logging"
 	workbench_storage "github.com/devin/oh-my-workbench/api/internal/platform/workbench-storage"
@@ -34,6 +35,7 @@ func NewWorkspaceRouter(service *workspace_service.Service) *WorkspaceRouter {
 
 // RegisterRoutes 在已通过 RequireSession 鉴权的 /api/agent 路由组下注册工作区路由。
 func (h *WorkspaceRouter) RegisterRoutes(group *gin.RouterGroup) {
+	h.registerSandboxes(group.Group("/sandboxes"))
 	group.GET("/workspaces", h.listWorkspaces)
 	group.POST("/workspaces", h.createWorkspace)
 	group.GET("/workspaces/:id", h.getWorkspace)
@@ -47,6 +49,8 @@ func (h *WorkspaceRouter) RegisterRoutes(group *gin.RouterGroup) {
 	group.GET("/workspaces/:id/file/raw", h.readFileRaw)
 	group.PUT("/workspaces/:id/file", h.writeFile)
 	group.POST("/workspaces/:id/upload", h.uploadFile)
+	group.GET("/workspaces/:id/environment", h.environment)
+	group.PUT("/workspaces/:id/environment", logging.SensitiveBody, h.saveEnvironment)
 	group.GET("/workspaces/:id/services", h.workspaceServices)
 	group.GET("/workspaces/:id/services/:serviceId", h.workspaceServices)
 	group.POST("/workspaces/:id/services/:serviceId/:action", h.workspaceServices)
@@ -386,7 +390,11 @@ func readWorkspaceJSON(c *gin.Context, input any, maxBytes int64) bool {
 
 func failWorkspace(c *gin.Context, err error) {
 	switch {
-	case errors.Is(err, workspace_service.ErrInvalidName),
+	case errors.Is(err, workspace_service.ErrExecutorDisabled), errors.Is(err, workspace_service.ErrStopFailed):
+		response.Fail(c, http.StatusServiceUnavailable, err.Error())
+	case errors.Is(err, repository.ErrProfileName), errors.Is(err, workspace_service.ErrSandboxConflict):
+		response.Fail(c, http.StatusConflict, err.Error())
+	case errors.Is(err, protocol.ErrImage), errors.Is(err, workspace_service.ErrProfileInvalid), errors.Is(err, protocol.ErrEnvironment), errors.Is(err, workspace_service.ErrInvalidName),
 		errors.Is(err, workbench_storage.ErrInvalidRequest),
 		errors.Is(err, workbench_storage.ErrNotRegularFile):
 		response.Fail(c, http.StatusBadRequest, err.Error())
@@ -413,4 +421,36 @@ func failWorkspace(c *gin.Context, err error) {
 		logging.Error(c.Request.Context(), "workspace.internal_error", err)
 		response.Fail(c, http.StatusInternalServerError, "工作区操作失败")
 	}
+}
+
+// environment returns approved toolchains and saved launch overrides for one active workspace.
+func (h *WorkspaceRouter) environment(c *gin.Context) {
+	id, ok := parseWorkspaceID(c, c.Param("id"))
+	if !ok {
+		return
+	}
+	data, err := h.service.Environment(c.Request.Context(), id)
+	if err != nil {
+		failWorkspace(c, err)
+		return
+	}
+	response.Success(c, data)
+}
+
+// saveEnvironment updates the next launch and optionally retires the displayed generation.
+func (h *WorkspaceRouter) saveEnvironment(c *gin.Context) {
+	id, ok := parseWorkspaceID(c, c.Param("id"))
+	var input struct {
+		Version     int                   `json:"version" binding:"required,min=1"`
+		Environment *protocol.Environment `json:"environment" binding:"required"`
+		Stop        string                `json:"stop" binding:"omitempty,len=64,hexadecimal"`
+	}
+	if !ok || !readWorkspaceJSON(c, &input, 64<<10) {
+		return
+	}
+	if err := h.service.SaveEnvironment(c.Request.Context(), id, input.Version, *input.Environment, input.Stop); err != nil {
+		failWorkspace(c, err)
+		return
+	}
+	response.Success(c, gin.H{"ok": true})
 }

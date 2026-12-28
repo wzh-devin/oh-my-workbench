@@ -1,12 +1,37 @@
 import { z } from "zod"
 
-export const SYSTEM_APP = {
-  MAIL: "mail",
-  ASSETS: "assets",
+export const ACTIVITY_CAPABILITY = {
+  MAIL: "mail.activity",
+  ASSETS: "assets.activity",
 } as const
-export type SystemApp = (typeof SYSTEM_APP)[keyof typeof SYSTEM_APP]
+export const PNG_ICON_PREFIX = "data:image/png;base64,"
+export const APP_ICON = {
+  NOTEBOOK_PEN: "lucide:notebook-pen",
+  LIST_CHECKS: "lucide:list-checks",
+  LIST_TODO: "lucide:list-todo",
+  CALENDAR: "lucide:calendar",
+  CLOCK: "lucide:clock",
+  FOLDER: "lucide:folder",
+  FILES: "lucide:files",
+  MAIL: "lucide:mail",
+  BOOK_OPEN: "lucide:book-open",
+  DATABASE: "lucide:database",
+  GLOBE: "lucide:globe",
+  CHART_COLUMN: "lucide:chart-column",
+  TERMINAL: "lucide:terminal",
+  CODE: "lucide:code",
+  BOT: "lucide:bot",
+  IMAGE: "lucide:image",
+  MUSIC: "lucide:music",
+  MESSAGE_SQUARE: "lucide:message-square",
+  SETTINGS: "lucide:settings",
+  STAR: "lucide:star",
+} as const
+export type AppIconName = (typeof APP_ICON)[keyof typeof APP_ICON]
 
 const externalApp = z.object({
+  summary: z.string().trim().optional(),
+  icon: z.string().optional(),
   external: z.literal(true),
   id: z.string().regex(/^[a-z][a-z0-9-]{2,31}$/),
   name: z.string().min(1),
@@ -22,7 +47,7 @@ const installedApp = externalApp
       .string()
       .regex(/^[1-9]\d*$/)
       .optional(),
-    operations: z.record(z.string(), z.string()).optional(),
+    capabilities: z.record(z.string(), z.string()).optional(),
     published: z.boolean().optional(),
     href: z.string(),
     enabled: z.boolean(),
@@ -39,27 +64,21 @@ const installedApp = externalApp
 export const catalogSchema = z.array(
   externalApp.extend({ digest: z.string().regex(/^[0-9a-f]{64}$/) })
 )
+export type CatalogOffer = z.infer<typeof catalogSchema>[number]
 export const installationSchema = installedApp
 export const marketSchema = z.array(
   z.union([
     installedApp,
     // A shipped service has no installation or route until its first activation.
-    externalApp.pick({ external: true, id: true, name: true }).extend({
-      system: z.literal(true),
-      enabled: z.literal(false),
-      href: z.literal(""),
-      installation: z.never().optional(),
-      published: z.never().optional(),
-    }),
-    z
-      .object({
-        external: z.literal(false).optional(),
-        id: z.enum(SYSTEM_APP),
-        name: z.string().min(1),
-        href: z.string(),
-        enabled: z.boolean(),
-      })
-      .refine((item) => item.href === "/" + item.id),
+    externalApp
+      .pick({ external: true, id: true, name: true, icon: true, summary: true })
+      .extend({
+        system: z.literal(true),
+        enabled: z.literal(false),
+        href: z.literal(""),
+        installation: z.never().optional(),
+        published: z.never().optional(),
+      }),
   ])
 )
 export type MarketEntry = z.infer<typeof marketSchema>[number]
@@ -77,6 +96,8 @@ export const SUB_APP_STATUS = {
   DRAFT: "draft",
   RUNNING: "running",
   UNHEALTHY: "unhealthy",
+  SLEEPING: "sleeping",
+  UNKNOWN: "unknown",
   STOPPED: "stopped",
   FAILED: "failed",
 } as const
@@ -140,7 +161,15 @@ export type EnvDeclaration = {
   description?: string
 }
 
+export type ScopeDeclaration = {
+  name: string
+  title: string
+  description?: string
+}
+
 export type ActionDeclaration = {
+  capability?: string
+  requires?: string[]
   input: Record<string, unknown>
   preload?: boolean
   maxResultBytes?: number
@@ -177,11 +206,14 @@ type ApiComponent = {
 }
 
 type ManifestBase = {
+  description?: string
+  icon?: string
   name: string
   env?: EnvDeclaration[]
   deploymentEgress?: boolean
   egress?: string[]
   resources?: Resources
+  scopes?: ScopeDeclaration[]
   actions?: ActionDeclaration[]
 }
 
@@ -194,43 +226,192 @@ export type Manifest = ManifestBase & {
   uses?: { appId: string; mode: string; reason: string }[]
 }
 
-export type DeploymentSummary = {
-  number: number
-  status: DeploymentStatus
-  createdAt: string
-}
+export const BUILD_PHASE = {
+  RESOLVING: "resolving",
+  BUILDING: "building",
+  REGISTERING: "registering",
+  DEPLOYING: "deploying",
+  READY: "ready",
+  REVIEW: "review",
+  LIVE: "live",
+  UNCHANGED: "unchanged",
+  FAILED: "failed",
+} as const
+export const ROLLOUT_PHASE = { PREPARE: "prepare", SWITCH: "switch" } as const
+export type RolloutPhase = (typeof ROLLOUT_PHASE)[keyof typeof ROLLOUT_PHASE]
 
-export type SubAppSummary = {
-  system?: boolean
-  id: string
-  slug: string
-  name: string
-  summary: string
-  status: SubAppStatus
-  url: string
-  liveRelease: number
-  liveConfig: number
-  pendingRelease: number
-  availability: number | null
-  requests24h: number
-  lastDeployment: DeploymentSummary | null
-  version: number
-  updatedAt: string
-}
+const deploymentSummarySchema = z.object({
+  phase: z.enum(ROLLOUT_PHASE).optional(),
+  number: z.number().int(),
+  status: z.enum(DEPLOYMENT_STATUS),
+  createdAt: z.string(),
+})
+export type DeploymentSummary = z.infer<typeof deploymentSummarySchema>
 
-export type SubAppList = {
-  gateway: { enabled: boolean; domain: string }
-  items: SubAppSummary[]
+const appSummarySchema = z.object({
+  icon: z.string().optional(),
+  activeBuildPhase: z.enum(BUILD_PHASE).optional(),
+  system: z.boolean().optional(),
+  id: z.string().regex(/^[1-9]\d*$/),
+  slug: z.string(),
+  name: z.string(),
+  summary: z.string(),
+  status: z.enum(SUB_APP_STATUS),
+  lastCheckedAt: z.iso.datetime({ offset: true }).nullable(),
+  statusDetail: z.string(),
+  url: z.string(),
+  liveRelease: z.number().int(),
+  liveVersion: z.string(),
+  pendingVersion: z.string(),
+  liveConfig: z.number().int(),
+  pendingRelease: z.number().int(),
+  availability: z.number().min(0).max(1).nullable(),
+  requests24h: z.number().int().nonnegative(),
+  lastDeployment: deploymentSummarySchema.nullable(),
+  version: z.number().int(),
+  updatedAt: z.string(),
+})
+export type SubAppSummary = z.infer<typeof appSummarySchema>
+
+export const appListSchema = z.object({
+  gateway: z.object({
+    builderApps: z.array(z.string()).optional(),
+    enabled: z.boolean(),
+    domain: z.string(),
+  }),
+  items: z.array(appSummarySchema),
+})
+export type SubAppList = z.infer<typeof appListSchema>
+
+export const APP_SCOPE = {
+  MONITOR: "monitor",
+  ALL: "all",
+  RUNNING: "running",
+  ATTENTION: "attention",
+  PENDING: "pending",
+  STOPPED: "stopped",
+  MARKET: "market",
+} as const
+export type AppScope = (typeof APP_SCOPE)[keyof typeof APP_SCOPE]
+
+export const MARKET_PATH = "/apps?view=" + APP_SCOPE.MARKET
+
+const checkCountsSchema = z
+  .object({
+    total: z.number().int().nonnegative(),
+    passed: z.number().int().nonnegative(),
+  })
+  .refine(({ passed, total }) => passed <= total)
+
+export const monitorSchema = appListSchema
+  .extend({
+    generatedAt: z.iso.datetime({ offset: true }),
+    hours: z.record(z.string(), z.array(checkCountsSchema).length(24)),
+  })
+  .refine(({ items, hours }) => items.every((app) => hours[app.id]))
+export type AppMonitor = z.infer<typeof monitorSchema>
+
+export const PROJECT_SOURCE = {
+  CONTAINER: "container",
+  STATIC: "static",
+  NODE: "node",
+  WORKSPACE: "workspace",
+  UPLOAD: "upload",
+} as const
+export type ProjectSource = (typeof PROJECT_SOURCE)[keyof typeof PROJECT_SOURCE]
+export type AppProject = {
+  workspaceId: string
+  root: string
+  command: string
+  output: string
+  environment: import("@/features/agent/workspace/api/workspace-api").SandboxSettings["environment"]
 }
+export const CONTAINER_SOURCE = {
+  GIT: "git",
+  LOCAL: "local",
+  IMAGE: "image",
+} as const
+export type ContainerKind =
+  (typeof CONTAINER_SOURCE)[keyof typeof CONTAINER_SOURCE]
+const containerSourceSchema = z.discriminatedUnion("kind", [
+  z.object({
+    kind: z.literal(CONTAINER_SOURCE.GIT),
+    repository: z.string(),
+    branch: z.string(),
+    root: z.string(),
+  }),
+  z.object({ kind: z.literal(CONTAINER_SOURCE.LOCAL), root: z.string() }),
+  z.object({
+    kind: z.literal(CONTAINER_SOURCE.IMAGE),
+    image: z.string(),
+    port: z.number().int(),
+    health: z.string(),
+  }),
+])
+export type ContainerSource = z.infer<typeof containerSourceSchema>
+
+const buildTime = z.iso.datetime({ offset: true })
+export const containerBuildSchema = z.object({
+  steps: z
+    .array(
+      z.object({
+        phase: z.enum(BUILD_PHASE),
+        at: buildTime,
+        logs: z
+          .array(z.object({ at: buildTime, message: z.string() }))
+          .optional(),
+        omitted: z.number().int().nonnegative().optional(),
+      })
+    )
+    .min(1),
+  id: z.string().min(1),
+  source: containerSourceSchema,
+  phase: z.enum(BUILD_PHASE),
+  publish: z.boolean(),
+  revision: z.string(),
+  releaseId: z.string().optional(),
+  message: z.string(),
+  createdAt: buildTime,
+  finishedAt: buildTime.optional(),
+})
+export type ContainerBuild = z.infer<typeof containerBuildSchema>
 
 export type SubAppDetail = SubAppSummary & {
+  nextReleaseVersion: string
+  buildEnabled?: boolean
+  buildSource?: ContainerSource
+  liveReleaseId?: string
+  liveRevision?: string
+  project?: AppProject
   catalogReleaseId?: string
   liveDeploymentId: string
   liveManifest: Manifest | null
   createdAt: string
 }
 
+export const VERSION_TAB = {
+  RELEASES: "releases",
+  CONFIGS: "configs",
+  HISTORY: "history",
+} as const
+export const DEPLOY_STEP = {
+  ENV: "env",
+  INFRA: "infra",
+  ACTIONS: "actions",
+  REVIEW: "review",
+} as const
+export type DeployStep = (typeof DEPLOY_STEP)[keyof typeof DEPLOY_STEP]
+
+export const RELEASE_SOURCE = {
+  BUILD: "build",
+  UPLOAD: "upload",
+  CATALOG: "catalog",
+} as const
+export const releaseVersionPattern =
+  /^v(0|[1-9][0-9]{0,8})\.(0|[1-9][0-9]{0,8})\.(0|[1-9][0-9]{0,8})$/
 export type Release = {
+  version: string
+  provenance?: { source: ContainerSource; revision: string }
   id: string
   number: number
   digest: string
@@ -254,12 +435,6 @@ export type EnvValue = {
   hasValue: boolean
 }
 
-export type ActionSetting = {
-  mode: string
-  enabled: boolean
-  effect: ActionEffect
-}
-
 export type UseGrant = {
   appId: string
   installationId: string
@@ -269,41 +444,61 @@ export type UseGrant = {
 }
 
 export type SubAppConfig = {
+  scopes: string[]
   releaseId: string
   id: string
   number: number
   env: EnvValue[]
   egress: string[] | null
   resources: Resources
-  actions: ActionSetting[] | null
   uses: UseGrant[] | null
   live: boolean
   createdAt: string
 }
 
 export type DeployDraft = {
+  liveDeploymentId: string
   release: Release
   base: SubAppConfig | null
   live: Release | null
   defaults: Resources
   availableUses: UseGrant[]
-  allowedEffects: Record<string, ActionEffect[]>
   runtimeIssue: string
 }
 
+export type BuildDraft = Pick<
+  DeployDraft,
+  "base" | "defaults" | "availableUses" | "runtimeIssue"
+> & {
+  revision: string
+  manifest: Manifest
+  reuse: boolean
+}
+
 export type DeploymentStep = {
+  console?: RuntimeLogs["lines"]
   name: string
   status: StepStatus
   detail: string
   durationMs: number
 }
 
+export const DEPLOYMENT_TRIGGER = {
+  DEPLOY: "deploy",
+  ROLLBACK: "rollback",
+} as const
+export type DeploymentTrigger =
+  (typeof DEPLOYMENT_TRIGGER)[keyof typeof DEPLOYMENT_TRIGGER]
+
 export type Deployment = {
+  phase?: RolloutPhase
   id: string
   number: number
   status: DeploymentStatus
-  trigger: "deploy" | "rollback"
+  trigger: DeploymentTrigger
+  recovery?: string
   releaseNumber: number
+  releaseVersion: string
   configNumber: number
   rollbackOf: number
   steps: DeploymentStep[]
@@ -312,6 +507,25 @@ export type Deployment = {
   createdAt: string
   finishedAt: string | null
 }
+
+export const LOG_STREAM = { STDOUT: "stdout", STDERR: "stderr" } as const
+export type LogStream = (typeof LOG_STREAM)[keyof typeof LOG_STREAM]
+
+export const runtimeLogsSchema = z.object({
+  deploymentId: z
+    .string()
+    .regex(/^[1-9]\d*$/)
+    .optional(),
+  notice: z.string().optional(),
+  lines: z.array(
+    z.object({
+      stream: z.enum(LOG_STREAM),
+      createdAt: z.iso.datetime({ offset: true }),
+      message: z.string(),
+    })
+  ),
+})
+export type RuntimeLogs = z.infer<typeof runtimeLogsSchema>
 
 export type SubAppEvent = {
   id: string
@@ -346,21 +560,24 @@ export type SubAppHealth = {
   errorRate: number | null
   avgLatencyMs: number | null
   maxLatencyMs: number
+  checkCounts: z.infer<typeof checkCountsSchema>
   checks: HealthCheck[]
   traffic: TrafficBucket[]
   events: SubAppEvent[]
 }
 
 export type EnvValueInput = {
+  /** 仅自定义变量提交，清单变量沿用制品声明。 */
+  secret?: boolean
   key: string
   value: string
   keep: boolean
 }
 
 export type ConfigInput = {
+  scopes: string[]
   env: EnvValueInput[]
   egress: string[]
   resources: Resources
-  actions: ActionSetting[]
   uses: UseGrant[]
 }

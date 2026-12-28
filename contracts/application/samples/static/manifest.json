@@ -1,0 +1,7 @@
+{
+  "schemaVersion": 1,
+  "name": "公告板",
+  "navigation": {"path": "/"},
+  "components": {"web": {"type": "static", "root": "web", "entry": "index.html"}},
+  "env": [{"key": "TITLE", "stage": "build", "required": true}]
+}

@@ -4,7 +4,6 @@ import {
   CheckIcon,
   ChevronDownIcon,
   FolderIcon,
-  LinkIcon,
   ListChecksIcon,
   PlusIcon,
   UploadIcon,
@@ -25,12 +24,9 @@ import {
   TooltipTrigger,
 } from "@/components/ui/tooltip"
 import { useAgentWorkspace } from "../../hooks/agent-provider"
-import { AppDirectoryStatus } from "./agent-mention-popover"
+import { AppDirectoryStatus, MentionIcon } from "./agent-mention-popover"
 import { type ApprovalMode } from "../../model/agent-state"
-import {
-  AGENT_PAGE_ICONS,
-  APPROVAL_OPTIONS,
-} from "../../model/composer-options"
+import { APPROVAL_OPTIONS } from "../../model/composer-options"
 import styles from "../../styles/agent-composer.module.css"
 
 /** 工具栏左侧「+」扩展菜单：收拢上传文件、计划模式开关等操作，保持输入栏简洁并复用同源 Menu 动效。 */
@@ -396,7 +392,6 @@ export function AgentComposerTray() {
         <div className={styles.quickAppIcons}>
           <AppDirectoryStatus />
           {apps.map((view) => {
-            const ViewIcon = AGENT_PAGE_ICONS[view.href] ?? LinkIcon
             const isAttached = attachedPages.has(view.href)
             return (
               <Tooltip key={view.href}>
@@ -416,7 +411,11 @@ export function AgentComposerTray() {
                     />
                   }
                 >
-                  <ViewIcon aria-hidden="true" className="size-3.5" />
+                  <MentionIcon
+                    id={view.id}
+                    href={view.href}
+                    className="size-3.5"
+                  />
                 </TooltipTrigger>
                 <TooltipContent side="top">
                   <span className="block max-w-56">

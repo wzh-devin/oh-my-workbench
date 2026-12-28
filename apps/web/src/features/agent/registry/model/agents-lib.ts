@@ -1,5 +1,5 @@
-import type { FilterCondition } from "@/components/reui/filters/filters-query"
-import type { FilterQuery } from "@/components/reui/filters/filters-types"
+import type { FilterCondition } from "@workbench/rules-react/query"
+import type { FilterQuery } from "@workbench/rules-react/types"
 import { matchesFilterQuery } from "@/lib/filter-query"
 
 import {

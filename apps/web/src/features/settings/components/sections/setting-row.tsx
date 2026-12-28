@@ -14,7 +14,7 @@ export function SettingRow({
   children,
   last,
 }: {
-  title: string
+  title: ReactNode
   icon?: ReactNode
   labelFor?: string
   children: ReactNode
@@ -28,7 +28,7 @@ export function SettingRow({
         !last && "border-b border-border/60"
       )}
     >
-      <div className="min-w-0">
+      <div className="min-w-0 @sm/field-group:self-center">
         {labelFor ? (
           <FieldLabel htmlFor={labelFor} className="truncate font-normal">
             {title}

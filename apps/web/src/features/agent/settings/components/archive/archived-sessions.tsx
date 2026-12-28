@@ -1,3 +1,4 @@
+import { useViewMotion } from "@workbench/ui/use-view-motion"
 import { useState } from "react"
 import {
   ArchiveIcon,
@@ -31,16 +32,28 @@ import { ArchivedWorkspaces } from "./archived-workspaces"
 
 /** Agent 设置中的归档桶：统一管理已归档会话与已归档工作区，支持恢复或二次确认后永久删除。 */
 export function ArchivedSessions() {
+  const [tab, setTab] = useState("sessions")
+  const panel = useViewMotion(tab)
   return (
-    <Tabs defaultValue="sessions" className="gap-4">
+    <Tabs
+      value={tab}
+      onValueChange={(value) => setTab(String(value))}
+      className="gap-4"
+    >
       <TabsList>
         <TabsTrigger value="sessions">会话</TabsTrigger>
         <TabsTrigger value="workspaces">工作区</TabsTrigger>
       </TabsList>
-      <TabsContent value="sessions">
+      <TabsContent
+        ref={tab === "sessions" ? panel : undefined}
+        value="sessions"
+      >
         <ArchivedSessionsPanel />
       </TabsContent>
-      <TabsContent value="workspaces">
+      <TabsContent
+        ref={tab === "workspaces" ? panel : undefined}
+        value="workspaces"
+      >
         <ArchivedWorkspaces />
       </TabsContent>
     </Tabs>

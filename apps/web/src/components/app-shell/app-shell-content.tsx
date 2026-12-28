@@ -1,16 +1,18 @@
 "use client"
 
+import { useViewMotion } from "@workbench/ui/use-view-motion"
 import { type ReactNode } from "react"
-import { useAuth } from "@/features/auth/hooks/auth-context"
-import { LEGACY_APP } from "@/features/auth/api/auth-api"
-import { useLocation, Navigate } from "react-router"
+import { AppIcon } from "@/features/subapps/components/app-icon"
+import { useSidebarApps } from "@/features/subapps/model/market"
+
+import { useLocation, useMatch } from "react-router"
 import { AGENT_SETTINGS_ITEMS } from "@/features/agent/settings"
 
-import { SidebarInset } from "@/components/ui/sidebar"
+import { SidebarInset, useSidebar } from "@/components/ui/sidebar"
 
 import { AppHeader } from "./app-header"
 import { AppSidebar } from "./app-sidebar"
-import { HeaderActionsProvider } from "./header-actions"
+import { HeaderActionsProvider, HeaderActionsSlot } from "./header-actions"
 import { INNER_NAV, NAV_ITEMS } from "./data"
 import { InnerPanelProvider, InnerPanelSlot } from "./inner-panel"
 import { InnerSidebar, InnerSidebarProvider } from "./inner-sidebar"
@@ -20,44 +22,54 @@ import { InnerSidebarRailToggle } from "./inner-sidebar-rail-toggle"
 
 // ── App Shell ──
 
-// The rail section is the route, not local state: "/" matches only itself, any
-// other section also owns its nested routes ("/workflow-editor" is active on "/workflow-editor/42").
+/** Match each sidebar section and its nested routes, with an exact match for the root. */
 function isSectionActive(href: string, pathname: string) {
   return href === "/"
     ? pathname === "/"
     : pathname === href || pathname.startsWith(`${href}/`)
 }
 
-/** 用同一份安装列表控制菜单可见性和历史入口，避免挂载已停用的页面。 */
+/** 主侧栏和移动抽屉共用导航，桌面内嵌页由子应用提供顶栏和二级导航。 */
 export function AppShellContent({ children }: { children: ReactNode }) {
-  const { pathname } = useLocation()
+  const { pathname, search } = useLocation()
+  const { isMobile } = useSidebar()
+  const embedded = useMatch("/apps/run/:installation") !== null
+  // 设置分区和会话在各自的内容区过渡。只跟踪导航参数，输入搜索词时保留当前画面。
+  const section = pathname.startsWith("/settings/")
+    ? "/settings"
+    : pathname.startsWith("/agent/chat/")
+      ? "/agent"
+      : pathname
+  const params = new URLSearchParams(search)
+  const page = useViewMotion(
+    embedded || section === "/agent"
+      ? null
+      : JSON.stringify([
+          section,
+          params.get("view"),
+          params.get("tab"),
+          params.get("workspace"),
+        ])
+  )
+  // 手机上主菜单入口在工作台顶栏中，桌面端则把刷新入口移到常驻侧栏。
+  const showHeader = !embedded || isMobile
 
-  const { legacyApps } = useAuth()
-  const items = NAV_ITEMS.filter(
-    (item) =>
-      !item.requires || item.requires.every((id) => legacyApps.includes(id))
+  const { apps } = useSidebarApps()
+  const subApps = apps.map((entry) => ({
+    id: entry.id,
+    href: `/apps/run/${entry.installation}`,
+    label: entry.name,
+    icon: <AppIcon app={entry} />,
+    pageActions: true,
+  }))
+  // 直接进入子应用时，目录加载期间不能误选父路径 /apps 并挤出管理侧栏。
+  const activeItem = (embedded ? subApps : NAV_ITEMS).find((n) =>
+    isSectionActive(n.href, pathname)
   )
-  const activeItem = items.find((n) => isSectionActive(n.href, pathname))
-  const hasMail = legacyApps.includes(LEGACY_APP.MAIL)
-  if (
-    !activeItem &&
-    NAV_ITEMS.some((item) => isSectionActive(item.href, pathname))
-  )
-    return <Navigate to="/apps" replace />
-  if (!hasMail && pathname === "/settings/notifications")
-    return <Navigate to="/settings/general" replace />
   const activeNav = activeItem?.id ?? ""
   const activeLabel = activeItem?.label ?? ""
 
-  let nav = INNER_NAV[activeNav]
-  if (!hasMail && activeNav === "settings") {
-    nav = {
-      sections: nav.sections.map((section) => ({
-        ...section,
-        items: section.items.filter((item) => item.id !== "notifications"),
-      })),
-    }
-  }
+  const nav = embedded ? undefined : INNER_NAV[activeNav]
   // A section with no INNER_NAV entry has no secondary panel at all
   // (Connections): no aside, no rail toggle, no copy in the phone drawer.
   const hasPanel = nav !== undefined
@@ -94,19 +106,23 @@ export function AppShellContent({ children }: { children: ReactNode }) {
           <InnerPanelProvider>
             {/* Sidebar */}
             <AppSidebar
-              items={items}
+              subApps={subApps}
               activeNav={activeNav}
               innerContent={drawerContent}
+              footerActions={!showHeader && <HeaderActionsSlot />}
             />
             <InnerSidebarRailToggle absent={!hasPanel} />
 
             <SidebarInset className="overflow-hidden border border-border shadow-none md:peer-data-[variant=inset]:shadow-none">
+              {/* A hidden side panel extends off-screen. Focus must only scroll the inner content. */}
               <div
                 data-slot="detail-layout"
-                className="flex min-h-0 min-w-0 flex-1 overflow-hidden"
+                className="flex min-h-0 min-w-0 flex-1 overflow-clip"
               >
                 <div className="flex min-h-0 min-w-0 flex-1 flex-col">
-                  <AppHeader section={activeItem} page={activePage} />
+                  {showHeader && (
+                    <AppHeader section={activeItem} page={activePage} />
+                  )}
 
                   <div className="flex flex-1 grow flex-col overflow-hidden md:flex-row">
                     <InnerSidebar
@@ -116,7 +132,10 @@ export function AppShellContent({ children }: { children: ReactNode }) {
                       {innerContent}
                     </InnerSidebar>
 
-                    <div className="flex min-w-0 flex-1 flex-col gap-4 overflow-y-auto p-4">
+                    <div
+                      ref={page}
+                      className="flex min-w-0 flex-1 flex-col gap-4 overflow-y-auto p-4"
+                    >
                       {children}
                     </div>
                   </div>

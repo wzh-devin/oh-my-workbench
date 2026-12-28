@@ -2,8 +2,7 @@ import { Link } from "react-router"
 
 import { buttonVariants } from "@/components/ui/button"
 
-// Unmatched routes render outside the workspace shell.
-// Kept plain on purpose: a template replaces it with a screen in its own voice.
+/** Show unmatched routes outside the workspace and link back to its home page. */
 export default function NotFound() {
   return (
     <main className="flex min-h-svh flex-col items-center justify-center gap-6 p-6 text-center">
@@ -21,8 +20,8 @@ export default function NotFound() {
       </div>
       {/* A link that looks like a button: it navigates, so it stays an <a>
           and takes only the button's classes. */}
-      <Link to="/dashboard" className={buttonVariants()}>
-        Back to Dashboard
+      <Link to="/" className={buttonVariants()}>
+        Back to home
       </Link>
     </main>
   )

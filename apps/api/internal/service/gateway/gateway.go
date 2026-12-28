@@ -1,5 +1,5 @@
 // Package gateway serves sub-apps on their own subdomains: the sign-in handshake, the app session cookie,
-// static files of the live release, the reverse proxy to server app containers and per-hour traffic counters.
+// static files of the live release, and per-hour traffic counters.
 package gateway
 
 import (
@@ -12,18 +12,18 @@ import (
 	"fmt"
 	"html"
 	"log/slog"
-	"net"
 	"net/http"
-	"net/http/httputil"
 	"net/url"
 	"os"
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	auth_domain "github.com/devin/oh-my-workbench/api/internal/domain/auth"
 	subapp_domain "github.com/devin/oh-my-workbench/api/internal/domain/subapp"
+	"github.com/devin/oh-my-workbench/api/internal/platform/appgateway"
 	"github.com/devin/oh-my-workbench/api/internal/repository"
 	subapp_service "github.com/devin/oh-my-workbench/api/internal/service/subapp"
 )
@@ -40,6 +40,7 @@ const (
 
 // Options configures the gateway.
 type Options struct {
+	ControlHost, ControlAddress, TraefikHost, RouteDir string
 	// WorkbenchOrigin is the main site, e.g. https://workbench.example.net; visitors without an app session are sent there.
 	WorkbenchOrigin string
 	Secure          bool
@@ -47,18 +48,24 @@ type Options struct {
 
 // Gateway routes requests whose Host is <slug>.<domain>.
 type Gateway struct {
-	key    signingKey
-	repo   *repository.Store
-	apps   *subapp_service.Service
-	opts   Options
-	suffix string
-	cookie string
+	listener string
+	probing  sync.Mutex
+	tickets  sync.Map // one-use action tickets, removed at authorization or cancellation
+	control  appgateway.Control
+	internal string
+	dispatch sync.Map
+	probe    atomic.Pointer[routeProbe]
+	key      signingKey
+	repo     *repository.Store
+	apps     *subapp_service.Service
+	opts     Options
+	suffix   string
+	cookie   string
 
-	routesChanged chan struct{}
-	mu            sync.Mutex
-	cache         map[string]cached
-	revision      uint64
-	traffic       map[trafficKey]*repository.SubAppTraffic
+	mu       sync.Mutex
+	cache    map[string]cached
+	revision uint64
+	traffic  map[trafficKey]*repository.SubAppTraffic
 }
 
 // cached is an app's serving state; live is nil when the app has no live deployment.
@@ -81,9 +88,26 @@ type trafficKey struct {
 	bucket time.Time
 }
 
-// New creates the gateway; it is inactive when the service has no subdomain parent configured.
+// New initializes browser identity and subscribes to deployment changes.
 func New(ctx context.Context, repo *repository.Store, apps *subapp_service.Service, opts Options) (*Gateway, error) {
-	g := &Gateway{routesChanged: make(chan struct{}, 1), repo: repo, apps: apps, opts: opts, cache: map[string]cached{}, traffic: map[trafficKey]*repository.SubAppTraffic{}}
+	if opts.TraefikHost == "" {
+		opts.TraefikHost = "127.0.0.1"
+	}
+	if opts.ControlHost == "" {
+		opts.ControlHost = "127.0.0.1"
+	}
+	if opts.ControlAddress == "" {
+		opts.ControlAddress = opts.ControlHost
+	}
+	if opts.RouteDir == "" {
+		opts.RouteDir = "data/traefik"
+	}
+	g := &Gateway{
+		internal: opts.TraefikHost + ":" + appgateway.InternalPort,
+		listener: opts.TraefikHost + ":" + appgateway.AppsPort,
+		repo:     repo, apps: apps, opts: opts,
+		cache: map[string]cached{}, traffic: map[trafficKey]*repository.SubAppTraffic{},
+	}
 	if apps.Domain() != "" {
 		key, err := loadSigningKey(ctx, &repo.SystemSetting)
 		if err != nil {
@@ -111,6 +135,11 @@ type ResponseWriter interface {
 func (g *Gateway) ServeApp(w ResponseWriter, r *http.Request) bool {
 	slug, ok := g.slug(r.Host)
 	if !ok {
+		// A mismatched Host port must not turn a subdomain request into a main-site request.
+		if r.Header.Get(subapp_domain.WebDeploymentHeader) != "" || r.Header.Get(subapp_domain.WakeDeploymentHeader) != "" {
+			w.WriteHeader(http.StatusNotFound)
+			return true
+		}
 		return false
 	}
 	started := time.Now()
@@ -133,13 +162,29 @@ func (g *Gateway) slug(host string) (string, bool) {
 	return label, true
 }
 
-// serve answers one request and returns the app ID when the request reached an existing app.
+// serve checks the route and session before dispatch, keeping embedded documents inside the workbench.
 func (g *Gateway) serve(w http.ResponseWriter, r *http.Request, slug string) int64 {
 	ctx := r.Context()
 	w.Header().Set("X-Content-Type-Options", "nosniff")
 	w.Header().Set("Referrer-Policy", "same-origin")
-	expected := r.Header.Get(subapp_domain.WebDeploymentHeader)
-	state, err := g.state(ctx, slug, expected != "")
+	framed := r.Header.Get("Sec-Fetch-Dest") == "iframe"
+	if framed {
+		w.Header().Add("Content-Security-Policy", "frame-ancestors 'self' "+g.opts.WorkbenchOrigin)
+	}
+	pin := subapp_domain.WebDeploymentHeader
+	expected := r.Header.Get(pin)
+	wake := r.Header.Get(subapp_domain.WakeDeploymentHeader)
+	if p := g.probe.Load(); p != nil && r.Header.Get(appgateway.ProbeHeader) == p.token && r.Host == p.route.Host && r.URL.Path == "/" && r.Method == http.MethodGet {
+		if p.route.Wake {
+			pin, expected = subapp_domain.WakeDeploymentHeader, wake
+		}
+		if expected == strconv.FormatInt(p.route.DeploymentID, 10) {
+			w.Header().Set(pin, expected)
+			w.WriteHeader(http.StatusNoContent)
+			return 0
+		}
+	}
+	state, err := g.state(ctx, slug, expected != "" || wake != "")
 	if err != nil {
 		slog.Error("gateway: failed to load app", "slug", slug, "error", err)
 		page(w, http.StatusServiceUnavailable, "网关暂不可用，请稍后重试")
@@ -151,11 +196,11 @@ func (g *Gateway) serve(w http.ResponseWriter, r *http.Request, slug string) int
 	}
 	// A stale route must not dispatch to a successor deployment, even when the slug is reused.
 	if expected != "" {
-		if state.app.Stopped || state.live == nil || state.live.manifest.Runtime != subapp_domain.RuntimeStatic || expected != strconv.FormatInt(state.live.deploymentID, 10) {
+		if state.app.Stopped || state.live == nil || expected != strconv.FormatInt(state.live.deploymentID, 10) {
 			page(w, http.StatusServiceUnavailable, "应用路由已变化")
 			return 0
 		}
-		w.Header().Set(subapp_domain.WebDeploymentHeader, expected)
+		w.Header().Set(pin, expected)
 	}
 	if r.URL.Path == subapp_domain.JWKSPath {
 		if r.Method != http.MethodGet && r.Method != http.MethodHead {
@@ -172,11 +217,16 @@ func (g *Gateway) serve(w http.ResponseWriter, r *http.Request, slug string) int
 	}
 	// Reserved paths must never reach an application, including via a static SPA fallback.
 	route := subapp_domain.PublicPath(r.URL.Path)
-	if route == subapp_domain.RouteDenied && state.live != nil && state.live.manifest.Runtime == subapp_domain.RuntimeStatic && state.live.manifest.Components == nil {
-		route = subapp_domain.LegacyStaticPath(r.URL.Path)
-	}
 	if route == subapp_domain.RouteDenied || (route == subapp_domain.RoutePlatform && r.URL.Path != callbackPath && r.URL.Path != envPath) {
 		page(w, http.StatusNotFound, "页面不存在")
+		return 0
+	}
+	if route == subapp_domain.RoutePublic && ((expected == "" && wake == "") || (state.live != nil && state.live.manifest.Components.Route(r.URL.Path) == subapp_domain.RouteDenied)) {
+		page(w, http.StatusNotFound, "页面不存在")
+		return 0
+	}
+	if !g.allowedOrigin(r) {
+		page(w, http.StatusForbidden, "请求来源无效")
 		return 0
 	}
 	if r.URL.Path == callbackPath {
@@ -193,7 +243,12 @@ func (g *Gateway) serve(w http.ResponseWriter, r *http.Request, slug string) int
 			page(w, http.StatusUnauthorized, "请先登录工作台")
 			return 0
 		}
-		http.Redirect(w, r, g.loginURL(slug, r), http.StatusFound)
+		// Redirecting a frame to the workbench would nest the shell and loop if cookies are blocked.
+		if framed {
+			page(w, http.StatusUnauthorized, "应用会话不可用，请在工作台顶栏刷新应用")
+			return 0
+		}
+		http.Redirect(w, r, g.loginURL(slug, state.app.ID, r), http.StatusFound)
 		return 0
 	}
 	switch {
@@ -201,12 +256,12 @@ func (g *Gateway) serve(w http.ResponseWriter, r *http.Request, slug string) int
 		page(w, http.StatusServiceUnavailable, "应用尚未部署")
 	case state.app.Stopped:
 		page(w, http.StatusServiceUnavailable, "应用已停用")
-	case state.live.manifest.Components != nil:
-		page(w, http.StatusServiceUnavailable, "组件包尚未开放访问")
-	case state.live.manifest.Runtime == subapp_domain.RuntimeDeno && (r.URL.Path == envPath || (state.live.manifest.HealthCheckPath != "/" && r.URL.Path == state.live.manifest.HealthCheckPath)):
+	case wake != "":
+		g.wake(w, r, state, wake)
+	case state.live.manifest.Components.Route(r.URL.Path) == subapp_domain.RouteAPI:
+		g.proxy(w, r, state, viewer)
+	case state.live.manifest.Components.Web == nil || (r.URL.Path != envPath && state.live.manifest.Components.Route(r.URL.Path) != subapp_domain.RouteWeb):
 		page(w, http.StatusNotFound, "页面不存在")
-	case state.live.manifest.Runtime == subapp_domain.RuntimeDeno:
-		g.proxy(w, r, state.app.ID, state.live.deploymentID, viewer)
 	case r.Method != http.MethodGet && r.Method != http.MethodHead:
 		page(w, http.StatusMethodNotAllowed, "静态应用只接受 GET 请求")
 	case r.URL.Path == envPath:
@@ -246,13 +301,16 @@ func (g *Gateway) serveFile(w http.ResponseWriter, r *http.Request, live *liveAp
 }
 
 // Authorize issues a one-time code for a signed-in user and returns the app URL that redeems it.
-func (g *Gateway) Authorize(ctx context.Context, userID int64, sessionDigest, slug, returnPath string) (string, error) {
+func (g *Gateway) Authorize(ctx context.Context, userID int64, sessionDigest, slug, returnPath string, installation int64) (string, error) {
 	if g.suffix == "" || g.opts.WorkbenchOrigin == "" {
 		return "", subapp_domain.ErrGatewayDisabled
 	}
 	app, err := g.repo.SubApp.AppBySlug(ctx, slug)
 	if err != nil {
 		return "", err
+	}
+	if installation != app.ID || app.CurrentDeploymentID == nil || app.Stopped {
+		return "", subapp_domain.ErrNotDeployed
 	}
 	user, err := g.repo.User.GetByID(ctx, userID)
 	if err != nil {
@@ -270,7 +328,7 @@ func (g *Gateway) Authorize(ctx context.Context, userID int64, sessionDigest, sl
 	return g.apps.Scheme() + "://" + app.Slug + g.suffix + callbackPath + "?" + query.Encode(), nil
 }
 
-// callback redeems a handshake code and sets the app session cookie for this host only.
+// callback redeems a one-time code and scopes the browser session to this app host.
 func (g *Gateway) callback(w http.ResponseWriter, r *http.Request, app repository.SubApp) {
 	session, err := g.repo.SubApp.TakeAuthCode(r.Context(), r.URL.Query().Get("code"))
 	if err != nil || session.AppID != app.ID {
@@ -286,17 +344,25 @@ func (g *Gateway) callback(w http.ResponseWriter, r *http.Request, app repositor
 		page(w, http.StatusServiceUnavailable, "无法创建会话")
 		return
 	}
-	http.SetCookie(w, &http.Cookie{
+	cookie := &http.Cookie{
 		Name: g.cookie, Value: token, Path: "/", MaxAge: int(sessionTTL.Seconds()),
 		HttpOnly: true, Secure: g.opts.Secure, SameSite: http.SameSiteLaxMode,
-	})
+	}
+	// localhost and <slug>.apps.localhost are cross-site. Only cross-site frames
+	// need a partitioned session scoped to the embedding site, including in development.
+	if r.Header.Get("Sec-Fetch-Dest") == "iframe" && r.Header.Get("Sec-Fetch-Site") == "cross-site" {
+		cookie.Secure = true
+		cookie.Partitioned = true
+		cookie.SameSite = http.SameSiteNoneMode
+	}
+	http.SetCookie(w, cookie)
 	w.Header().Set("Cache-Control", "no-store")
 	http.Redirect(w, r, safeReturn(r.URL.Query().Get("return")), http.StatusSeeOther)
 }
 
 // loginURL preserves the original application path through the main-site handshake.
-func (g *Gateway) loginURL(slug string, r *http.Request) string {
-	return strings.TrimSuffix(g.opts.WorkbenchOrigin, "/") + "/apps/open?" + url.Values{"app": {slug}, "return": {r.URL.RequestURI()}}.Encode()
+func (g *Gateway) loginURL(slug string, appID int64, r *http.Request) string {
+	return strings.TrimSuffix(g.opts.WorkbenchOrigin, "/") + "/apps/open?" + url.Values{"app": {slug}, "installation": {strconv.FormatInt(appID, 10)}, "return": {r.URL.RequestURI()}}.Encode()
 }
 
 // authorized distinguishes a revoked login from an unavailable session store so outages never start a login loop.
@@ -332,103 +398,7 @@ func (g *Gateway) authorized(ctx context.Context, r *http.Request, appID int64) 
 	return user, nil
 }
 
-// Signed user headers must go directly to the selected container, bypassing process-wide HTTP proxies.
-var upstreamTransport = &http.Transport{
-	DialContext:     (&net.Dialer{Timeout: 30 * time.Second}).DialContext,
-	MaxIdleConns:    100,
-	IdleConnTimeout: 90 * time.Second,
-}
-
-// proxy signs the active deployment after wake-up and forwards directly, retaining legacy identity fields.
-func (g *Gateway) proxy(w http.ResponseWriter, r *http.Request, appID, deploymentID int64, viewer repository.User) {
-	if !g.allowedOrigin(r) {
-		page(w, http.StatusForbidden, "请求来源无效")
-		return
-	}
-	lease, err := g.apps.Upstream(r.Context(), appID, deploymentID)
-	if errors.Is(err, subapp_domain.ErrDraining) {
-		page(w, http.StatusServiceUnavailable, err.Error())
-		return
-	}
-	if err != nil {
-		slog.Warn("gateway: app container unavailable", "app", appID, "error", err)
-		page(w, http.StatusBadGateway, "应用启动失败，请在工作台查看部署和日志")
-		return
-	}
-	failed := false
-	defer func() {
-		lease.Release()
-		if failed {
-			g.apps.Forget(appID, lease.Address)
-		}
-	}()
-	// A user may have logged out during the readiness wait. Warm requests already have a fresh session.
-	if lease.Cold {
-		viewer, err = g.authorized(r.Context(), r, appID)
-		if errors.Is(err, auth_domain.ErrUnauthorized) {
-			page(w, http.StatusUnauthorized, "请先登录工作台")
-			return
-		}
-		if err != nil {
-			page(w, http.StatusServiceUnavailable, "暂时无法验证应用会话")
-			return
-		}
-	}
-	target, err := url.Parse(lease.Address)
-	if err != nil {
-		page(w, http.StatusBadGateway, "应用地址无效")
-		return
-	}
-	headers, err := g.browserHeaders(r, appID, deploymentID, viewer)
-	if err != nil {
-		page(w, http.StatusServiceUnavailable, "应用身份或部署暂不可用")
-		return
-	}
-	reverse := &httputil.ReverseProxy{
-		Transport: upstreamTransport,
-		Rewrite: func(pr *httputil.ProxyRequest) {
-			pr.SetURL(target)
-			pr.Out.Host = pr.In.Host
-			pr.SetXForwarded()
-			for key := range pr.Out.Header {
-				if strings.HasPrefix(strings.ToLower(key), "x-omw-") {
-					delete(pr.Out.Header, key)
-				}
-			}
-			pr.Out.Header.Del("Cookie")
-			for key, values := range headers {
-				pr.Out.Header[key] = values
-			}
-		},
-		// Only host-local application cookies may return through the gateway.
-		ModifyResponse: func(resp *http.Response) error {
-			cookies := resp.Cookies()
-			resp.Header.Del("Set-Cookie")
-			for _, cookie := range cookies {
-				if sessionCookie(cookie.Name) {
-					continue
-				}
-				cookie.Domain = ""
-				resp.Header.Add("Set-Cookie", cookie.String())
-			}
-			return nil
-		},
-		// Stream server-sent events and long responses as they are written.
-		FlushInterval: -1,
-		ErrorHandler: func(w http.ResponseWriter, r *http.Request, err error) {
-			if r.Context().Err() != nil {
-				return
-			}
-			// A container that stopped answering is dropped; the next request starts a new one.
-			slog.Warn("gateway: app container did not answer", "app", appID, "error", err)
-			failed = true
-			page(w, http.StatusBadGateway, "应用暂时无法响应，请稍后重试")
-		},
-	}
-	reverse.ServeHTTP(w, r)
-}
-
-// state bypasses cached pointers for pinned Envoy requests. A concurrent change forces a fresh read
+// state bypasses cached pointers for pinned Traefik requests. A concurrent change forces a fresh read
 // so an older in-flight lookup cannot put an invalidated route back into the cache.
 func (g *Gateway) state(ctx context.Context, slug string, pinned bool) (cached, error) {
 	for {
@@ -471,7 +441,7 @@ func (g *Gateway) loadLive(ctx context.Context, appID int64) (*liveApp, error) {
 	}
 	item := items[0]
 	live := &liveApp{deploymentID: item.Deployment.ID, dir: g.apps.ReleaseDir(appID, item.Release.Digest)}
-	if err := json.Unmarshal(item.Release.Manifest, &live.manifest); err != nil {
+	if live.manifest, err = subapp_domain.ParseManifest(item.Release.Manifest); err != nil {
 		return nil, err
 	}
 	var env []struct {
@@ -500,10 +470,6 @@ func (g *Gateway) loadLive(ctx context.Context, appID int64) (*liveApp, error) {
 
 // invalidate drops an app's cached state after a deployment, stop, start or delete.
 func (g *Gateway) invalidate(appID int64) {
-	select {
-	case g.routesChanged <- struct{}{}:
-	default:
-	}
 	g.mu.Lock()
 	defer g.mu.Unlock()
 	g.revision++
@@ -587,6 +553,7 @@ func safeReturn(target string) string {
 	return target
 }
 
+// randomToken generates independent login and app session secrets.
 func randomToken() (string, error) {
 	buf := make([]byte, 32)
 	if _, err := rand.Read(buf); err != nil {

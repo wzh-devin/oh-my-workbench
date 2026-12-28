@@ -4,7 +4,7 @@
 // file so theme defaults stay consistent across the application.
 //
 // The props:
-//   attribute="class"          the `.dark` class the token layer keys off
+//   attribute                 sync the shadcn class and Arc data attribute
 //   defaultTheme="system"      follow the OS until the visitor picks otherwise
 //   enableSystem               keep following it while "system" is selected
 //   disableTransitionOnChange  suppress transitions during the swap, so a theme
@@ -18,13 +18,14 @@
 
 import { ThemeProvider as NextThemesProvider } from "next-themes"
 
+/** Keep the workbench class and Arc data attribute in sync via next-themes. */
 export function ThemeProvider({
   children,
   ...props
 }: React.ComponentProps<typeof NextThemesProvider>) {
   return (
     <NextThemesProvider
-      attribute="class"
+      attribute={["class", "data-theme"]}
       defaultTheme="system"
       enableSystem
       disableTransitionOnChange

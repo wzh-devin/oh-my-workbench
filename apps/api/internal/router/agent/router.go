@@ -21,6 +21,7 @@ type Router struct{ service *agent_service.Service }
 
 func NewRouter(service *agent_service.Service) *Router { return &Router{service: service} }
 
+// RegisterRoutes 注册仅管理员可用的服务商和模型管理接口。
 func (h *Router) RegisterRoutes(group *gin.RouterGroup) {
 	group.Use(logging.SensitiveBody, func(c *gin.Context) {
 		value, exists := c.Get("auth.session")
@@ -35,8 +36,6 @@ func (h *Router) RegisterRoutes(group *gin.RouterGroup) {
 		}
 		c.Next()
 	})
-	group.GET("/preferences", h.getPreferences)
-	group.POST("/preferences/save", h.savePreferences)
 	group.GET("/providers", h.listProviders)
 	group.GET("/providers/:id", h.getProvider)
 	group.POST("/providers/save", h.saveProvider)

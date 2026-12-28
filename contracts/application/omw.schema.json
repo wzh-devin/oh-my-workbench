@@ -12,6 +12,12 @@
       "not": {"enum": ["www", "api", "app", "apps", "admin", "static", "omw"]}
     },
     "name": {"type": "string", "minLength": 1, "maxLength": 60},
+    "icon": {
+      "oneOf": [
+        {"$ref": "manifest.schema.json#/$defs/lucideIcon"},
+        {"type": "string", "pattern": "^(?:\\./)?(?!(?:\\.{1,2})/)(?!.*//)(?!.*?/\\.{1,2}/)[^/%?#:\\\\][^%?#:\\\\]*\\.png$"}
+      ]
+    },
     "description": {"type": "string", "maxLength": 200},
     "navigation": {"$ref": "manifest.schema.json#/properties/navigation"},
     "build": {
@@ -29,6 +35,9 @@
         "healthCheckPath": {"$ref": "manifest.schema.json#/$defs/path", "minLength": 2}
       }
     },
+    "scopes": {"$ref": "manifest.schema.json#/properties/scopes"},
+    "actions": {"$ref": "manifest.schema.json#/properties/actions"},
+    "uses": {"$ref": "manifest.schema.json#/properties/uses"},
     "env": {
       "type": "array", "maxItems": 200,
       "items": {

@@ -21,7 +21,7 @@ var serviceClient = &http.Client{
 	CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
 }
 
-// ServiceRequest identifies a workspace-scoped operation on a daemon-owned service.
+// ServiceRequest identifies a workspace-scoped operation on an executor-owned service.
 type ServiceRequest struct {
 	ID        string
 	Action    string

@@ -1,3 +1,4 @@
+import { ViewModeTransition } from "@workbench/ui/view-mode-transition"
 import { useCallback, useEffect, useState } from "react"
 import { useNavigate } from "react-router"
 import {
@@ -39,7 +40,7 @@ const OVERVIEW_LIST_VIEW = { RUNS: "runs", SESSIONS: "sessions" } as const
 type OverviewListView =
   (typeof OVERVIEW_LIST_VIEW)[keyof typeof OVERVIEW_LIST_VIEW]
 
-/** 全局 Trace 可观测看板：KPI 指标、多维筛选 Run 列表与高频工具统计。 */
+/** 展示追踪指标和工具统计，仅切换执行记录与会话列表。 */
 export function TraceOverviewPage() {
   const navigate = useNavigate()
 
@@ -433,10 +434,7 @@ export function TraceOverviewPage() {
             )}
           </CardHeader>
           <CardContent>
-            <div
-              key={listView}
-              className="animate-in duration-200 ease-[cubic-bezier(0.22,1,0.36,1)] fade-in-0 motion-reduce:animate-none"
-            >
+            <ViewModeTransition value={listView}>
               {listView === OVERVIEW_LIST_VIEW.SESSIONS ? (
                 <TraceSessionList
                   query={query}
@@ -541,7 +539,7 @@ export function TraceOverviewPage() {
                   ))}
                 </div>
               )}
-            </div>
+            </ViewModeTransition>
           </CardContent>
         </Card>
 

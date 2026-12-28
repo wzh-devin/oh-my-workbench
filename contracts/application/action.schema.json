@@ -1,0 +1,20 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Application action v1",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["requires", "mode", "title", "effect", "input"],
+  "properties": {
+    "capability": {"$ref": "#/properties/mode"},
+    "requires": {"type": "array", "minItems": 1, "maxItems": 100, "uniqueItems": true, "items": {"$ref": "#/properties/mode"}},
+    "mode": {"type": "string", "maxLength": 128, "pattern": "^[a-z][a-z0-9_]*(\\.[a-z][a-z0-9_]*)+$"},
+    "title": {"type": "string", "minLength": 1},
+    "description": {"type": "string"},
+    "effect": {"enum": ["read", "sensitive", "write", "upload", "destructive"]},
+    "preload": {"type": "boolean", "default": false},
+    "input": {"type": "object", "required": ["type"], "properties": {"type": {"const": "object"}}},
+    "maxResultBytes": {"type": "integer", "minimum": 1, "maximum": 1048576, "default": 65536}
+  },
+  "if": {"required": ["preload"], "properties": {"preload": {"const": true}}},
+  "then": {"properties": {"effect": {"const": "read"}}}
+}

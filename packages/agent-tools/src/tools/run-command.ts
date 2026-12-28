@@ -6,8 +6,26 @@ import { WORKSPACE_TOOL_NAME } from "../enums.ts"
 const paramsSchema = Type.Object({
   command: Type.String({
     description:
-      "Bash command to execute inside the isolated sandbox container.",
+      "Shell command in the isolated sandbox. Uses Bash when installed, otherwise /bin/sh.",
   }),
+  interactive: Type.Optional(
+    Type.Boolean({
+      description:
+        "Keep stdin open and return a jobId when ready. Use job input to send text and job output to read replies.",
+    })
+  ),
+  terminal: Type.Optional(
+    Type.Boolean({
+      description:
+        "Request an interactive PTY with combined stdout and stderr. Input may be echoed.",
+    })
+  ),
+  env: Type.Optional(
+    Type.Record(Type.String(), Type.String(), {
+      description:
+        "Non-secret environment variables for this command only. A named service retains them on restart. Do not override WORKSPACE_DIR or SANDBOX_*.",
+    })
+  ),
   workDir: Type.Optional(
     Type.String({ description: "Working subdirectory relative to /workspace." })
   ),
@@ -50,6 +68,9 @@ export function runCommand(
           params.yieldTimeMs !== undefined)
       )
         throw new Error("常驻服务需要名称，且不能指定超时或等待时长")
+      const interactive = params.interactive || params.terminal
+      if (interactive && params.yieldTimeMs !== undefined)
+        throw new Error("交互任务启动后立即返回，不能另设等待时长")
       if (executor.supportsJobs) {
         let displayOutput = ""
         let displayedBytes = 0
@@ -80,10 +101,11 @@ export function runCommand(
           details: { ...result, displayOutput: receipt + "\n" + displayOutput },
         }
       }
-      if (serviceName || params.yieldTimeMs !== undefined)
+      if (serviceName || interactive || params.yieldTimeMs !== undefined)
         throw new Error("后台任务需要聊天会话")
       let streamed = ""
       const result = await executor.runCommand(params.command, {
+        env: params.env,
         workDir: params.workDir,
         timeoutSeconds: params.timeoutSeconds,
         signal,

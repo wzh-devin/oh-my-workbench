@@ -62,6 +62,7 @@ interface InnerSidebarProps {
   children: ReactNode
 }
 
+/** 二级导航随路由和折叠开关平滑收放，手动拖动宽度时始终跟手。 */
 export function InnerSidebar({ label, absent, children }: InnerSidebarProps) {
   const { isOpen } = useInnerSidebar()
   const panelId = useId()
@@ -95,17 +96,6 @@ export function InnerSidebar({ label, absent, children }: InnerSidebarProps) {
     resize.current = null
     setIsResizing(false)
   }
-  // Only the rail toggle slides the panel. A route change that brings the
-  // panel in or takes it away (`absent` flips) swaps it at once, with the
-  // page. Read from the previous render, during render, so the class is
-  // right in the same commit as the width.
-  const [previous, setPrevious] = useState({ isOpen, absent })
-  const [animated, setAnimated] = useState(false)
-  if (previous.isOpen !== isOpen || previous.absent !== absent) {
-    setPrevious({ isOpen, absent })
-    setAnimated(previous.absent === absent)
-  }
-
   return (
     <>
       <aside
@@ -113,8 +103,7 @@ export function InnerSidebar({ label, absent, children }: InnerSidebarProps) {
         id={panelId}
         className={cn(
           "hidden w-(--sidebar-width-inner) shrink-0 overflow-hidden border-r border-border md:flex",
-          animated &&
-            !isResizing &&
+          !isResizing &&
             // ReUI motion.md permits width transitions for sidebar collapse only.
             "transition-[width,visibility] duration-200 ease-linear motion-reduce:transition-none",
           // Collapsed only from lg up, where the rail toggle that reopens the

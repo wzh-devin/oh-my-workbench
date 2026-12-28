@@ -1,0 +1,12 @@
+{
+  "schemaVersion": 1,
+  "name": "项目看板",
+  "navigation": {"path": "/board"},
+  "components": {
+    "web": {"type": "static", "root": "web", "entry": "index.html", "spaFallback": true},
+    "api": {"type": "container", "image": "registry.example.com/apps/board:1.0", "port": 8080, "healthCheckPath": "/health"}
+  },
+  "env": [{"key": "DATABASE_URL", "stage": "runtime", "required": true, "secret": true}],
+  "egress": ["db.board.internal:5432"],
+  "actions": [{"mode": "board.list", "title": "列出看板", "effect": "read", "input": {"type": "object", "additionalProperties": false}}]
+}

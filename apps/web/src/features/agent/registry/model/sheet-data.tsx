@@ -53,7 +53,7 @@ const MINUTE_MS = 60_000
 export const HOUR_MS = 3_600_000
 const DAY_MS = 86_400_000
 
-/** "Now" for the demo; the Dashboard and Workflows read the same instant. */
+/** Fixed reference time for the agent demo. */
 export const REFERENCE_MS = Date.parse("2026-10-06T09:50:00Z")
 export const CURRENT_HOUR_MS = REFERENCE_MS - (REFERENCE_MS % HOUR_MS)
 export const HOURS = 24

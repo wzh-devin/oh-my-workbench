@@ -1,0 +1,32 @@
+# Docker Desktop routes host.docker.internal to the native Go control plane.
+services:
+  traefik:
+    image: traefik@sha256:31267173a15b4944e797a76ffd9c419707c8d8b32fe5b610f80cd0cfa05f372d
+    entrypoint: ["/bin/sh", "/traefik.sh"]
+    ports: ["127.0.0.1:19091:19091", "127.0.0.1:19093:19093"]
+    environment:
+      SUB_APP_TCP_PORTS: "${SUB_APP_TCP_PORTS:-5432}"
+    networks:
+      default:
+        ipv4_address: 10.254.184.2
+      ingress: {}
+      storage: {}
+    volumes:
+      - ../docker/traefik.sh:/traefik.sh:ro
+      - ../../.secrets/dev/traefik:/routes:ro
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+
+networks:
+  default:
+    ipam:
+      config: [{subnet: 10.254.184.0/26}]
+  ingress:
+    internal: true
+    ipam:
+      config: [{subnet: 10.254.184.64/26}]
+  storage:
+    internal: true
+    ipam:
+      config: [{subnet: 10.254.184.128/26}]

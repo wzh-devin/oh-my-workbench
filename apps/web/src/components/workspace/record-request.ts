@@ -7,9 +7,7 @@ export type RecordRequest =
   { key: string; kind: "open"; id: string } | { key: string; kind: "create" }
 
 // ── Record Requests ──
-// Other pages link into a list by URL: `?open=<id>` opens that record's
-// sheet (a notification, a Dashboard row), `?new=1` opens the create sheet
-// (Dashboard's Add Workflow).
+// List links use `?open=<id>` for a record sheet and `?new=1` for a create sheet.
 
 /**
  * 导航提交后消费一次 URL 打开请求，避免重复触发记录弹窗。

@@ -82,18 +82,47 @@ jobs:
           cache-from: type=gha,scope=workspace-storage
           cache-to: type=gha,mode=max,scope=workspace-storage
 
-      - name: Build and push sandbox daemon
+      - name: Build and push lightweight sandbox
         uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7
         with:
           context: .
-          file: deploy/sandbox-daemon/Dockerfile
+          file: deploy/sandbox/Dockerfile
+          target: sandbox
           platforms: linux/amd64,linux/arm64
           push: true
           tags: |
             ${{ steps.release.outputs.image }}-sandbox
             ${{ steps.release.outputs.repository }}:latest-sandbox
-          cache-from: type=gha,scope=sandbox-daemon
-          cache-to: type=gha,mode=max,scope=sandbox-daemon
+          cache-from: type=gha,scope=sandbox-tools
+          cache-to: type=gha,mode=max,scope=sandbox-tools
+
+      - name: Build and push workspace sandbox
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7
+        with:
+          context: .
+          file: deploy/sandbox/Dockerfile
+          target: workspace
+          platforms: linux/amd64,linux/arm64
+          push: true
+          tags: |
+            ${{ steps.release.outputs.image }}-sandbox-workspace
+            ${{ steps.release.outputs.repository }}:latest-sandbox-workspace
+          cache-from: type=gha,scope=sandbox-tools-workspace
+          cache-to: type=gha,mode=max,scope=sandbox-tools-workspace
+
+      - name: Build and push development sandbox
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7
+        with:
+          context: .
+          file: deploy/sandbox/Dockerfile
+          target: toolchain
+          platforms: linux/amd64,linux/arm64
+          push: true
+          tags: |
+            ${{ steps.release.outputs.image }}-sandbox-toolchain
+            ${{ steps.release.outputs.repository }}:latest-sandbox-toolchain
+          cache-from: type=gha,scope=sandbox-tools-toolchain
+          cache-to: type=gha,mode=max,scope=sandbox-tools-toolchain
 
       - name: Build and push application
         uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7

@@ -1,3 +1,6 @@
+import { useTaskCapabilities } from "@/features/workbench/model/tasks"
+import { useMarket } from "@/features/subapps/model/market"
+import { ACTIVITY_CAPABILITY } from "@/features/subapps/model/types"
 import { useId, useState } from "react"
 import { BarChart3Icon, CalendarIcon, TrendingUpIcon } from "lucide-react"
 import type { DateRange } from "react-day-picker"
@@ -86,14 +89,23 @@ export function WorkbenchActivity({
   const [range, setRange] = useState(() => recentActivityRange(new Date(), 7))
   const [draft, setDraft] = useState<DateRange | undefined>()
   const [open, setOpen] = useState(false)
+  const { activityLinks } = useMarket()
+  const tasks = useTaskCapabilities()
+  const available = SERIES_ORDER.filter((key) =>
+    key === "todos"
+      ? tasks.available
+      : activityLinks.has(
+          key === "mail" ? ACTIVITY_CAPABILITY.MAIL : ACTIVITY_CAPABILITY.ASSETS
+        )
+  )
   const [visible, setVisible] = useState<Record<SeriesKey, boolean>>({
-    todos: true,
-    mail: true,
-    assets: true,
+    todos: tasks.available,
+    mail: activityLinks.has(ACTIVITY_CAPABILITY.MAIL),
+    assets: activityLinks.has(ACTIVITY_CAPABILITY.ASSETS),
   })
 
   const records = workbenchActivity(counts, range)
-  const activeSeries = SERIES_ORDER.filter((key) => visible[key])
+  const activeSeries = available.filter((key) => visible[key])
   const topSeries = activeSeries[activeSeries.length - 1]
 
   const totals: Record<SeriesKey, number> = {
@@ -115,12 +127,13 @@ export function WorkbenchActivity({
     null
   )
 
+  /** Keep one enabled series visible even after the last legend item is clicked. */
   const toggleSeries = (key: SeriesKey) => {
     setVisible((current) => {
       const next = { ...current, [key]: !current[key] }
-      const remaining = SERIES_ORDER.filter((k) => next[k])
+      const remaining = available.filter((k) => next[k])
       if (remaining.length === 0) {
-        return { todos: true, mail: true, assets: true }
+        return current
       }
       return next
     })
@@ -280,7 +293,7 @@ export function WorkbenchActivity({
           role="group"
           aria-label="筛选活动模块"
         >
-          {SERIES_ORDER.map((key) => {
+          {available.map((key) => {
             const active = visible[key]
             return (
               <button
@@ -397,7 +410,7 @@ export function WorkbenchActivity({
                 margin={{ top: 8, right: 8, bottom: 0, left: 0 }}
               >
                 <defs>
-                  {SERIES_ORDER.map((key) => (
+                  {available.map((key) => (
                     <linearGradient
                       key={key}
                       id={`act-area-${uid}-${key}`}

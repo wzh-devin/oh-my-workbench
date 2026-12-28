@@ -4,10 +4,6 @@ import {
   CircleOffIcon,
   DatabaseIcon,
   GaugeIcon,
-  ListTodoIcon,
-  MailIcon,
-  NotebookPenIcon,
-  PackageIcon,
   ShieldCheckIcon,
   ShieldOffIcon,
   ShieldQuestionIcon,
@@ -144,15 +140,7 @@ export type WorkspaceOption = {
   icon: LucideIcon
 }
 
-/** 工作台可被 @ 引用的页面图标映射。 */
-export const AGENT_PAGE_ICONS: Record<string, LucideIcon> = {
-  "/todos": ListTodoIcon,
-  "/mail": MailIcon,
-  "/assets": PackageIcon,
-  "/notes": NotebookPenIcon,
-}
-
-/** Icons of @ references that are not built-in apps, keyed by mention kind. */
+/** 技能和 MCP 引用使用固定图标，应用图标来自市场。 */
 export const MENTION_KIND_ICONS: Record<
   Exclude<MentionKind, typeof MENTION_KIND.APP>,
   LucideIcon

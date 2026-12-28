@@ -1,20 +1,54 @@
-import { useState, type ChangeEvent } from "react"
+import { useViewMotion } from "@workbench/ui/use-view-motion"
+import { useEffect, useRef, useState, type ReactNode } from "react"
 import { useNavigate, useParams } from "react-router"
-import { useMarket } from "../model/market"
-import { DEPLOYMENT_STATUS } from "../model/types"
+import {
+  type LucideIcon,
+  CheckIcon,
+  ArrowRightIcon,
+  RocketIcon,
+  CopyIcon,
+  InfoIcon,
+  PencilIcon,
+  BracesIcon,
+  CpuIcon,
+  ShieldCheckIcon,
+  Settings2Icon,
+  ArrowLeftIcon,
+  CircleAlertIcon,
+} from "lucide-react"
 import { toast } from "sonner"
-import { CheckIcon, InfoIcon } from "lucide-react"
 
 import { Alert, AlertDescription } from "@/components/reui/alert"
+import { Badge } from "@/components/reui/badge"
+import { IconTile } from "@/components/reui/icon-tile"
 import {
-  Stepper,
-  StepperIndicator,
-  StepperItem,
-  StepperNav,
-  StepperSeparator,
-  StepperTitle,
-  StepperTrigger,
-} from "@/components/reui/stepper"
+  Dialog,
+  DialogContent,
+  DialogTitle,
+  DialogTrigger,
+} from "@/components/ui/dialog"
+import {
+  ResourceSlider,
+  MEMORY_MARKS,
+  CPU_MARKS,
+  IDLE_MARKS,
+} from "./resource-slider"
+import {
+  Accordion,
+  AccordionItem,
+  AccordionTrigger,
+  AccordionContent,
+} from "@/components/ui/accordion"
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from "@/components/ui/alert-dialog"
 import { Button } from "@/components/ui/button"
 import {
   Card,
@@ -24,45 +58,179 @@ import {
   CardTitle,
 } from "@/components/ui/card"
 import { Checkbox } from "@/components/ui/checkbox"
-import { Field, FieldDescription, FieldLabel } from "@/components/ui/field"
+import { Field, FieldLabel } from "@/components/ui/field"
+import { Label } from "@/components/ui/label"
 import { Input } from "@/components/ui/input"
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from "@/components/ui/select"
+
 import { Skeleton } from "@/components/ui/skeleton"
-import { Switch } from "@/components/ui/switch"
+import { Spinner } from "@/components/ui/spinner"
 
 import { subAppsApi } from "../api/subapps-api"
 import {
   DATABASE_URL,
+  configTarget,
   databaseTarget,
+  envIssues,
   initialForm,
-  readEnv,
   validTarget,
 } from "../model/deploy-form"
-import { manifestLabel, STAGE_LABEL, EFFECT_ORDER } from "../model/format"
-import type { ConfigInput, DeployDraft, ActionEffect } from "../model/types"
+import { ReleaseVersionField } from "./release-version-field"
+import { manifestLabel } from "../model/format"
+import { useMarket } from "../model/market"
+import {
+  releaseVersionPattern,
+  DEPLOYMENT_STATUS,
+  DEPLOY_STEP,
+  VERSION_TAB,
+  MARKET_PATH,
+  type DeployStep,
+  type BuildDraft,
+  type ContainerBuild,
+  type ConfigInput,
+  type DeployDraft,
+} from "../model/types"
 import { useResource } from "../model/use-resource"
+import { PublishingProgress } from "./publication-pipeline"
 import { useAppContext } from "./app-detail-layout"
+import { PermissionScopes } from "./permission-scopes"
+import { EnvFields } from "./env-fields"
 import { RegionError } from "./region-error"
 
-const STEP = {
-  ENV: "env",
-  INFRA: "infra",
-  ACTIONS: "actions",
-  REVIEW: "review",
-} as const
-type StepId = (typeof STEP)[keyof typeof STEP]
+const STEP_TITLE: Record<DeployStep, string> = {
+  [DEPLOY_STEP.ENV]: "环境变量",
+  [DEPLOY_STEP.INFRA]: "资源配额",
+  [DEPLOY_STEP.ACTIONS]: "应用权限",
+  [DEPLOY_STEP.REVIEW]: "确认发布",
+}
+const RESOURCE_FIELDS = [
+  {
+    key: "memoryMiB",
+    label: "内存",
+    unit: "MiB",
+    marks: MEMORY_MARKS,
+    step: 64,
+    min: 64,
+    max: 4096,
+  },
+  {
+    key: "cpuMilli",
+    label: "CPU",
+    unit: "毫核",
+    marks: CPU_MARKS,
+    step: 100,
+    min: 100,
+    max: 4000,
+  },
+  {
+    key: "idleMinutes",
+    label: "空闲休眠",
+    unit: "分钟",
+    marks: IDLE_MARKS,
+    step: 5,
+    min: 0,
+    max: 1440,
+  },
+] as const
 
-const STEP_TITLE: Record<StepId, string> = {
-  env: "环境变量",
-  infra: "资源与出口",
-  actions: "权限",
-  review: "检查配置",
+/** 展开内容与标题文字、摘要对齐，收起时保留分区状态。 */
+function ConfigSection({
+  step,
+  icon: Icon,
+  summary,
+  invalid,
+  children,
+}: {
+  step: DeployStep
+  icon: LucideIcon
+  summary: string
+  invalid?: boolean
+  children: ReactNode
+}) {
+  return (
+    <AccordionItem value={step} data-section={step}>
+      <AccordionTrigger
+        type="button"
+        className="scroll-mt-4 items-center gap-2 hover:no-underline"
+      >
+        <IconTile
+          variant="outline"
+          size="sm"
+          aria-hidden="true"
+          className="hidden @lg/editor:inline-flex"
+        >
+          <Icon />
+        </IconTile>
+        <span className="shrink-0">{STEP_TITLE[step]}</span>
+        <span
+          className={
+            "min-w-0 flex-1 text-right text-xs font-normal " +
+            (invalid ? "text-destructive" : "text-muted-foreground")
+          }
+        >
+          {summary}
+        </span>
+      </AccordionTrigger>
+      <AccordionContent className="motion-reduce:animate-none">
+        {/* 留出触发器边框、两侧图标和间距，子表单按剩余宽度排版。 */}
+        <div className="@container/editor mx-px flex min-w-0 flex-col gap-4 pt-1 pr-6 pb-2 @lg/editor:pl-10">
+          {children}
+        </div>
+      </AccordionContent>
+    </AccordionItem>
+  )
+}
+
+/** 缩短长摘要显示，保留首尾字符便于核对。 */
+function formatDigest(value: string): string {
+  if (value.length <= 24) return value
+  return `${value.slice(0, 14)}…${value.slice(-8)}`
+}
+
+/** 来源检查与部署核对共用缩略标识，复制时保留完整值。 */
+export function CopyableDigest({
+  label,
+  value,
+}: {
+  label: string
+  value: string
+}) {
+  const [copied, setCopied] = useState(false)
+
+  /** 复制完整摘要并给出反馈。 */
+  async function copy() {
+    try {
+      await navigator.clipboard.writeText(value)
+      setCopied(true)
+      toast.success(`已复制${label}`)
+      window.setTimeout(() => setCopied(false), 1500)
+    } catch {
+      toast.error("复制失败")
+    }
+  }
+
+  return (
+    <div className="flex min-w-0 items-center justify-between gap-2">
+      <span
+        title={value}
+        className="min-w-0 truncate font-mono text-xs text-foreground"
+      >
+        {formatDigest(value)}
+      </span>
+      <Button
+        type="button"
+        size="icon-xs"
+        variant="ghost"
+        aria-label={`复制${label}`}
+        onClick={() => void copy()}
+      >
+        {copied ? (
+          <CheckIcon aria-hidden="true" />
+        ) : (
+          <CopyIcon aria-hidden="true" />
+        )}
+      </Button>
+    </div>
+  )
 }
 
 /** 加载选中制品的配置草稿，切换版本会丢弃上一个版本的临时输入。 */
@@ -82,130 +250,274 @@ export function DeployWizard() {
     return <RegionError message={error} onRetry={() => void reload()} />
   if (!draft)
     return (
-      <div className="flex flex-col gap-4">
-        <Skeleton className="h-12 w-full" />
+      <div
+        role="status"
+        aria-label="加载部署配置"
+        className="grid w-full min-w-0 gap-4"
+      >
         <Skeleton className="h-64 w-full" />
+        <Skeleton className="h-10 w-full" />
       </div>
     )
   return <WizardBody key={draft.release.id} draft={draft} />
 }
 
-/** 在本地合并用户输入，必填项完整且用户确认后才能提交配置。 */
-function WizardBody({ draft }: { draft: DeployDraft }) {
+type WizardProps =
+  | { draft: DeployDraft; build?: never }
+  | {
+      draft?: never
+      build: {
+        draft: BuildDraft
+        version: number
+        source: string
+        action: string
+        onClose: (job?: ContainerBuild) => void
+      }
+    }
+
+/** 源码和制品共用变量继承与核对流程，只在最终确认时提交配置。 */
+export function WizardBody(props: WizardProps) {
+  const { build } = props
+  const draft = build ? build.draft : props.draft
+  const release = props.draft?.release
   const { app, reload } = useAppContext()
   const { refreshMarket } = useMarket()
   const navigate = useNavigate()
-  const { release, base } = draft
-  const { manifest } = release
+  const { base } = draft
+  const { manifest, current: reusable } = configTarget(draft)
+  const [version, setVersion] = useState(app.nextReleaseVersion)
+  const targetLabel = build ? version : props.draft.release.version
   const { web, api } = manifest.components
-  const steps: StepId[] = [
-    ...(manifest.env?.length ? [STEP.ENV] : []),
-    ...(api ? [STEP.INFRA] : []),
-    ...(manifest.actions?.length || manifest.uses?.length
-      ? [STEP.ACTIONS]
-      : []),
-    STEP.REVIEW,
-  ]
-  const [active, setActive] = useState(1)
-  const [form, setForm] = useState<ConfigInput>(() => initialForm(draft))
+  const [expanded, setExpanded] = useState<DeployStep[]>([DEPLOY_STEP.ENV])
+  const [review, setReview] = useState(false)
+  const stepContent = useViewMotion(review ? "review" : "configure")
+  const [confirmDiscard, setConfirmDiscard] = useState(false)
+  const editor = useRef<HTMLDivElement>(null)
+  // 旧制品可声明独立于数据库的固定目标，只能由用户逐项选择。
+  const fixedHosts = reusable ? [] : (manifest.egress ?? [])
+  const hasActions = Boolean(manifest.scopes?.length || manifest.uses?.length)
+  const hasPermissions = hasActions || fixedHosts.length > 0
+  const heading = useRef<HTMLHeadingElement>(null)
+  const configuring = !!build
+  useEffect(() => {
+    if (configuring) {
+      heading.current?.focus({ preventScroll: true })
+      editor.current?.scrollIntoView({ block: "start" })
+    }
+  }, [configuring])
+  const [publishing, setPublishing] = useState(false)
+  const [publishingConfig, setPublishingConfig] = useState<number>()
+  const [initial] = useState(() => initialForm(draft))
+  const [form, setForm] = useState<ConfigInput>(initial)
   const [busy, setBusy] = useState(false)
   const [message, setMessage] = useState("")
-  const current = steps[active - 1]
-  const missing = (manifest.env ?? []).filter(
-    (decl, i) => decl.required && !form.env[i].keep && !form.env[i].value
-  )
-  const database = form.env.find((item) => item.key === DATABASE_URL)
-  const previous = base?.egress?.[0]
-  const [manual, setManual] = useState(form.egress[0] ?? "")
-  const detected =
-    manifest.deploymentEgress && database
-      ? database.keep
-        ? previous
-        : databaseTarget(database.value)
-      : undefined
-  const target = detected ?? manual.trim().toLowerCase()
-  const incomplete = missing.length > 0 || detected === ""
-  const needsGrant =
-    manifest.deploymentEgress &&
-    Boolean(database?.keep || database?.value || target) &&
-    !form.egress.includes(target)
+  const { keyErrors, missing } = envIssues(form.env, manifest)
+  const database = manifest.deploymentEgress
+    ? form.env.find((item) => item.key === DATABASE_URL)
+    : undefined
+  const detected = database?.value ? databaseTarget(database.value) : undefined
+  const customDatabase =
+    (!!database?.value && detected === undefined) ||
+    (database?.keep && !initial.egress[0])
+  // 只有旧快照可能另有已授权的连接。编辑数据库时只替换首项，不改动其他服务。
+  const hasDatabase = !!(database?.keep || database?.value)
+  const databaseHost = detected ?? (hasDatabase ? form.egress[0] : undefined)
+  const savedTargets = form.egress.slice(hasDatabase ? 1 : 0)
+  const targets =
+    manifest.deploymentEgress && databaseHost
+      ? [
+          databaseHost,
+          ...savedTargets.filter((target) => target !== databaseHost),
+        ]
+      : form.egress
+  const databaseError =
+    detected === ""
+      ? "数据库地址无效"
+      : customDatabase && !validTarget(form.egress[0] ?? "")
+        ? "请填写数据库主机和端口"
+        : undefined
+  const incomplete = keyErrors.size > 0 || missing.length > 0 || !!databaseError
 
-  /** 重新填写连接串时，只有完全相同的已确认目标才能沿用授权。 */
-  function replaceEnv(env: ConfigInput["env"]) {
-    const next = env.find((item) => item.key === DATABASE_URL)
-    if (
-      !manifest.deploymentEgress ||
-      !next ||
-      (next.keep === database?.keep && next.value === database.value)
-    ) {
-      setForm({ ...form, env })
-      return
+  const resourceFields = RESOURCE_FIELDS.map((field) => {
+    const value = form.resources[field.key]
+    return {
+      ...field,
+      value,
+      invalid:
+        value !== undefined &&
+        (!Number.isInteger(value) || value < field.min || value > field.max),
     }
-    const candidate = next.keep ? previous : databaseTarget(next.value)
-    setManual("")
-    setForm({
-      ...form,
-      env,
-      egress:
-        candidate &&
-        (form.egress.includes(candidate) ||
-          (base?.releaseId === release.id && candidate === previous))
-          ? [candidate]
-          : [],
+  })
+  const resourceInvalid = !!api && resourceFields.some((field) => field.invalid)
+  const idleMinutes =
+    form.resources.idleMinutes ?? draft.defaults.idleMinutes ?? 0
+
+  // 只有运行中的同一制品且仅改了权限范围时，才可沿用实例。核对时再比较完整表单。
+  const changedScopes = review
+    ? manifest.scopes?.filter(
+        ({ name }) =>
+          form.scopes.includes(name) !== initial.scopes.includes(name)
+      )
+    : undefined
+  const permissionsOnly =
+    !!changedScopes?.length &&
+    props.draft &&
+    props.draft.liveDeploymentId !== "0" &&
+    reusable?.live &&
+    JSON.stringify({ ...form, scopes: initial.scopes }) ===
+      JSON.stringify(initial)
+
+  const submitLabel = permissionsOnly
+    ? "仅更新权限"
+    : (build?.action ?? "保存并发布")
+  const busyLabel = permissionsOnly ? "更新中…" : build ? "提交中…" : "发布中…"
+
+  const filled = form.env.filter((item) => item.keep || item.value).length
+  const memory = form.resources.memoryMiB ?? draft.defaults.memoryMiB
+  const cpu = form.resources.cpuMilli ?? draft.defaults.cpuMilli
+  const issue = incomplete
+    ? DEPLOY_STEP.ENV
+    : resourceInvalid
+      ? DEPLOY_STEP.INFRA
+      : null
+  const envSummary = incomplete
+    ? keyErrors.size
+      ? "请检查变量名"
+      : (databaseError ?? missing.length + " 项必填未填")
+    : form.env.length
+      ? filled + " / " + form.env.length + " 已填"
+      : "未添加"
+  const quotaSummary = resourceInvalid
+    ? "配额超出范围"
+    : memory +
+      " MiB · " +
+      cpu +
+      " 毫核 · " +
+      (idleMinutes ? idleMinutes + " 分钟休眠" : "不休眠")
+  const grants = [
+    manifest.scopes?.length &&
+      form.scopes.length + " / " + manifest.scopes.length + " 项权限",
+    manifest.uses?.length &&
+      form.uses.length + " / " + manifest.uses.length + " 项调用",
+    fixedHosts.length &&
+      form.egress.length + " / " + fixedHosts.length + " 个固定目标",
+  ]
+    .filter(Boolean)
+    .join(" · ")
+
+  /** 从核对页返回指定分区，校验失败时直接聚焦首个需要处理的输入框。 */
+  function jumpToStep(step: DeployStep) {
+    setMessage("")
+    setReview(false)
+    setExpanded([step])
+    // 等待折叠区挂载后再查找控件，避免焦点落回已卸载的核对按钮。
+    requestAnimationFrame(() => {
+      const section = editor.current?.querySelector<HTMLElement>(
+        '[data-section="' + step + '"]'
+      )
+      const invalid = section?.querySelector<HTMLInputElement>(
+        'input[aria-invalid="true"],input:invalid'
+      )
+      const target =
+        invalid ??
+        section?.querySelector<HTMLButtonElement>(
+          '[data-slot="accordion-trigger"]'
+        )
+      target?.focus({ preventScroll: true })
+      target?.scrollIntoView({ block: invalid ? "center" : "start" })
     })
   }
 
-  /** 只在浏览器内读取文件，按清单匹配字段并取消对应密钥的复用。 */
-  async function importEnv(event: ChangeEvent<HTMLInputElement>) {
-    const file = event.target.files?.[0]
-    event.target.value = ""
-    if (!file) return
-    setBusy(true)
+  /** 先定位无效配置，校验通过后展示部署摘要。 */
+  function reviewConfig() {
+    if (issue) {
+      jumpToStep(issue)
+      return
+    }
     setMessage("")
-    try {
-      if (file.size > 65536) throw new Error(".env 文件不能超过 64 KiB")
-      const values = readEnv(
-        new TextDecoder("utf-8", { fatal: true }).decode(
-          await file.arrayBuffer()
-        ),
-        form.env
-      )
-      if (!values.size) throw new Error("文件中没有可导入的环境变量")
-      replaceEnv(
-        form.env.map((item) =>
-          values.has(item.key)
-            ? { ...item, value: values.get(item.key)!, keep: false }
-            : item
-        )
-      )
-      toast.success("已导入 " + values.size + " 个变量")
-    } catch (error) {
-      setMessage(
-        error instanceof Error ? error.message : "导入失败，请重新选择文件"
-      )
-    } finally {
-      setBusy(false)
+    setReview(true)
+    requestAnimationFrame(() => {
+      heading.current?.focus({ preventScroll: true })
+      editor.current?.scrollIntoView({ block: "start" })
+    })
+  }
+
+  /** 切换或恢复数据库连接串时沿用快照中其余服务的授权。 */
+  function replaceEnv(env: ConfigInput["env"]) {
+    const next = env.find((item) => item.key === DATABASE_URL)
+    if (
+      manifest.deploymentEgress &&
+      (next?.keep !== database?.keep || next?.value !== database?.value)
+    ) {
+      const first = next?.keep
+        ? [initial.egress[0] ?? ""]
+        : next?.value
+          ? [""]
+          : []
+      setForm({ ...form, env, egress: [...first, ...savedTargets] })
+    } else {
+      setForm({ ...form, env })
     }
   }
 
-  /** 分开保存与发布，发布只引用服务端确认的配置版本。 */
+  /** 取消配置时返回原来的来源面板或制品列表。 */
+  function discard() {
+    if (build) build.onClose()
+    else
+      navigate(
+        app.system && !app.liveRelease
+          ? MARKET_PATH
+          : "/apps/" + app.id + "/versions?tab=" + VERSION_TAB.RELEASES
+      )
+  }
+
+  /** 按核对结果构建、更新线上权限或保存配置，失败时保留本次编辑。 */
   async function save(publish: boolean) {
     setBusy(true)
+    setPublishing(publish)
     setMessage("")
     try {
+      // 保存和源码构建共用核对页显示的目标列表。
+      const input = { ...form, egress: targets }
+      if (build) {
+        const job = await subAppsApi.startContainerBuild(
+          app.id,
+          build.version,
+          build.draft.revision,
+          version,
+          { baseId: base?.id ?? "0", config: input }
+        )
+        build.onClose(job)
+        return
+      }
+      if (publish && permissionsOnly) {
+        await subAppsApi.applyPermissions(
+          app.id,
+          props.draft.liveDeploymentId,
+          reusable.id,
+          form.scopes
+        )
+        toast.success("权限已生效")
+        await refreshMarket()
+        await reload()
+        navigate(`/apps/${app.id}/versions?tab=${VERSION_TAB.HISTORY}`)
+        return
+      }
+      const { release } = props.draft
       const config = await subAppsApi.saveConfig(
         app.id,
         release.id,
         base?.id ?? "0",
-        form
+        input
       )
       if (publish) {
         try {
+          setPublishingConfig(config.number)
           const result = await subAppsApi.publish(app.id, {
             configId: config.id,
           })
           if (result.status === DEPLOYMENT_STATUS.LIVE)
-            toast.success("已发布 r" + release.number + " · v" + config.number)
+            toast.success("已发布 " + release.version)
           else toast.error(result.error || "发布未完成，请查看部署记录")
         } catch (cause) {
           toast.error(
@@ -216,219 +528,379 @@ function WizardBody({ draft }: { draft: DeployDraft }) {
         } finally {
           await refreshMarket()
         }
-      } else toast.success("已保存配置 v" + config.number)
+      } else toast.success("已保存配置")
       await reload()
-      navigate("/apps/" + app.id + "/versions")
+      navigate(
+        "/apps/" +
+          app.id +
+          "/versions?tab=" +
+          (publish ? VERSION_TAB.HISTORY : VERSION_TAB.CONFIGS) +
+          (publish ? "" : "&config=" + config.id)
+      )
     } catch (error) {
       setMessage(error instanceof Error ? error.message : "保存失败，请重试")
     } finally {
+      setPublishingConfig(undefined)
+      setPublishing(false)
       setBusy(false)
     }
   }
 
-  return (
-    <div className="grid min-w-0 gap-4 xl:grid-cols-3">
-      <Card className="min-w-0 xl:col-span-2">
-        <CardHeader>
-          <CardTitle>配置 r{release.number}</CardTitle>
-        </CardHeader>
-        <CardContent className="flex flex-col gap-4">
-          {steps.length > 1 && (
-            <Stepper
-              value={active}
-              onValueChange={setActive}
-              indicators={{ completed: <CheckIcon aria-hidden="true" /> }}
-            >
-              <StepperNav className="flex-wrap">
-                {steps.map((step, i) => (
-                  <StepperItem
-                    key={step}
-                    step={i + 1}
-                    completed={i + 1 < active}
-                  >
-                    <StepperTrigger
-                      disabled={
-                        busy ||
-                        (incomplete && step !== STEP.ENV) ||
-                        (!!needsGrant &&
-                          step !== STEP.ENV &&
-                          step !== STEP.INFRA)
-                      }
-                    >
-                      <StepperIndicator>{i + 1}</StepperIndicator>
-                      <StepperTitle>{STEP_TITLE[step]}</StepperTitle>
-                    </StepperTrigger>
-                    {i + 1 < steps.length && <StepperSeparator />}
-                  </StepperItem>
-                ))}
-              </StepperNav>
-            </Stepper>
-          )}
-          {current === STEP.ENV && (
+  const parameters = (
+    <Dialog>
+      <DialogTrigger
+        render={
+          <Button
+            type="button"
+            variant="ghost"
+            size="icon-sm"
+            aria-label="版本与运行参数"
+            title="版本与运行参数"
+          />
+        }
+      >
+        <Settings2Icon aria-hidden="true" />
+      </DialogTrigger>
+      <DialogContent className="max-h-[90dvh] overflow-y-auto sm:max-w-lg">
+        <DialogTitle>版本与运行参数</DialogTitle>
+        <dl className="grid min-w-0 grid-cols-[auto_minmax(0,1fr)] items-center gap-x-4 gap-y-3 text-sm">
+          <dt className="text-muted-foreground">当前版本</dt>
+          <dd>{app.liveVersion || "首次部署"}</dd>
+          <dt className="text-muted-foreground">目标版本</dt>
+          <dd className="wrap-anywhere">{targetLabel}</dd>
+          {build && (
             <>
-              <Field>
-                <FieldLabel htmlFor="dotenv">导入 .env</FieldLabel>
-                <Input
-                  disabled={busy}
-                  id="dotenv"
-                  type="file"
-                  onChange={importEnv}
-                />
-                <FieldDescription>
-                  可手动填写或导入文件。文件仅在本机解析，保存时才提交配置。
-                </FieldDescription>
-              </Field>
-              <p
-                role="status"
-                className="text-sm wrap-anywhere text-muted-foreground"
-              >
-                {detected === ""
-                  ? "请填写单个有效的 PostgreSQL 主机和端口，不能使用回环地址或查询参数覆盖目标。"
-                  : missing.length
-                    ? "还需填写 " + missing.map((decl) => decl.key).join("、")
-                    : "必填项已填齐"}
-              </p>
-              {manifest.env?.map((decl, i) => {
-                const item = form.env[i]
-                const saved = base?.env.find(
-                  (previous) =>
-                    previous.key === decl.key &&
-                    previous.secret &&
-                    previous.hasValue
-                )
-                /** 同步更新同一行的值和密钥复用状态。 */
-                const change = (value: string, keep = false) =>
-                  replaceEnv(
-                    form.env.map((row, index) =>
-                      index === i ? { ...item, value, keep } : row
-                    )
-                  )
-                return (
-                  <Field key={decl.key}>
-                    <FieldLabel htmlFor={"env-" + decl.key}>
-                      {decl.key} · {STAGE_LABEL[decl.stage]}
-                      {decl.secret ? " · 密钥" : ""}
-                      {decl.required ? " · 必填" : ""}
-                    </FieldLabel>
-                    <Input
-                      id={"env-" + decl.key}
-                      type={decl.secret ? "password" : "text"}
-                      disabled={busy || item.keep}
-                      value={item.value}
-                      required={decl.required && !item.keep}
-                      maxLength={8192}
-                      autoComplete="off"
-                      onChange={(e) => change(e.target.value)}
-                    />
-                    {decl.description && (
-                      <FieldDescription>{decl.description}</FieldDescription>
-                    )}
-                    {decl.secret && saved && (
-                      <FieldLabel>
-                        <Checkbox
-                          disabled={busy}
-                          checked={item.keep}
-                          onCheckedChange={(checked) =>
-                            change("", checked === true)
-                          }
-                        />
-                        沿用 v{base?.number} 中的密钥
-                      </FieldLabel>
-                    )}
-                  </Field>
-                )
-              })}
+              <dt className="text-muted-foreground">部署来源</dt>
+              <dd className="wrap-anywhere">{build.source}</dd>
+              <dt className="text-muted-foreground">来源标识</dt>
+              <dd>
+                <CopyableDigest label="来源标识" value={build.draft.revision} />
+              </dd>
             </>
           )}
-          {current === STEP.INFRA && (
+          <dt className="text-muted-foreground">应用类型</dt>
+          <dd>{manifestLabel(manifest)}</dd>
+          {manifest.navigation && (
             <>
-              {(
-                [
-                  ["memoryMiB", "内存 (MiB)"],
-                  ["cpuMilli", "CPU (毫核)"],
-                  ["idleMinutes", "空闲休眠 (分钟)"],
-                ] as const
-              ).map(([key, label]) => (
-                <Field key={key}>
-                  <FieldLabel htmlFor={key}>{label}</FieldLabel>
-                  <Input
-                    id={key}
-                    type="number"
-                    value={form.resources[key] ?? ""}
-                    onChange={(e) =>
-                      setForm({
-                        ...form,
-                        resources: {
-                          ...form.resources,
-                          [key]:
-                            e.target.value === ""
-                              ? undefined
-                              : Number(e.target.value),
-                        },
-                      })
-                    }
-                  />
-                </Field>
-              ))}
-              <fieldset className="flex flex-col gap-2">
-                <legend className="text-sm font-medium">允许访问的出口</legend>
-                {manifest.deploymentEgress ? (
+              <dt className="text-muted-foreground">菜单路径</dt>
+              <dd className="font-mono text-xs wrap-anywhere">
+                {manifest.navigation.path}
+              </dd>
+            </>
+          )}
+          {release && (
+            <>
+              <dt className="text-muted-foreground">版本摘要</dt>
+              <dd className="min-w-0">
+                <CopyableDigest label="版本摘要" value={release.digest} />
+              </dd>
+            </>
+          )}
+          {web && (
+            <>
+              <dt className="text-muted-foreground">页面入口</dt>
+              <dd className="font-mono text-xs wrap-anywhere">
+                {web.root}/{web.entry}
+              </dd>
+              <dt className="text-muted-foreground">前端回退</dt>
+              <dd>{web.spaFallback ? "开启" : "关闭"}</dd>
+              {release?.webDigest && (
+                <>
+                  <dt className="text-muted-foreground">静态摘要</dt>
+                  <dd className="min-w-0">
+                    <CopyableDigest
+                      label="静态摘要"
+                      value={release.webDigest}
+                    />
+                  </dd>
+                </>
+              )}
+            </>
+          )}
+          {api && (
+            <>
+              <dt className="text-muted-foreground">服务路径</dt>
+              <dd>
+                {web ? "/api 及其子路径" : "全部业务路径"} · 端口 {api.port}
+              </dd>
+              <dt className="text-muted-foreground">健康检查</dt>
+              <dd className="font-mono text-xs wrap-anywhere">
+                {api.healthCheckPath}
+              </dd>
+              {release?.platform && (
+                <>
+                  <dt className="text-muted-foreground">运行架构</dt>
+                  <dd className="font-mono text-xs">{release.platform}</dd>
+                </>
+              )}
+              {api.image && (
+                <>
+                  <dt className="text-muted-foreground">镜像</dt>
+                  <dd className="min-w-0">
+                    <CopyableDigest label="镜像地址" value={api.image} />
+                  </dd>
+                </>
+              )}
+              {release?.imageDigest && (
+                <>
+                  <dt className="text-muted-foreground">镜像摘要</dt>
+                  <dd className="min-w-0">
+                    <CopyableDigest
+                      label="镜像摘要"
+                      value={release.imageDigest}
+                    />
+                  </dd>
+                </>
+              )}
+              {release?.indexDigest && (
+                <>
+                  <dt className="text-muted-foreground">索引摘要</dt>
+                  <dd className="min-w-0">
+                    <CopyableDigest
+                      label="索引摘要"
+                      value={release.indexDigest}
+                    />
+                  </dd>
+                </>
+              )}
+            </>
+          )}
+        </dl>
+      </DialogContent>
+    </Dialog>
+  )
+
+  return (
+    <div
+      ref={editor}
+      className="@container/editor flex w-full min-w-0 scroll-mt-6 flex-col gap-4 tabular-nums [&_button]:scroll-mb-4 [&_input]:scroll-mb-4"
+    >
+      {draft.runtimeIssue && (
+        <Alert variant="warning" role="status">
+          <InfoIcon aria-hidden="true" />
+          <AlertDescription>{draft.runtimeIssue}</AlertDescription>
+        </Alert>
+      )}
+
+      <Card className="min-w-0">
+        <CardHeader className="flex items-center gap-2 border-b">
+          <div className="flex min-w-0 flex-1 flex-wrap items-center gap-2">
+            <CardTitle>
+              <h1 ref={heading} tabIndex={-1} className="focus:outline-none">
+                {review ? (
+                  permissionsOnly ? (
+                    "核对权限"
+                  ) : build ? (
+                    "确认部署"
+                  ) : (
+                    STEP_TITLE[DEPLOY_STEP.REVIEW]
+                  )
+                ) : (
                   <>
-                    {detected === undefined && (
-                      <Field>
-                        <FieldLabel htmlFor="tcp-target">TCP 目标</FieldLabel>
-                        <Input
-                          id="tcp-target"
-                          value={manual}
-                          autoComplete="off"
-                          placeholder="db.example.com:5432"
-                          onChange={(event) => {
-                            setManual(event.target.value)
-                            setForm({ ...form, egress: [] })
-                          }}
-                        />
-                        <FieldDescription>
-                          只填写主机和端口。未授权时禁止主动外连。
-                        </FieldDescription>
-                      </Field>
-                    )}
-                    {previous && previous !== target && (
-                      <p
-                        role="status"
-                        className="text-sm wrap-anywhere text-muted-foreground"
-                      >
-                        上次授权 {previous}，新目标需要重新确认。
-                      </p>
-                    )}
-                    {validTarget(target) ? (
-                      <FieldLabel className="wrap-anywhere">
-                        <Checkbox
-                          checked={form.egress.includes(target)}
-                          onCheckedChange={(checked) =>
-                            setForm({
-                              ...form,
-                              egress: checked ? [target] : [],
-                            })
-                          }
-                        />
-                        允许{manifest.name}通过 TCP 访问 {target}
-                      </FieldLabel>
-                    ) : (
-                      needsGrant && (
-                        <p
-                          role="alert"
-                          className="text-sm text-muted-foreground"
-                        >
-                          请填写有效的主机和端口后确认授权。
-                        </p>
-                      )
-                    )}
+                    <span className="sr-only">部署配置 · </span>
+                    {manifestLabel(manifest)}
                   </>
-                ) : manifest.egress?.length ? (
-                  manifest.egress.map((host) => (
-                    <FieldLabel key={host}>
+                )}
+              </h1>
+            </CardTitle>
+            {review ? (
+              <span className="flex min-w-0 flex-wrap items-center gap-2 text-xs wrap-anywhere text-muted-foreground">
+                {release?.live ? (
+                  `当前版本 ${targetLabel}`
+                ) : (
+                  <>
+                    {app.liveVersion ? "线上 " + app.liveVersion : "首次部署"}
+                    <ArrowRightIcon aria-hidden="true" className="size-3.5" />
+                    <code className="text-foreground">{targetLabel}</code>
+                  </>
+                )}
+              </span>
+            ) : (
+              <>
+                {release && (
+                  <span className="font-mono text-xs text-muted-foreground">
+                    {targetLabel}
+                  </span>
+                )}
+                <Badge variant="outline">
+                  {base
+                    ? build && !reusable
+                      ? "重新配置"
+                      : base.live
+                        ? "沿用线上配置"
+                        : "基于未上线配置"
+                    : "首次配置"}
+                </Badge>
+                <span
+                  title={build?.source ?? app.url}
+                  className="ml-auto max-w-full truncate text-xs text-muted-foreground [direction:rtl] @lg/editor:max-w-[55%]"
+                >
+                  <bdi>{build?.source || app.url || app.slug}</bdi>
+                </span>
+              </>
+            )}
+          </div>
+          {parameters}
+        </CardHeader>
+        {!review ? (
+          <CardContent ref={stepContent}>
+            {build && (
+              <div className="max-w-xs pb-3">
+                <ReleaseVersionField
+                  value={version}
+                  onChange={setVersion}
+                  disabled={busy}
+                />
+              </div>
+            )}
+            <Accordion
+              multiple
+              disabled={busy}
+              value={expanded}
+              onValueChange={setExpanded}
+            >
+              <ConfigSection
+                step={DEPLOY_STEP.ENV}
+                icon={BracesIcon}
+                summary={envSummary}
+                invalid={incomplete}
+              >
+                <EnvFields
+                  manifest={manifest}
+                  initial={initial.env}
+                  values={form.env}
+                  keyErrors={keyErrors}
+                  busy={busy}
+                  setBusy={setBusy}
+                  setMessage={setMessage}
+                  databaseError={detected === "" ? "数据库地址无效" : undefined}
+                  firstMissing={missing[0]}
+                  onChange={replaceEnv}
+                />
+                {customDatabase && (
+                  <Field data-invalid={!!databaseError}>
+                    <FieldLabel htmlFor="database-host">
+                      数据库主机和端口
+                    </FieldLabel>
+                    <Input
+                      id="database-host"
+                      value={form.egress[0] ?? ""}
+                      autoComplete="off"
+                      required
+                      disabled={busy}
+                      placeholder="db.example.com:5432"
+                      aria-invalid={!!databaseError}
+                      onChange={(event) => {
+                        const host = event.target.value.trim().toLowerCase()
+                        setForm({ ...form, egress: [host, ...savedTargets] })
+                      }}
+                    />
+                  </Field>
+                )}
+                {message && (
+                  <Alert variant="destructive" role="alert">
+                    <AlertDescription>{message}</AlertDescription>
+                  </Alert>
+                )}
+              </ConfigSection>
+              {api && (
+                <ConfigSection
+                  step={DEPLOY_STEP.INFRA}
+                  icon={CpuIcon}
+                  summary={quotaSummary}
+                  invalid={resourceInvalid}
+                >
+                  <div className="flex flex-col gap-6">
+                    {resourceFields.map(
+                      ({
+                        key,
+                        label,
+                        unit,
+                        marks,
+                        step,
+                        min,
+                        max,
+                        value,
+                        invalid,
+                      }) => {
+                        /** 数字输入和滑块共享实际配额，清空数字时回到平台默认值。 */
+                        function update(next?: number) {
+                          setForm({
+                            ...form,
+                            resources: { ...form.resources, [key]: next },
+                          })
+                        }
+                        const effective = value ?? draft.defaults[key] ?? 0
+                        return (
+                          <Field key={key} data-invalid={invalid || undefined}>
+                            <div className="flex items-center justify-between gap-3">
+                              <FieldLabel htmlFor={key}>{label}</FieldLabel>
+                              <div className="flex items-center gap-2">
+                                <Input
+                                  id={key}
+                                  type="number"
+                                  min={min}
+                                  max={max}
+                                  step={1}
+                                  className="w-28 text-right"
+                                  aria-invalid={invalid || undefined}
+                                  aria-describedby={
+                                    invalid ? key + "-range" : undefined
+                                  }
+                                  placeholder={
+                                    "默认 " + (draft.defaults[key] ?? 0)
+                                  }
+                                  value={value ?? ""}
+                                  disabled={busy}
+                                  onChange={(event) =>
+                                    update(
+                                      event.target.value === ""
+                                        ? undefined
+                                        : Number(event.target.value)
+                                    )
+                                  }
+                                />
+                                <span className="w-8 text-xs text-muted-foreground">
+                                  {unit}
+                                </span>
+                              </div>
+                            </div>
+                            <ResourceSlider
+                              marks={marks}
+                              value={effective}
+                              step={step}
+                              label={"调整" + label}
+                              unit={unit}
+                              disabled={busy}
+                              onChange={update}
+                            />
+                            {invalid && (
+                              <span
+                                role="alert"
+                                id={key + "-range"}
+                                className="text-xs text-destructive"
+                              >
+                                请输入 {min}–{max} 之间的整数
+                              </span>
+                            )}
+                          </Field>
+                        )
+                      }
+                    )}
+                  </div>
+                </ConfigSection>
+              )}
+              {hasPermissions && (
+                <ConfigSection
+                  step={DEPLOY_STEP.ACTIONS}
+                  icon={ShieldCheckIcon}
+                  summary={grants}
+                >
+                  {fixedHosts.map((host) => (
+                    <Label key={host} className="cursor-pointer wrap-anywhere">
                       <Checkbox
                         checked={form.egress.includes(host)}
+                        disabled={busy}
                         onCheckedChange={(checked) =>
                           setForm({
                             ...form,
@@ -438,289 +910,339 @@ function WizardBody({ draft }: { draft: DeployDraft }) {
                           })
                         }
                       />
-                      {host}
-                    </FieldLabel>
-                  ))
-                ) : (
-                  <p className="text-sm text-muted-foreground">
-                    此版本没有申请网络出口。
-                  </p>
-                )}
-              </fieldset>
-            </>
-          )}
-          {current === STEP.ACTIONS && (
-            <>
-              {manifest.actions?.map((decl, i) => {
-                const item = form.actions[i]
-                return (
-                  <Field key={decl.mode}>
-                    <FieldLabel>
-                      <Switch
-                        checked={item.enabled}
-                        onCheckedChange={(enabled) =>
-                          setForm({
-                            ...form,
-                            actions: form.actions.map((row, index) =>
-                              index === i ? { ...item, enabled } : row
-                            ),
-                          })
-                        }
-                      />
-                      {decl.title} · {decl.mode}
-                    </FieldLabel>
-                    {decl.description && (
-                      <FieldDescription>{decl.description}</FieldDescription>
-                    )}
-                    <Select
-                      disabled={!item.enabled}
-                      value={item.effect}
-                      onValueChange={(value) =>
-                        setForm({
-                          ...form,
-                          actions: form.actions.map((row, index) =>
-                            index === i
-                              ? { ...item, effect: value as ActionEffect }
-                              : row
-                          ),
-                        })
-                      }
-                    >
-                      <SelectTrigger aria-label={decl.title + " 权限级别"}>
-                        <SelectValue />
-                      </SelectTrigger>
-                      <SelectContent>
-                        {EFFECT_ORDER.filter((option) =>
-                          draft.allowedEffects[item.mode].includes(option.value)
-                        ).map((option) => (
-                          <SelectItem key={option.value} value={option.value}>
-                            {option.label}
-                          </SelectItem>
-                        ))}
-                      </SelectContent>
-                    </Select>
-                  </Field>
-                )
-              })}
-              {!!manifest.uses?.length && (
-                <FieldDescription>
-                  授权后，此应用可在后台直接调用已勾选的操作，无需逐次确认。
-                </FieldDescription>
+                      访问 <span className="font-mono">{host}</span>
+                    </Label>
+                  ))}
+                  {hasActions && (
+                    <PermissionScopes
+                      manifest={manifest}
+                      availableUses={draft.availableUses}
+                      form={form}
+                      busy={busy}
+                      onChange={setForm}
+                    />
+                  )}
+                </ConfigSection>
               )}
-              {manifest.uses?.map((use) => {
-                const grant = draft.availableUses.find(
-                  (item) => item.appId === use.appId && item.mode === use.mode
-                )
-                return (
-                  <Field key={use.appId + "/" + use.mode}>
-                    <FieldLabel>
-                      <Switch
-                        disabled={!grant}
-                        checked={!!grant && form.uses.includes(grant)}
-                        onCheckedChange={(checked) => {
-                          if (!grant) return
-                          setForm({
-                            ...form,
-                            uses: checked
-                              ? [...form.uses, grant]
-                              : form.uses.filter((item) => item !== grant),
-                          })
-                        }}
-                      />
-                      允许调用 {use.appId} / {use.mode}
-                    </FieldLabel>
-                    <FieldDescription>
-                      {use.reason} ·{" "}
-                      {grant
-                        ? EFFECT_ORDER.find(
-                            (item) => item.value === grant.effect
-                          )?.label
-                        : "目标应用、操作或跨应用调用未启用"}
-                    </FieldDescription>
-                  </Field>
-                )
-              })}
-            </>
-          )}
-          {current === STEP.REVIEW && (
-            <div className="flex flex-col gap-3 text-sm wrap-anywhere">
-              <p>
-                环境变量 ·{" "}
-                {form.env.length
-                  ? form.env
-                      .map(
-                        (item) =>
-                          item.key +
-                          (item.keep
+            </Accordion>
+          </CardContent>
+        ) : (
+          <CardContent ref={stepContent}>
+            <div className="flex flex-col divide-y text-sm">
+              <div className="flex flex-col gap-1 pb-3">
+                <strong className="font-medium">
+                  {manifestLabel(manifest)} · {app.name}
+                </strong>
+                <span className="wrap-anywhere text-muted-foreground">
+                  {app.url || app.slug}
+                </span>
+              </div>
+              {!permissionsOnly && form.env.length ? (
+                <div className="flex items-start justify-between gap-4 py-3">
+                  <div className="flex min-w-0 flex-col gap-1">
+                    <span className="text-xs font-medium text-muted-foreground">
+                      环境变量
+                    </span>
+                    <div className="flex flex-wrap gap-1.5">
+                      {form.env.map((item) => (
+                        <Badge
+                          key={item.key}
+                          variant="outline"
+                          className="max-w-full wrap-anywhere whitespace-normal"
+                        >
+                          {item.key}
+                          {item.keep
                             ? "（沿用）"
                             : item.value
                               ? "（已填）"
-                              : "（未填）")
-                      )
-                      .join("、")
-                  : "无"}
-              </p>
-              {api && (
-                <>
-                  <p>
-                    资源 · {form.resources.memoryMiB ?? "默认"} MiB ·{" "}
-                    {form.resources.cpuMilli ?? "默认"} 毫核 · 空闲{" "}
-                    {form.resources.idleMinutes ??
-                      draft.defaults.idleMinutes ??
-                      0}{" "}
-                    分钟
-                  </p>
-                  <p>网络出口 · {form.egress.join("、") || "无"}</p>
-                  <p>
-                    启用操作 ·{" "}
-                    {form.actions
-                      .filter((action) => action.enabled)
-                      .map((action) => action.mode + " (" + action.effect + ")")
-                      .join("、") || "无"}
-                  </p>
-                  {!!manifest.uses?.length && (
-                    <p>
-                      后台调用授权 ·{" "}
-                      {form.uses
-                        .map(
-                          (grant) =>
-                            grant.appId +
-                            " / " +
-                            grant.mode +
-                            " (" +
-                            grant.effect +
-                            ")"
-                        )
-                        .join("、") || "无"}
+                              : "（未填）"}
+                        </Badge>
+                      ))}
+                    </div>
+                  </div>
+                  <Button
+                    type="button"
+                    size="xs"
+                    variant="ghost"
+                    disabled={busy}
+                    aria-label={"修改" + STEP_TITLE[DEPLOY_STEP.ENV]}
+                    onClick={() => jumpToStep(DEPLOY_STEP.ENV)}
+                  >
+                    <PencilIcon aria-hidden="true" />
+                    修改
+                  </Button>
+                </div>
+              ) : null}
+
+              {!permissionsOnly &&
+                manifest.deploymentEgress &&
+                savedTargets.length > 0 && (
+                  <div className="flex flex-col gap-1 py-3">
+                    <span className="text-xs font-medium text-muted-foreground">
+                      沿用的网络授权
+                    </span>
+                    <span className="wrap-anywhere">
+                      {savedTargets.join("、")}
+                    </span>
+                  </div>
+                )}
+              {!permissionsOnly && api && (
+                <div className="flex items-start justify-between gap-4 py-3">
+                  <div className="flex min-w-0 flex-col gap-1">
+                    <span className="text-xs font-medium text-muted-foreground">
+                      资源配额
+                    </span>
+                    <p className="tabular-nums">
+                      内存 {memory} MiB · CPU {cpu} 毫核 ·{" "}
+                      {idleMinutes
+                        ? "空闲 " + idleMinutes + " 分钟后休眠"
+                        : "不自动休眠"}
                     </p>
-                  )}
-                </>
+                  </div>
+                  <Button
+                    type="button"
+                    size="xs"
+                    variant="ghost"
+                    disabled={busy}
+                    aria-label={"修改" + STEP_TITLE[DEPLOY_STEP.INFRA]}
+                    onClick={() => jumpToStep(DEPLOY_STEP.INFRA)}
+                  >
+                    <PencilIcon aria-hidden="true" />
+                    修改
+                  </Button>
+                </div>
+              )}
+
+              {hasPermissions && (
+                <div className="flex items-start justify-between gap-4 py-3">
+                  <div className="flex min-w-0 flex-1 flex-col gap-2">
+                    <span className="text-xs font-medium text-muted-foreground">
+                      {permissionsOnly ? "权限变更" : "权限与调用授权"}
+                    </span>
+                    <span className="font-medium">{grants} 已授权</span>
+                    {!!manifest.scopes?.length && (
+                      <ul className="grid gap-x-4 gap-y-1 @lg/editor:grid-cols-2 @2xl/editor:grid-cols-3">
+                        {(permissionsOnly
+                          ? changedScopes
+                          : manifest.scopes.filter((scope) =>
+                              form.scopes.includes(scope.name)
+                            )
+                        ).map((scope) => {
+                          const enabled = form.scopes.includes(scope.name)
+                          return (
+                            <li
+                              key={scope.name}
+                              className="flex items-center gap-1.5 text-xs wrap-anywhere"
+                            >
+                              {permissionsOnly ? (
+                                <Badge
+                                  variant={
+                                    enabled ? "success-light" : "warning-light"
+                                  }
+                                >
+                                  {enabled ? "授权" : "撤销"}
+                                </Badge>
+                              ) : (
+                                <CheckIcon
+                                  className="size-4 shrink-0 text-success"
+                                  aria-hidden="true"
+                                />
+                              )}
+                              {scope.title}
+                            </li>
+                          )
+                        })}
+                      </ul>
+                    )}
+                    {!permissionsOnly && !!manifest.uses?.length && (
+                      <p className="text-xs wrap-anywhere text-muted-foreground">
+                        后台调用：
+                        {form.uses
+                          .map(
+                            (grant) =>
+                              grant.appId +
+                              " / " +
+                              grant.mode +
+                              " (" +
+                              grant.effect +
+                              ")"
+                          )
+                          .join("、") || "无"}
+                      </p>
+                    )}
+                  </div>
+                  <Button
+                    type="button"
+                    size="xs"
+                    variant="ghost"
+                    disabled={busy}
+                    aria-label={"修改" + STEP_TITLE[DEPLOY_STEP.ACTIONS]}
+                    onClick={() => jumpToStep(DEPLOY_STEP.ACTIONS)}
+                  >
+                    <PencilIcon aria-hidden="true" />
+                    修改
+                  </Button>
+                </div>
               )}
             </div>
-          )}
-          {message && (
+            {release && publishingConfig !== undefined && (
+              <PublishingProgress
+                appId={app.id}
+                config={publishingConfig}
+                release={release.version}
+                previous={app.lastDeployment?.number ?? 0}
+              />
+            )}
+          </CardContent>
+        )}
+        <CardFooter
+          role="group"
+          aria-label="部署操作"
+          className="flex-col items-stretch gap-2 bg-transparent"
+        >
+          {review && message && (
             <Alert variant="destructive" role="alert">
               <AlertDescription>{message}</AlertDescription>
             </Alert>
           )}
-        </CardContent>
-        <CardFooter className="flex flex-wrap gap-2">
-          {active > 1 && (
-            <Button
-              type="button"
-              variant="outline"
-              disabled={busy}
-              onClick={() => setActive(active - 1)}
-            >
-              上一步
-            </Button>
-          )}
-          {current === STEP.REVIEW ? (
-            <>
+
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            {review ? (
               <Button
                 type="button"
-                variant="outline"
-                disabled={busy || incomplete || needsGrant}
-                onClick={() => void save(false)}
+                variant="ghost"
+                size="sm"
+                disabled={busy}
+                onClick={() => jumpToStep(expanded[0] ?? DEPLOY_STEP.ENV)}
               >
-                保存配置
+                <ArrowLeftIcon aria-hidden="true" />
+                返回配置
               </Button>
-              <Button
-                type="button"
-                disabled={
-                  busy || incomplete || needsGrant || !!draft.runtimeIssue
-                }
-                onClick={() => void save(true)}
+            ) : issue ? (
+              <div
+                role="status"
+                className="flex items-center gap-1.5 text-xs text-muted-foreground"
               >
-                {busy ? "处理中…" : "保存并发布"}
-              </Button>
-            </>
-          ) : (
-            <Button
-              type="button"
-              disabled={
-                busy || incomplete || (current === STEP.INFRA && needsGrant)
-              }
-              onClick={() => setActive(active + 1)}
-            >
-              下一步
-            </Button>
-          )}
-          <Button
-            type="button"
-            variant="ghost"
-            disabled={busy}
-            onClick={() =>
-              navigate(
-                app.system && !app.liveRelease
-                  ? "/apps"
-                  : "/apps/" + app.id + "/versions"
-              )
-            }
-          >
-            取消
-          </Button>
+                <CircleAlertIcon
+                  aria-hidden="true"
+                  className="size-4 shrink-0 text-warning"
+                />
+                {issue === DEPLOY_STEP.ENV ? envSummary : quotaSummary}
+              </div>
+            ) : null}
+            <div className="ml-auto flex flex-wrap items-center justify-end gap-2">
+              {review ? (
+                <>
+                  {!build && (
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="outline"
+                      disabled={busy || !!issue}
+                      onClick={() => void save(false)}
+                    >
+                      {busy && !publishing ? "保存中…" : "仅保存"}
+                    </Button>
+                  )}
+                  <Button
+                    type="button"
+                    size="sm"
+                    disabled={
+                      busy ||
+                      !!issue ||
+                      (!permissionsOnly && !!draft.runtimeIssue)
+                    }
+                    onClick={() => void save(true)}
+                  >
+                    {publishing ? (
+                      <Spinner />
+                    ) : permissionsOnly ? (
+                      <ShieldCheckIcon aria-hidden="true" />
+                    ) : (
+                      <RocketIcon aria-hidden="true" />
+                    )}
+                    {publishing ? busyLabel : submitLabel}
+                  </Button>
+                </>
+              ) : (
+                <>
+                  {release?.live && form !== initial && (
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="ghost"
+                      disabled={busy}
+                      onClick={() => {
+                        setForm(initial)
+                        setMessage("")
+                      }}
+                    >
+                      还原
+                    </Button>
+                  )}
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="outline"
+                    disabled={busy}
+                    onClick={() => {
+                      // 编辑时不逐次序列化环境变量，离开时再确认是否有未保存的修改。
+                      if (
+                        (build && version !== app.nextReleaseVersion) ||
+                        JSON.stringify(form) !== JSON.stringify(initial)
+                      )
+                        setConfirmDiscard(true)
+                      else discard()
+                    }}
+                  >
+                    取消
+                  </Button>
+                  <Button
+                    type="button"
+                    size="sm"
+                    disabled={
+                      busy || (!!build && !releaseVersionPattern.test(version))
+                    }
+                    onClick={reviewConfig}
+                  >
+                    {issue ? (
+                      <>
+                        <CircleAlertIcon aria-hidden="true" />
+                        检查{STEP_TITLE[issue]}
+                      </>
+                    ) : (
+                      <>
+                        核对部署
+                        <ArrowRightIcon aria-hidden="true" />
+                      </>
+                    )}
+                  </Button>
+                </>
+              )}
+            </div>
+          </div>
         </CardFooter>
       </Card>
-      <Card>
-        <CardHeader>
-          <CardTitle>
-            Release r{release.number} · {manifestLabel(release.manifest)}
-          </CardTitle>
-        </CardHeader>
-        <CardContent className="flex min-w-0 flex-col gap-4">
-          {draft.runtimeIssue && (
-            <Alert variant="info" role="status">
-              <InfoIcon aria-hidden="true" />
-              <AlertDescription>{draft.runtimeIssue}</AlertDescription>
-            </Alert>
-          )}
-          <dl className="grid grid-cols-[auto_minmax(0,1fr)] gap-x-4 gap-y-2 text-sm wrap-anywhere">
-            {manifest.navigation && (
-              <>
-                <dt className="text-muted-foreground">菜单路径</dt>
-                <dd>{manifest.navigation.path}</dd>
-              </>
-            )}
-            <dt className="text-muted-foreground">版本摘要</dt>
-            <dd className="font-mono text-xs">{release.digest}</dd>
-            {web && (
-              <>
-                <dt className="text-muted-foreground">页面入口</dt>
-                <dd>
-                  {web.root}/{web.entry}
-                </dd>
-                <dt className="text-muted-foreground">前端路由回退</dt>
-                <dd>{web.spaFallback ? "开启" : "关闭"}</dd>
-                <dt className="text-muted-foreground">静态摘要</dt>
-                <dd className="font-mono text-xs">{release.webDigest}</dd>
-              </>
-            )}
-            {api && (
-              <>
-                <dt className="text-muted-foreground">服务路径</dt>
-                <dd>
-                  {web ? "/api 及其子路径" : "全部业务路径"} · 端口 {api.port}
-                </dd>
-                <dt className="text-muted-foreground">健康检查</dt>
-                <dd>{api.healthCheckPath}</dd>
-                <dt className="text-muted-foreground">镜像</dt>
-                <dd>
-                  {api.image} · {release.platform}
-                </dd>
-                <dt className="text-muted-foreground">镜像摘要</dt>
-                <dd className="font-mono text-xs">{release.imageDigest}</dd>
-                {release.indexDigest && (
-                  <>
-                    <dt className="text-muted-foreground">索引摘要</dt>
-                    <dd className="font-mono text-xs">{release.indexDigest}</dd>
-                  </>
-                )}
-              </>
-            )}
-          </dl>
-        </CardContent>
-      </Card>
+      <AlertDialog open={confirmDiscard} onOpenChange={setConfirmDiscard}>
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>放弃未保存的修改？</AlertDialogTitle>
+            <AlertDialogDescription>
+              退出后，本次编辑的部署配置将丢失。
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel type="button">继续编辑</AlertDialogCancel>
+            <AlertDialogAction
+              type="button"
+              variant="destructive"
+              onClick={discard}
+            >
+              放弃修改
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
     </div>
   )
 }

@@ -1,5 +1,8 @@
 import { useEffect, useRef, useState } from "react"
-import { WORKSPACE_TOOL_NAME } from "@workbench/agent-tools/enums"
+import {
+  WORKSPACE_TOOL_NAME,
+  PACKAGE_MANAGER,
+} from "@workbench/agent-tools/enums"
 import {
   chatApi,
   parseStreamEvent,
@@ -176,6 +179,11 @@ const STREAM_EVENT_TYPES = [
 
 /** 业务字段只在审批卡中本地化，未知字段保留协议名。 */
 const approvalFields: Record<string, string> = {
+  application: "应用",
+  operation: "操作",
+  actionMode: "操作标识",
+  deployment: "部署编号",
+  fields: "参数数量",
   attachment: "附件序号",
   attachments: "上传附件",
   id: "记录",
@@ -189,8 +197,6 @@ const approvalFields: Record<string, string> = {
   starred: "星标",
   archived: "归档",
   name: "名称",
-  notebookId: "笔记本",
-  markdownLength: "正文字数",
   selectedItems: "已选记录",
   items: "目标",
   targets: "目标",
@@ -203,7 +209,6 @@ const approvalFields: Record<string, string> = {
   enabled: "启用",
   favorite: "收藏",
   locked: "加锁",
-  revisionId: "历史版本",
   scope: "范围",
   ids: "记录",
   parentId: "父目录",
@@ -222,6 +227,7 @@ function formatApproval(
 ): PendingApprovalState {
   const toolName = approval.toolName ?? "tool"
   const label = TOOL_TITLES[toolName] ?? toolName
+  let title = `确认${label}`
   let items = [label]
   let appMode: string | undefined
   let targetCount: number | undefined
@@ -230,7 +236,26 @@ function formatApproval(
       string,
       unknown
     >
-    if (
+    if (toolName === WORKSPACE_TOOL_NAME.PACKAGES) {
+      title = `安装 ${args.name} ${args.version}？`
+      items = [
+        ...(typeof args.reason === "string" && args.reason.trim()
+          ? [args.reason.trim()]
+          : []),
+        `通过 ${args.manager} 安装`,
+        args.manager === PACKAGE_MANAGER.MISE ||
+        args.manager === PACKAGE_MANAGER.APT
+          ? "供当前工作区后续命令使用"
+          : `项目 /workspace/${args.project ?? ""}`,
+        args.manager === PACKAGE_MANAGER.NPM
+          ? "将更新 npm 项目依赖清单和锁文件"
+          : args.manager === PACKAGE_MANAGER.PIP
+            ? "使用项目的 .venv 虚拟环境"
+            : args.manager === PACKAGE_MANAGER.APT
+              ? "在工作区解包 Linux 软件和依赖，不修改系统目录"
+              : "同一工具可保留多个版本",
+      ]
+    } else if (
       toolName === WORKSPACE_TOOL_NAME.DELETE_FILE &&
       Array.isArray(args.paths)
     ) {
@@ -296,7 +321,7 @@ function formatApproval(
     targetCount,
     runId,
     toolCallId: approval.toolCallId,
-    title: `确认${label}`,
+    title,
     items,
     approveLabel: "允许执行",
     rejectLabel: "拒绝",

@@ -55,8 +55,7 @@ export function InnerPanelProvider({ children }: { children: ReactNode }) {
 
 /**
  * The empty slot the shell renders in the secondary panel of a section that
- * owns it. The page portals its content in; nothing fades on a route
- * change, so the panel swaps with the page.
+ * owns it. The page portals its content here independently of the main view.
  *
  * `label` names the slot where nothing around it does (the drawer's copy;
  * the aside carries the name itself).

@@ -1,0 +1,12 @@
+{
+  "schemaVersion": 1,
+  "name": "我的应用",
+  "navigation": { "path": "/" },
+  "components": {
+    "web": {
+      "type": "static",
+      "root": "public",
+      "entry": "index.html"
+    }
+  }
+}

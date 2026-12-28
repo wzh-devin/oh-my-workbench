@@ -88,6 +88,29 @@ export const anthropicAdapter: ProviderAdapter = {
         protocol: "anthropic",
         name: "display_name",
         pagination: "anthropic",
+        /** 仅投影明确的 supported 布尔值，server_tools 不代表客户端函数调用。 */
+        extractConfig(entry) {
+          const source = entry.capabilities
+          if (!source || typeof source !== "object" || Array.isArray(source))
+            return
+          const capabilities: Record<string, boolean> = {}
+          for (const [field, key] of Object.entries({
+            image_input: "vision",
+            thinking: "reasoning",
+            structured_outputs: "structuredOutput",
+          })) {
+            const item = (source as Record<string, unknown>)[field]
+            if (
+              item &&
+              typeof item === "object" &&
+              "supported" in item &&
+              typeof item.supported === "boolean"
+            ) {
+              capabilities[key] = item.supported
+            }
+          }
+          if (Object.keys(capabilities).length) return { capabilities }
+        },
       },
       signal
     )

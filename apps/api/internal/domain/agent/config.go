@@ -16,10 +16,12 @@ import (
 type Config map[string]json.RawMessage
 
 const (
-	CodexPreset   = "codex"
-	CodexProtocol = "openai-codex-responses"
-	CodexBaseURL  = "https://chatgpt.com/backend-api/codex"
-	CodexAuthType = "codex_oauth"
+	OpenRouterPreset  = "openrouter"
+	OpenRouterBaseURL = "https://openrouter.ai/api/v1"
+	CodexPreset       = "codex"
+	CodexProtocol     = "openai-codex-responses"
+	CodexBaseURL      = "https://chatgpt.com/backend-api/codex"
+	CodexAuthType     = "codex_oauth"
 )
 
 // KnownProtocol 只识别配置标识，实际调用仍由 Runtime 核验适配器支持。
@@ -194,6 +196,12 @@ func ContextLimit(raw json.RawMessage) int64 {
 	return limit
 }
 
+// ModelCapabilityFlags 列出可单独编辑的布尔能力，推理档位与协议扩展仍按执行配置校验。
+func ModelCapabilityFlags() []string {
+	return []string{"streaming", ModelCheckTools, "vision", "parallelTools", "reasoning", "structuredOutput", "promptCache"}
+}
+
+// ValidateModel 校验模型标识、显示名称及配置中已知字段的格式和取值。
 func ValidateModel(modelID, name string, raw json.RawMessage) error {
 	if !validation.ValidText(modelID, 255) || strings.IndexFunc(modelID, unicode.IsSpace) >= 0 || !validation.ValidText(name, 100) {
 		return ErrInvalid
@@ -269,7 +277,7 @@ func ValidateModel(modelID, name string, raw json.RawMessage) error {
 		return ErrInvalid
 	}
 	capabilities, _ := optionalObject(value, "capabilities")
-	for _, key := range []string{"streaming", "tools", "vision", "parallelTools", "reasoning", "structuredOutput", "promptCache"} {
+	for _, key := range ModelCapabilityFlags() {
 		if raw, ok := capabilities[key]; ok && !jsonconfig.IsNull(raw) {
 			var enabled bool
 			if json.Unmarshal(raw, &enabled) != nil {

@@ -9,6 +9,7 @@ export const WORKSPACE_TOOL_NAME = {
   WRITE_FILE: "write_file",
   DELETE_FILE: "delete_file",
   RUN_COMMAND: "run_command",
+  PACKAGES: "sandbox_packages",
   // Persisted chat events use these names to render calls made before the tool migration.
   LIST_FILES: "list_files",
   READ_FILE: "read_file",
@@ -143,6 +144,7 @@ export const READ_KIND = {
   DOCUMENT: "document",
 } as const
 export const JOB_ACTION = {
+  INPUT: "input",
   LIST: "list",
   OUTPUT: "output",
   STOP: "stop",
@@ -227,3 +229,37 @@ export const APP_FAILURE = {
   CANCELLED: "cancelled",
 } as const
 export type AppFailure = (typeof APP_FAILURE)[keyof typeof APP_FAILURE]
+
+/** Shared package operations exposed by the workspace sandbox. */
+export const PACKAGE_ACTION = {
+  VERSIONS: "versions",
+  ACTIVATE: "activate",
+  SCAN: "scan",
+  SNAPSHOT: "snapshot",
+  INSTALL: "install",
+  REMOVE: "remove",
+  REUSE: "reuse",
+  POLICY: "policy",
+} as const
+export const PACKAGE_MANAGER = {
+  APT: "apt",
+  MISE: "mise",
+  NPM: "npm",
+  PIP: "pip",
+} as const
+export const PACKAGE_SCOPE = {
+  IMAGE: "image",
+  SHARED: "shared",
+  WORKSPACE: "workspace",
+  PROJECT: "project",
+} as const
+export const PACKAGE_SOURCE = {
+  USER: "user",
+  AGENT: "agent",
+  IMAGE: "image",
+  EXTERNAL: "external",
+} as const
+export type PackageManager =
+  (typeof PACKAGE_MANAGER)[keyof typeof PACKAGE_MANAGER]
+export type PackageScope = (typeof PACKAGE_SCOPE)[keyof typeof PACKAGE_SCOPE]
+export type PackageAction = (typeof PACKAGE_ACTION)[keyof typeof PACKAGE_ACTION]

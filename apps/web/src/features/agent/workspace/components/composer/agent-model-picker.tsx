@@ -70,6 +70,13 @@ export function AgentModelPicker() {
           id: model.id,
           name: model.name,
           providerId: group.providerId,
+          renderMark: (className?: string) => (
+            <ProviderIcon
+              presetId={group.presetId}
+              modelId={model.modelId}
+              className={className}
+            />
+          ),
         }))
       ),
     [groups]

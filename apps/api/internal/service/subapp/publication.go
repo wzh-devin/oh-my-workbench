@@ -9,6 +9,7 @@ import (
 	"maps"
 	"net/netip"
 	"path/filepath"
+	"reflect"
 	"slices"
 	"time"
 
@@ -94,7 +95,7 @@ func (s *Service) VerifyInstance(ctx context.Context, appID, depID int64, contai
 }
 
 // prepare verifies the original release and provisions only its declared components.
-func (s *Service) prepare(ctx context.Context, live repository.SubAppLive, previous *repository.SubAppLive) (appgateway.Deployment, error) {
+func (s *Service) prepare(ctx context.Context, live repository.SubAppLive, previous *repository.SubAppLive, report func(string)) (appgateway.Deployment, error) {
 	r := live.Release
 	d := appgateway.Deployment{Host: live.App.Slug + "." + s.Domain(), AppID: live.App.ID, DeploymentID: live.Deployment.ID, Serving: true}
 	m, err := domain.ParseManifest(r.Manifest)
@@ -165,6 +166,9 @@ func (s *Service) prepare(ctx context.Context, live repository.SubAppLive, previ
 			request.Previous = &old.Ref
 		}
 	}
+	if report != nil {
+		report("正在准备候选容器和运行配置")
+	}
 	i, err := s.deployments.Do(ctx, request)
 	if err != nil {
 		return d, err
@@ -177,6 +181,10 @@ func (s *Service) prepare(ctx context.Context, live repository.SubAppLive, previ
 	}
 	d.InstanceID = i.Container
 	d.Access = i.Access
+	// A manifest or a matching slug alone must not let a third-party image authorize LAN access.
+	systemRelease := r.Source == domain.SourceCatalog && live.App.CatalogReleaseID != nil && *live.App.CatalogReleaseID == r.ID
+	localBuild := r.Source == domain.SourceLocal && s.buildEnabled(live.App)
+	d.CheckPrivate = live.App.SystemBundleID != nil && s.systemApp(live.App.Slug) != nil && (systemRelease || localBuild)
 	d.HealthPath = api.HealthCheckPath
 	d.IdleTimeout = time.Duration(cmd.Resources.IdleMinutes) * time.Minute
 	// A candidate is stopped while the old writer drains. Its database listener must be acknowledged before startup.
@@ -185,12 +193,15 @@ func (s *Service) prepare(ctx context.Context, live repository.SubAppLive, previ
 			return d, err
 		}
 	}
-	if !i.Running && (len(d.Access.Targets) > 0 || d.Access.Actions) {
+	if !i.Running && (len(d.Access.Targets) > 0 || d.Access.Actions || d.Access.ProxyPort != 0) {
 		staged := d
 		staged.Serving = false
 		if _, err := s.replace(ctx, d.AppID, &staged); err != nil {
 			return d, err
 		}
+	}
+	if report != nil {
+		report("正在启动候选容器")
 	}
 	started, err := s.deployments.Do(ctx, protocol.Command[protocol.AppSpec]{Operation: protocol.Start, Ref: i.Ref})
 	if err != nil {
@@ -221,7 +232,7 @@ func (s *Service) retire(ctx context.Context, live repository.SubAppLive) error 
 	return s.repo.SubApp.BindInstance(ctx, live, "")
 }
 
-// detach keeps EDS alive until the last request has drained, including long-lived streams.
+// detach keeps private egress alive until the last request has drained, including long-lived streams.
 func (s *Service) detach(ctx context.Context, live repository.SubAppLive) error {
 	id := live.App.ID
 	if d, ok := s.active[id]; ok && d.DeploymentID == live.Deployment.ID {
@@ -231,6 +242,9 @@ func (s *Service) detach(ctx context.Context, live repository.SubAppLive) error 
 			if _, err := s.replace(ctx, id, &d); err != nil {
 				return err
 			}
+		}
+		// A previous drain can time out after the public route has already been withdrawn.
+		if d.Endpoint.IsValid() {
 			if err := s.routes.Drain(ctx, d); err != nil {
 				return err
 			}
@@ -240,6 +254,55 @@ func (s *Service) detach(ctx context.Context, live repository.SubAppLive) error 
 		}
 	}
 	return s.retire(ctx, live)
+}
+
+// checkRollback prevents an older release from silently restoring revoked grants.
+// Explicit redeployment after reviewing that release's configuration is still allowed.
+func checkRollback(current, target repository.SubAppLive) error {
+	live, err := configView(current.Config, current.Config.ID)
+	if err != nil {
+		return err
+	}
+	old, err := configView(target.Config, current.Config.ID)
+	if err != nil {
+		return err
+	}
+	denied := fmt.Errorf("%w：回滚会扩大应用权限，请检查目标版本的配置后重新发布", domain.ErrConflict)
+	// A rollback may not restore an outbound destination removed from the live configuration.
+	for _, host := range old.Egress {
+		if !slices.Contains(live.Egress, host) {
+			return denied
+		}
+	}
+	for _, scope := range old.Scopes {
+		if !slices.Contains(live.Scopes, scope) {
+			return denied
+		}
+	}
+	for _, grant := range old.Uses {
+		if !slices.Contains(live.Uses, grant) {
+			return denied
+		}
+	}
+	// The same scope name may cover different operations in two releases.
+	if len(old.Scopes) > 0 && current.Release.ID != target.Release.ID {
+		active, err := domain.ParseManifest(current.Release.Manifest)
+		if err != nil {
+			return err
+		}
+		previous, err := domain.ParseManifest(target.Release.Manifest)
+		if err != nil {
+			return err
+		}
+		for _, op := range previous.Actions {
+			if op.Granted(old.Scopes) && !slices.ContainsFunc(active.Actions, func(now domain.ActionDecl) bool {
+				return now.Mode == op.Mode && now.Granted(live.Scopes) && reflect.DeepEqual(now.Contract(), op.Contract())
+			}) {
+				return denied
+			}
+		}
+	}
+	return nil
 }
 
 // candidate reserves the only writer transition and pins both immutable inputs before any I/O.
@@ -262,9 +325,14 @@ func (s *Service) candidate(ctx context.Context, user, id int64, in req.PublishR
 				return domain.ErrConflict
 			}
 			d.Trigger, d.RollbackOf = domain.TriggerRollback, &old.ID
-			in.ConfigID = old.ConfigID
+			in.ConfigID = old.EffectiveConfigID()
 		}
-		if live.Config, err = tx.SubApp.Config(ctx, in.ConfigID); err != nil {
+		// Compare and copy the active config while holding the same lock that reserves cutover.
+		if in.Upgrade != nil {
+			if live.Config, err = s.upgradeConfig(ctx, tx, app, user, *in.Upgrade); err != nil {
+				return err
+			}
+		} else if live.Config, err = tx.SubApp.Config(ctx, in.ConfigID); err != nil {
 			return err
 		}
 		if live.Config.AppID != id {
@@ -273,6 +341,18 @@ func (s *Service) candidate(ctx context.Context, user, id int64, in req.PublishR
 		d.ConfigID, d.ReleaseID = live.Config.ID, live.Config.ReleaseID
 		if live.Release, err = tx.SubApp.Release(ctx, id, d.ReleaseID); err != nil {
 			return err
+		}
+		if in.RollbackOf != 0 {
+			current, err := tx.SubApp.Live(ctx, id)
+			if err != nil {
+				return err
+			}
+			if len(current) != 1 {
+				return domain.ErrConflict
+			}
+			if err = checkRollback(current[0], live); err != nil {
+				return err
+			}
 		}
 		if live.Release.ImageDigest != "" && s.opts.DeployerSocket == "" {
 			return domain.ErrComponentsPending
@@ -314,18 +394,20 @@ func (s *Service) finish(ctx context.Context, d repository.SubAppDeployment, suc
 				d.Error = "发布未完成，已撤销候选版本"
 			}
 		}
-		steps := []resp.DeploymentStepResponse{}
-		for _, phase := range []string{domain.StepPrepare, domain.StepSwitch} {
-			step := resp.DeploymentStepResponse{Name: phase, Status: domain.StepDone}
-			if phase == d.Phase {
-				step.Status = result
-				steps = append(steps, step)
-				break
-			}
-			steps = append(steps, step)
-		}
-		if d.Steps, err = json.Marshal(steps); err != nil {
+		// Recovery re-reads this record after removing the candidate. Preserve the captured failure verbatim.
+		var steps []resp.DeploymentStepResponse
+		if err := json.Unmarshal(d.Steps, &steps); err != nil {
 			return err
+		}
+		if len(steps) == 0 || steps[len(steps)-1].Status != domain.StepFailed {
+			elapsed := now.Sub(d.CreatedAt).Milliseconds()
+			for _, step := range steps {
+				elapsed -= step.Duration
+			}
+			steps = append(steps, resp.DeploymentStepResponse{Name: d.Phase, Status: result, Duration: elapsed})
+			if d.Steps, err = json.Marshal(steps); err != nil {
+				return err
+			}
 		}
 		if err := tx.SubApp.SaveDeployment(ctx, &d); err != nil {
 			return err
@@ -363,14 +445,28 @@ func (s *Service) Publish(ctx context.Context, user, id int64, in req.PublishReq
 		previous = &old[0]
 	}
 	var route appgateway.Deployment
-	if err == nil {
-		route, err = s.prepare(ctx, next, previous)
+	var steps []resp.DeploymentStepResponse
+	started := d.CreatedAt
+	var report func(string)
+	if in.Upgrade != nil {
+		report = in.Upgrade.Progress
 	}
 	if err == nil {
+		route, err = s.prepare(ctx, next, previous, report)
+	}
+	if err == nil {
+		now := time.Now()
+		steps = append(steps, resp.DeploymentStepResponse{Name: domain.StepPrepare, Status: domain.StepDone, Duration: now.Sub(started).Milliseconds()})
+		started = now
 		d.Phase = domain.StepSwitch
-		err = s.repo.SubApp.SaveDeployment(ctx, d)
+		if d.Steps, err = json.Marshal(steps); err == nil {
+			err = s.repo.SubApp.SaveDeployment(ctx, d)
+		}
 	}
 	if err == nil {
+		if report != nil {
+			report("正在验证路由和服务健康状态")
+		}
 		d.DesiredRouteVersion, err = s.replace(ctx, id, &route)
 	}
 	if err == nil {
@@ -381,23 +477,44 @@ func (s *Service) Publish(ctx context.Context, user, id int64, in req.PublishReq
 	}
 	s.changed(id)
 	if err != nil {
-		slog.Error("application publication failed", "deployment", d.ID, "error", err)
-		// Persist only safe stage descriptions. Docker and database errors can contain credentials.
+		// Persist only controlled error text. Docker and database errors can contain credentials.
+		failed := resp.DeploymentStepResponse{Name: d.Phase, Status: domain.StepFailed, Duration: time.Since(started).Milliseconds()}
+		var probe *domain.ProbeError
 		switch {
+		case errors.Is(err, protocol.ErrTargetResolution):
+			d.Error = protocol.ErrTargetResolution.Error()
 		case errors.Is(err, protocol.ErrNetworkDenied):
 			d.Error = protocol.ErrNetworkDenied.Error()
+		case errors.Is(err, protocol.ErrImage):
+			d.Error = "镜像不可用，请核对镜像名称、标签与节点架构"
+		case errors.As(err, &probe):
+			failed.Name = domain.StepHealth
+			d.Error = probe.Error()
 		case errors.Is(err, domain.ErrHealthCheck):
+			failed.Name = domain.StepHealth
 			d.Error = domain.ErrHealthCheck.Error()
 		case d.Phase == domain.StepPrepare:
 			d.Error = "准备或启动容器失败，请检查镜像、运行配置和网络连接"
 		default:
 			d.Error = "切换应用路由失败，请检查网关状态"
 		}
-		if saveErr := s.repo.SubApp.SaveDeployment(ctx, d); saveErr != nil && !errors.Is(saveErr, domain.ErrConflict) {
+		slog.Error("application publication failed", "deployment", d.ID, "error", d.Error)
+		record, stop := context.WithTimeout(context.WithoutCancel(ctx), 7*time.Second)
+		defer stop()
+		s.captureFailure(record, next, route.InstanceID, &failed)
+		encoded, saveErr := json.Marshal(append(steps, failed))
+		if saveErr == nil {
+			d.Steps = encoded
+			saveErr = s.repo.SubApp.SaveDeployment(record, d)
+		}
+		if saveErr != nil && !errors.Is(saveErr, domain.ErrConflict) {
 			slog.Error("cannot record failure stage", "deployment", d.ID, "error", saveErr)
 		}
 		// A lost commit response is ambiguous. Re-read the transaction outcome before touching either instance.
 		s.ready = false
+		if report != nil {
+			report("发布遇到错误，正在核对部署状态并尝试恢复")
+		}
 		recovery, cancel := context.WithTimeout(context.WithoutCancel(ctx), 2*time.Minute)
 		defer cancel()
 		if e := s.reconcile(recovery); e != nil {

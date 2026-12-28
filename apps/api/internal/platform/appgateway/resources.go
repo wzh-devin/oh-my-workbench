@@ -1,184 +1,264 @@
+// Package appgateway publishes one atomic Traefik file-provider snapshot per routing change.
 package appgateway
 
 import (
+	"context"
+	"crypto/rand"
+	"crypto/sha256"
+	"encoding/json"
+	"errors"
 	"fmt"
+	"net"
+	"net/http"
 	"net/netip"
+	"os"
+	"path/filepath"
+	"regexp"
 	"strconv"
 	"strings"
 	"time"
 
-	cluster "github.com/envoyproxy/go-control-plane/envoy/config/cluster/v3"
-	core "github.com/envoyproxy/go-control-plane/envoy/config/core/v3"
-	endpoint "github.com/envoyproxy/go-control-plane/envoy/config/endpoint/v3"
-	listener "github.com/envoyproxy/go-control-plane/envoy/config/listener/v3"
-	route "github.com/envoyproxy/go-control-plane/envoy/config/route/v3"
-	ext_authz "github.com/envoyproxy/go-control-plane/envoy/extensions/filters/http/ext_authz/v3"
-	router "github.com/envoyproxy/go-control-plane/envoy/extensions/filters/http/router/v3"
-	manager "github.com/envoyproxy/go-control-plane/envoy/extensions/filters/network/http_connection_manager/v3"
-	http_types "github.com/envoyproxy/go-control-plane/envoy/type/v3"
-	"github.com/envoyproxy/go-control-plane/pkg/cache/types"
-	cache "github.com/envoyproxy/go-control-plane/pkg/cache/v3"
-	resource "github.com/envoyproxy/go-control-plane/pkg/resource/v3"
-	"google.golang.org/protobuf/types/known/anypb"
-	"google.golang.org/protobuf/types/known/durationpb"
-	"google.golang.org/protobuf/types/known/wrapperspb"
-
-	subapp_domain "github.com/devin/oh-my-workbench/api/internal/domain/subapp"
+	"github.com/devin/oh-my-workbench/api/internal/deployer/protocol"
+	domain "github.com/devin/oh-my-workbench/api/internal/domain/subapp"
 )
 
 const (
-	controlCluster  = "omw-control"
-	platformCluster = "omw-platform"
-	routeName       = "omw-apps"
-	authFilter      = "envoy.filters.http.ext_authz"
+	RouteVersionHeader = "X-Omw-Route-Version"
+	ProbeHeader        = "X-Omw-Route-Probe"
+	SourceHeader       = "X-Omw-Private-Source"
+	TicketHeader       = "X-Omw-Dispatch"
+	ControlPort        = "19090"
+	AppsPort           = "19091"
+	InternalPort       = "19093"
 )
 
 // Deployment describes an internal upstream chosen by the control plane, never an address from a manifest.
-// A staged or draining deployment retains its cluster but does not publish a virtual host.
+// Only serving deployments publish a hostname.
 type Deployment struct {
+	Access       *protocol.Access
+	CheckPrivate bool // Only operator-managed services may confirm saved LAN destinations.
 	AppID        int64
 	DeploymentID int64
 	Host         string
 	Endpoint     netip.AddrPort
-	Web          bool
-	Serving      bool
-	HealthPath   string
+	InstanceID   string
+	IdleTimeout  time.Duration
+	// Wake sends requests to Go while retaining the old endpoint only to observe its final drain.
+	Wake       bool
+	Web        bool
+	Serving    bool
+	HealthPath string
 }
 
-// socket creates a literal address without delegating name resolution to the proxy.
-func socket(addr netip.AddrPort) *core.Address {
-	return &core.Address{Address: &core.Address_SocketAddress{SocketAddress: &core.SocketAddress{
-		Address: addr.Addr().String(), PortSpecifier: &core.SocketAddress_PortValue{PortValue: uint32(addr.Port())},
-	}}}
+// Rotate private bindings at process startup, but preserve them across unrelated file updates.
+var bindingSalt = rand.Text()
+var instanceID = regexp.MustCompile(`^[a-zA-Z0-9_-]{1,64}$`)
+
+// Snapshot contains the exact private bindings that generated a single watched file.
+type Snapshot struct {
+	Version               string
+	proof                 string
+	Routes                map[string]Deployment
+	Bindings              map[string]Deployment
+	outbound              map[string]Deployment
+	httpRoutes, tcpRoutes []string
+	data                  []byte
 }
 
-// ingress installs authorization before the terminal router. Errors fail closed, including control-plane outages.
-func ingress(bind netip.AddrPort, ads *core.ConfigSource) (*listener.Listener, error) {
-	authConfig, err := anypb.New(&ext_authz.ExtAuthz{
-		TransportApiVersion: core.ApiVersion_V3, StatusOnError: &http_types.HttpStatus{Code: http_types.StatusCode_ServiceUnavailable},
-		Services: &ext_authz.ExtAuthz_GrpcService{GrpcService: &core.GrpcService{
-			TargetSpecifier: &core.GrpcService_EnvoyGrpc_{EnvoyGrpc: &core.GrpcService_EnvoyGrpc{ClusterName: controlCluster}},
-			Timeout:         durationpb.New(2 * time.Second),
-		}},
-	})
-	if err != nil {
-		return nil, err
-	}
-	routerConfig, err := anypb.New(&router.Router{})
-	if err != nil {
-		return nil, err
-	}
-	hcm, err := anypb.New(&manager.HttpConnectionManager{
-		StatPrefix: routeName, NormalizePath: wrapperspb.Bool(true), PathWithEscapedSlashesAction: manager.HttpConnectionManager_REJECT_REQUEST,
-		RouteSpecifier: &manager.HttpConnectionManager_Rds{Rds: &manager.Rds{RouteConfigName: routeName, ConfigSource: ads}},
-		HttpFilters: []*manager.HttpFilter{
-			{Name: authFilter, ConfigType: &manager.HttpFilter_TypedConfig{TypedConfig: authConfig}},
-			{Name: "envoy.filters.http.router", ConfigType: &manager.HttpFilter_TypedConfig{TypedConfig: routerConfig}},
-		},
-	})
-	if err != nil {
-		return nil, err
-	}
-	filter := &listener.Filter{Name: "envoy.filters.network.http_connection_manager", ConfigType: &listener.Filter_TypedConfig{TypedConfig: hcm}}
-	return &listener.Listener{Name: routeName, Address: socket(bind), FilterChains: []*listener.FilterChain{{Filters: []*listener.Filter{filter}}}}, nil
-}
+type object = map[string]any
 
-// virtualHost keeps the callback and web root on Go, with segment-aware routing for API paths.
-func virtualHost(d Deployment, name string) (*route.VirtualHost, error) {
-	disabled, err := anypb.New(&ext_authz.ExtAuthzPerRoute{Override: &ext_authz.ExtAuthzPerRoute_Disabled{Disabled: true}})
-	if err != nil {
-		return nil, err
+// Build constructs both sides of the gateway from trusted deployment identities.
+// The first pass reaches the Go session handler. Only a single-use dispatch ticket
+// can reach an instance on the second, private entry point.
+func Build(control string, deployments []Deployment) (*Snapshot, error) {
+	s := &Snapshot{Version: rand.Text(), proof: rand.Text(), Routes: map[string]Deployment{}, Bindings: map[string]Deployment{}, outbound: map[string]Deployment{}}
+	routers, services, middlewares := object{}, object{}, object{}
+	tcpRouters, tcpServices := object{}, object{}
+	addService := func(name, addr string) {
+		services[name] = object{"loadBalancer": object{"servers": []object{{"url": "http://" + addr}}}}
 	}
-	checked, err := anypb.New(&ext_authz.ExtAuthzPerRoute{Override: &ext_authz.ExtAuthzPerRoute_CheckSettings{CheckSettings: &ext_authz.CheckSettings{
-		ContextExtensions: map[string]string{appContext: strconv.FormatInt(d.AppID, 10), deploymentContext: strconv.FormatInt(d.DeploymentID, 10)},
-	}}})
-	if err != nil {
-		return nil, err
-	}
-	host := &route.VirtualHost{Name: name, Domains: []string{d.Host}}
-	// Direct responses have no upstream. Only the trusted Go cluster handles a bypassed route.
-	add := func(prefix, target string) {
-		match := &route.RouteMatch{PathSpecifier: &route.RouteMatch_PathSeparatedPrefix{PathSeparatedPrefix: prefix}}
-		if prefix == "/" {
-			match.PathSpecifier = &route.RouteMatch_Prefix{Prefix: "/"}
+	addRouter := func(name, entry, rule, service string, chain ...string) {
+		// App bridges may only enter via explicit private call grants.
+		if entry != "calls" {
+			rule += " && !ClientIP(`" + protocol.ApplicationPool.String() + "`)"
 		}
-		rule := &route.Route{Match: match, TypedPerFilterConfig: map[string]*anypb.Any{authFilter: disabled}}
-		if target == "" {
-			rule.Action = &route.Route_DirectResponse{DirectResponse: &route.DirectResponseAction{Status: 404}}
-		} else {
-			rule.Action = &route.Route_Route{Route: &route.RouteAction{ClusterSpecifier: &route.RouteAction_Cluster{Cluster: target}, Timeout: durationpb.New(0)}}
-			if target == platformCluster && d.Web && prefix == "/" {
-				rule.RequestHeadersToAdd = []*core.HeaderValueOption{{Header: &core.HeaderValue{Key: strings.ToLower(subapp_domain.WebDeploymentHeader), Value: strconv.FormatInt(d.DeploymentID, 10)}, AppendAction: core.HeaderValueOption_OVERWRITE_IF_EXISTS_OR_ADD}}
-			}
-			if target != platformCluster {
-				rule.TypedPerFilterConfig[authFilter] = checked
-				// Rehearsal has no application cookie policy yet. Only the trusted login route may set cookies.
-				rule.ResponseHeadersToRemove = []string{"set-cookie"}
-			}
-		}
-		host.Routes = append(host.Routes, rule)
+		routers[name] = object{"entryPoints": []string{entry}, "rule": rule, "service": service, "middlewares": append([]string{}, chain...)}
+		s.httpRoutes = append(s.httpRoutes, name)
 	}
-	add(subapp_domain.ActionPrefix, "")
-	add(subapp_domain.PlatformPrefix, platformCluster)
-	if d.Endpoint.IsValid() {
-		if d.HealthPath != "" && d.HealthPath != "/" {
-			add(d.HealthPath, "")
-		}
-		if d.Web {
-			add(subapp_domain.APIPrefix, name)
-		} else {
-			add("/", name)
-		}
-	}
-	if d.Web {
-		add("/", platformCluster)
-	}
-	return host, nil
-}
-
-// snapshot builds one complete ADS resource graph and rejects ambiguous or missing destinations.
-func snapshot(version string, bind netip.AddrPort, deployments []Deployment) (*cache.Snapshot, error) {
-	ads := &core.ConfigSource{ResourceApiVersion: core.ApiVersion_V3, ConfigSourceSpecifier: &core.ConfigSource_Ads{Ads: &core.AggregatedConfigSource{}}}
-	listener, err := ingress(bind, ads)
-	if err != nil {
-		return nil, err
-	}
-	routes := &route.RouteConfiguration{Name: routeName, RequestHeadersToRemove: []string{"x-envoy-retry-on", "x-envoy-retry-grpc-on", "x-envoy-max-retries", "x-envoy-hedge-on-per-try-timeout"}}
-	resources := map[resource.Type][]types.Resource{
-		resource.ClusterType: {}, resource.EndpointType: {}, resource.RouteType: {routes}, resource.ListenerType: {listener},
-	}
-	hosts, ids := map[string]bool{}, map[int64]bool{}
+	addService("platform", net.JoinHostPort(control, "11990"))
+	addService("calls", net.JoinHostPort(control, strconv.Itoa(domain.ActionPort)))
+	// The management API is reachable only through this random, per-snapshot rule.
+	addRouter("proof", "internal", fmt.Sprintf("Host(`proof.invalid`) && Header(`%s`, `%s`)", ProbeHeader, s.proof), "api@internal")
+	middlewares["clean"] = object{"headers": object{"customResponseHeaders": object{"Set-Cookie": ""}}}
+	ids := map[int64]bool{}
+	sources := map[netip.Addr]bool{}
 	for _, d := range deployments {
-		if d.AppID <= 0 || d.DeploymentID <= 0 || ids[d.DeploymentID] || (!d.Web && !d.Endpoint.IsValid()) || (d.Endpoint.IsValid() && d.Endpoint.Port() == 0) {
-			return nil, fmt.Errorf("invalid or duplicate deployment %d", d.DeploymentID)
+		if d.AppID <= 0 || d.DeploymentID <= 0 || ids[d.DeploymentID] || (!d.Web && !d.Wake && !d.Endpoint.IsValid()) || d.Wake && (!d.Serving || d.Web) || (!d.Endpoint.IsValid() && (d.InstanceID != "" || d.Access != nil)) {
+			return nil, fmt.Errorf("invalid deployment %d", d.DeploymentID)
 		}
 		ids[d.DeploymentID] = true
-		name := fmt.Sprintf("app-%d-%d", d.AppID, d.DeploymentID)
+		name := "app-" + strconv.FormatInt(d.DeploymentID, 10)
 		if d.Endpoint.IsValid() {
-			clusterConfig := &cluster.Cluster{Name: name, ConnectTimeout: durationpb.New(2 * time.Second),
-				ClusterDiscoveryType: &cluster.Cluster_Type{Type: cluster.Cluster_EDS}, EdsClusterConfig: &cluster.Cluster_EdsClusterConfig{EdsConfig: ads}}
-			upstream := &endpoint.LbEndpoint{HostIdentifier: &endpoint.LbEndpoint_Endpoint{Endpoint: &endpoint.Endpoint{Address: socket(d.Endpoint)}}}
-			endpoints := &endpoint.ClusterLoadAssignment{ClusterName: name, Endpoints: []*endpoint.LocalityLbEndpoints{{LbEndpoints: []*endpoint.LbEndpoint{upstream}}}}
-			resources[resource.ClusterType] = append(resources[resource.ClusterType], clusterConfig)
-			resources[resource.EndpointType] = append(resources[resource.EndpointType], endpoints)
+			ip := d.Endpoint.Addr()
+			if !ip.Is4() || !ip.IsPrivate() || d.Endpoint.Port() == 0 || !instanceID.MatchString(d.InstanceID) || sources[ip] {
+				return nil, errors.New("invalid or duplicate private instance")
+			}
+			sources[ip] = true
+			// ClientIP is the TCP peer on an isolated per-launch bridge, never a forwarded header.
+			if access := d.Access; access != nil {
+				if !access.Gateway.Is4() || !access.Gateway.IsPrivate() || access.Gateway == ip {
+					return nil, errors.New("invalid egress binding")
+				}
+				if len(access.Listeners) > 0 && len(access.Listeners) != len(access.Targets) {
+					return nil, errors.New("invalid egress listeners")
+				}
+				for index, target := range access.Targets {
+					listener := target.Port()
+					if len(access.Listeners) > 0 {
+						listener = access.Listeners[index]
+					}
+					if listener == 0 {
+						return nil, errors.New("invalid egress listener")
+					}
+					port := strconv.Itoa(int(listener))
+					out := name + "-out-" + port
+					if !domain.AllowedDestination(target.Addr()) || !domain.BusinessPort(target.Port()) || tcpRouters[out] != nil {
+						return nil, errors.New("invalid egress grant")
+					}
+					tcpServices[out] = object{"loadBalancer": object{"servers": []object{{"address": target.String()}}}}
+					tcpRouters[out] = object{"entryPoints": []string{"out-" + port}, "rule": "ClientIP(`" + ip.String() + "`)", "service": out}
+					s.tcpRoutes = append(s.tcpRoutes, out)
+				}
+				if access.ProxyPort != 0 {
+					port := strconv.Itoa(int(access.ProxyPort))
+					if access.ProxyDigest == "" || tcpRouters[name+"-out-"+port] != nil {
+						return nil, errors.New("invalid outbound proxy binding")
+					}
+					key := name + "-proxy"
+					s.outbound[strconv.FormatInt(d.DeploymentID, 10)] = d
+					tcpServices[key] = object{"loadBalancer": object{"servers": []object{{"address": net.JoinHostPort(control, strconv.Itoa(domain.ProxyControlPort))}}}}
+					tcpRouters[key] = object{"entryPoints": []string{"out-" + port}, "rule": "ClientIP(`" + ip.String() + "`)", "service": key}
+					s.tcpRoutes = append(s.tcpRoutes, key)
+				}
+				if access.Actions {
+					key := name + "-calls"
+					middlewares[key] = object{"headers": object{"customRequestHeaders": object{SourceHeader: ip.String()}}}
+					addRouter(key, "calls", "ClientIP(`"+ip.String()+"`) && Path(`"+domain.ActionPath+"`)", "calls", key)
+				}
+			}
 		}
 		if !d.Serving {
 			continue
 		}
-		host := strings.ToLower(d.Host)
-		if host == "" || strings.ContainsAny(host, "* /\\") || hosts[host] {
-			return nil, fmt.Errorf("invalid or duplicate application host %q", host)
+		host := d.Host
+		if h, _, err := net.SplitHostPort(host); err == nil {
+			host = h
 		}
-		hosts[host] = true
-		vhost, err := virtualHost(d, name)
-		if err != nil {
-			return nil, err
+		if host == "" || strings.Trim(host, "abcdefghijklmnopqrstuvwxyz0123456789.-") != "" || s.Routes[host].AppID != 0 {
+			return nil, errors.New("invalid or duplicate application hostname")
 		}
-		routes.VirtualHosts = append(routes.VirtualHosts, vhost)
+		s.Routes[host] = d
+		rule := "Host(`" + host + "`)"
+		headers := object{domain.WebDeploymentHeader: "", domain.WakeDeploymentHeader: "", domain.IdentityHeader: "", "X-Omw-User-Id": "", "X-Omw-User-Name": "", TicketHeader: "", domain.ActionTicketHeader: ""}
+		pin := domain.WebDeploymentHeader
+		if d.Wake {
+			pin = domain.WakeDeploymentHeader
+		}
+		headers[pin] = strconv.FormatInt(d.DeploymentID, 10)
+		middlewares[name] = object{"headers": object{"customRequestHeaders": headers, "customResponseHeaders": object{RouteVersionHeader: s.Version}}}
+		addRouter(name, "apps", rule, "platform", name)
+		if d.Wake || !d.Endpoint.IsValid() {
+			continue
+		}
+		binding := fmt.Appendf(nil, "%s/%d/%d/%s/%s/%s", bindingSalt, d.AppID, d.DeploymentID, d.InstanceID, d.Host, d.Endpoint)
+		key := fmt.Sprintf("%x", sha256.Sum256(binding))
+		s.Bindings[key] = d
+		addService(name, d.Endpoint.String())
+		middlewares[name+"-auth"] = object{"forwardAuth": object{
+			"address":                  "http://" + net.JoinHostPort(control, ControlPort) + "/check/" + key,
+			"authRequestHeaders":       []string{TicketHeader, domain.ActionTicketHeader, ProbeHeader},
+			"authResponseHeadersRegex": "(?i)^X-Omw-.*$",
+		}}
+		addRouter(name+"-direct", "internal", rule, name, name+"-auth", "clean")
 	}
-	graph, err := cache.NewSnapshot(version, resources)
+	// Traefik treats an empty TCP routers map as an invalid standalone element.
+	config := object{"http": object{"routers": routers, "services": services, "middlewares": middlewares}}
+	if len(tcpRouters) > 0 {
+		config["tcp"] = object{"routers": tcpRouters, "services": tcpServices}
+	}
+	data, err := json.Marshal(config)
+	s.data = data
+	return s, err
+}
+
+// Write atomically replaces the only dynamic file. Traefik watches its parent directory.
+func (s *Snapshot) Write(dir string) error {
+	f, err := os.CreateTemp(dir, ".pending-*")
 	if err != nil {
-		return nil, err
+		return err
 	}
-	return graph, graph.Consistent()
+	defer os.Remove(f.Name())
+	if _, err = f.Write(s.data); err == nil {
+		err = f.Sync()
+	}
+	if closeErr := f.Close(); err == nil {
+		err = closeErr
+	}
+	if err != nil {
+		return err
+	}
+	if err = os.Rename(f.Name(), filepath.Join(dir, "apps.yml")); err != nil {
+		return err
+	}
+	folder, err := os.Open(dir)
+	if err != nil {
+		return err
+	}
+	defer folder.Close()
+	return folder.Sync()
+}
+
+// Verify checks the private API for this version, including withdrawals and TCP listeners.
+// A successful HTTP probe by itself cannot confirm a database listener.
+func (s *Snapshot) Verify(ctx context.Context, listener string) error {
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, "http://"+listener+"/api/rawdata", nil)
+	if err != nil {
+		return err
+	}
+	req.Host = "proof.invalid"
+	req.Header.Set(ProbeHeader, s.proof)
+	client := http.Client{Timeout: 2 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
+	res, err := client.Do(req)
+	if err != nil {
+		return err
+	}
+	defer res.Body.Close()
+	if res.StatusCode != http.StatusOK {
+		return fmt.Errorf("route snapshot pending (%d)", res.StatusCode)
+	}
+	type status struct{ Status string }
+	var raw struct {
+		Routers    map[string]status
+		TCPRouters map[string]status
+	}
+	if err = json.NewDecoder(res.Body).Decode(&raw); err != nil {
+		return err
+	}
+	for _, kind := range []struct {
+		want []string
+		have map[string]status
+	}{{s.httpRoutes, raw.Routers}, {s.tcpRoutes, raw.TCPRouters}} {
+		for _, key := range kind.want {
+			if kind.have[key+"@file"].Status != "enabled" {
+				return fmt.Errorf("gateway route %s unavailable", key)
+			}
+			delete(kind.have, key+"@file")
+		}
+		for key := range kind.have {
+			if strings.HasSuffix(key, "@file") {
+				return fmt.Errorf("stale route %s", key)
+			}
+		}
+	}
+	return nil
 }

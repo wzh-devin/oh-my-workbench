@@ -192,6 +192,7 @@ export type ChatModel = z.infer<typeof model>
 export type ChatProvider = z.infer<typeof providerSummary>
 export type ChatStreamEvent = z.infer<typeof streamEvent>
 const appSchema = z.object({
+  catalogKey: z.string().optional(),
   id: z.string().regex(/^[a-z][a-z0-9_]*$/),
   name: z.string().min(1),
   href: z.string().regex(/^\/[a-z][a-z0-9_/-]*$/),

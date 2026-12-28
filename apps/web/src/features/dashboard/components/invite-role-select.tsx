@@ -24,12 +24,12 @@ const INVITE_ROLE_OPTIONS: InviteRoleOption[] = [
   {
     value: "builder",
     label: "Builder",
-    description: "Edit, test and publish workflows.",
+    description: "Edit, test and publish agents.",
   },
   {
     value: "viewer",
     label: "Viewer",
-    description: "See workflows and their runs.",
+    description: "See agents and their runs.",
   },
   {
     value: "admin",

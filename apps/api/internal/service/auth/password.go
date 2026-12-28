@@ -34,9 +34,26 @@ func (s Service) VerifyPassword(ctx context.Context, id int64, current string) e
 	return nil
 }
 
+// Security combines platform password status and the linked third-party accounts.
 func (s Service) Security(ctx context.Context, id int64) (auth_resp.SecurityStateResponse, error) {
 	user, err := s.repo.User.GetByID(ctx, id)
-	return auth_resp.SecurityStateResponse{PasswordSet: user.Password != ""}, err
+	if err != nil {
+		return auth_resp.SecurityStateResponse{}, err
+	}
+	identities, err := s.repo.User.Identities(ctx, id)
+	if err != nil {
+		return auth_resp.SecurityStateResponse{}, err
+	}
+	states := make(map[string]auth_resp.ProviderState)
+	for name, p := range s.providers {
+		states[name] = auth_resp.ProviderState{Configured: p.configured}
+	}
+	for _, identity := range identities {
+		state := states[identity.Provider]
+		state.Account = identity.Label
+		states[identity.Provider] = state
+	}
+	return auth_resp.SecurityStateResponse{PasswordSet: user.Password != "", Providers: states}, nil
 }
 
 // ChangePassword 先准备未来版本的会话，再提交密码；Redis 故障不会造成改密成功却报失败。

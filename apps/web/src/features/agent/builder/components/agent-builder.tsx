@@ -749,8 +749,7 @@ function AgentEditor() {
     const run = runTest(getNodes(), getEdges())
     const last = run.reached.at(-1)
     const failedStep = run.nodes.find((node) => node.data.status === "failed")
-    // The Workflow Editor's closing toast: what ran, how long it took and
-    // which path it chose, with the way into the logs it wrote.
+    // Link the run summary to the logs for the selected path.
     const viewLogs = last
       ? {
           label: "View logs",

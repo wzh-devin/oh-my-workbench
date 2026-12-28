@@ -1,9 +1,12 @@
 package subapp
 
 import (
+	"bytes"
 	"crypto/sha256"
+	"encoding/base64"
 	"encoding/json"
 	"fmt"
+	"image/png"
 	"io/fs"
 	"maps"
 	"path"
@@ -33,23 +36,31 @@ var (
 // ReservedSlugs cannot be used as app subdomains.
 var ReservedSlugs = map[string]bool{"www": true, "api": true, "app": true, "apps": true, "admin": true, "static": true, "omw": true}
 
-// effectRank orders action effects from least to most strict.
-var effectRank = map[appaction.Effect]int{
-	appaction.Read: 0, appaction.Sensitive: 1, appaction.Upload: 2, appaction.Write: 2, appaction.Destructive: 3,
-}
+// actionEffects enumerates the risk levels supported by the dispatcher.
+var actionEffects = []appaction.Effect{appaction.Read, appaction.Sensitive, appaction.Upload, appaction.Write, appaction.Destructive}
 
 // Manifest is manifest.json at the root of a release.
 type Manifest struct {
-	SchemaVersion    int              `json:"schemaVersion"`
-	Components       *Components      `json:"components"`
-	Navigation       *Navigation      `json:"navigation,omitempty"`
-	Uses             []UseDeclaration `json:"uses,omitempty"`
-	Name             string           `json:"name"`
-	Env              []EnvDeclaration `json:"env,omitempty"`
-	DeploymentEgress bool             `json:"deploymentEgress,omitempty"`
-	Egress           []string         `json:"egress,omitempty"`
-	Resources        Resources        `json:"resources,omitzero"`
-	Actions          []ActionDecl     `json:"actions,omitempty"`
+	Description      string             `json:"description,omitempty"`
+	Icon             string             `json:"icon,omitempty"`
+	SchemaVersion    int                `json:"schemaVersion"`
+	Components       *Components        `json:"components"`
+	Navigation       *Navigation        `json:"navigation,omitempty"`
+	Uses             []UseDeclaration   `json:"uses,omitempty"`
+	Name             string             `json:"name"`
+	Env              []EnvDeclaration   `json:"env,omitempty"`
+	DeploymentEgress bool               `json:"deploymentEgress,omitempty"`
+	Egress           []string           `json:"egress,omitempty"`
+	Resources        Resources          `json:"resources,omitzero"`
+	Scopes           []ScopeDeclaration `json:"scopes,omitempty"`
+	Actions          []ActionDecl       `json:"actions,omitempty"`
+}
+
+// ScopeDeclaration describes a permission local to one installation.
+type ScopeDeclaration struct {
+	Name        string `json:"name"`
+	Title       string `json:"title"`
+	Description string `json:"description,omitempty"`
 }
 
 // Navigation declares the optional in-app page shown in the workbench.
@@ -69,8 +80,10 @@ type EnvDeclaration struct {
 // Release and runtime limits are shared by the upload service and the isolated node worker.
 const (
 	MaxReleaseFiles  = 5000
+	MaxManifestBytes = 1 << 20
 	MaxReleaseBytes  = 200 << 20
 	MaxFileBytes     = 50 << 20
+	MaxEnvVariables  = 200
 	DefaultMemoryMiB = 256
 	DefaultCPUMilli  = 500
 )
@@ -84,6 +97,8 @@ type Resources struct {
 
 // ActionDecl is an action the release exposes to the Agent and other apps.
 type ActionDecl struct {
+	Capability     string           `json:"capability,omitempty"`
+	Requires       []string         `json:"requires,omitempty"`
 	Input          map[string]any   `json:"input,omitempty"`
 	MaxResultBytes int              `json:"maxResultBytes,omitempty"`
 	Preload        bool             `json:"preload,omitempty"`
@@ -91,6 +106,13 @@ type ActionDecl struct {
 	Title          string           `json:"title"`
 	Description    string           `json:"description,omitempty"`
 	Effect         appaction.Effect `json:"effect"`
+}
+
+// Contract returns the authorization-relevant parts of an operation independently of its display text.
+func (a ActionDecl) Contract() ActionDecl {
+	a.Title, a.Description = "", ""
+	a.Requires = slices.Sorted(slices.Values(a.Requires))
+	return a
 }
 
 // Compile resolves the same schema for publication and input validation without a remote loader.
@@ -107,8 +129,33 @@ func (a ActionDecl) Compile() (string, *jsonschema.Resolved, error) {
 	return string(raw), resolved, err
 }
 
-// normalize trims the display name and checks the manifest, returning a message that names the first problem.
-func (m *Manifest) normalize() error {
+// ValidateIcon admits only bundled glyphs and bounded PNGs without a network dependency.
+func ValidateIcon(icon string) error {
+	if icon == "" || lucideIcons[icon] {
+		return nil
+	}
+	data, ok := strings.CutPrefix(icon, IconPNGPrefix)
+	if !ok || len(data) > base64.StdEncoding.EncodedLen(MaxIconBytes) || strings.ContainsAny(data, "\r\n") {
+		return fmt.Errorf("%w：icon 必须是受支持的 Lucide 图标或不超过 32 KiB 的 PNG", ErrManifestInvalid)
+	}
+	raw, err := base64.StdEncoding.Strict().DecodeString(data)
+	if err != nil || len(raw) > MaxIconBytes {
+		return fmt.Errorf("%w：icon 的 PNG 编码或大小无效", ErrManifestInvalid)
+	}
+	// Bound the decoded pixel buffer before checking the entire file for corruption.
+	cfg, err := png.DecodeConfig(bytes.NewReader(raw))
+	if err != nil || cfg.Width != cfg.Height || cfg.Width > MaxIconSide {
+		return fmt.Errorf("%w：icon 必须是边长不超过 256 像素的正方形 PNG", ErrManifestInvalid)
+	}
+	reader := bytes.NewReader(raw)
+	if _, err := png.Decode(reader); err != nil || reader.Len() != 0 {
+		return fmt.Errorf("%w：icon 的 PNG 文件无效", ErrManifestInvalid)
+	}
+	return nil
+}
+
+// normalize validates declarations, allowing only source projects to defer action bindings to image labels.
+func (m *Manifest) normalize(pendingActions bool) error {
 	m.Name = strings.TrimSpace(m.Name)
 	if m.Name == "" || len([]rune(m.Name)) > 60 {
 		return fmt.Errorf("%w：name 需要 1–60 个字符", ErrManifestInvalid)
@@ -116,13 +163,20 @@ func (m *Manifest) normalize() error {
 	if m.SchemaVersion != SchemaVersion {
 		return fmt.Errorf("%w：schemaVersion 必须为 1", ErrManifestInvalid)
 	}
+	if utf8.RuneCountInString(m.Description) > 200 {
+		return fmt.Errorf("%w：description 不能超过 200 个字符", ErrManifestInvalid)
+	}
+	m.Description = strings.TrimSpace(m.Description)
+	if err := ValidateIcon(m.Icon); err != nil {
+		return err
+	}
 	if err := m.validateComponents(); err != nil {
 		return err
 	}
 	if m.DeploymentEgress && (m.Components.API == nil || len(m.Egress) > 0) {
 		return fmt.Errorf("%w：部署时授权仅适用于未声明固定出口的服务", ErrManifestInvalid)
 	}
-	if len(m.Env) > 200 || len(m.Actions) > 100 || len(m.Egress) > 50 {
+	if len(m.Env) > MaxEnvVariables || len(m.Actions) > 100 || len(m.Egress) > MaxEgressTargets {
 		return fmt.Errorf("%w：声明数量超限", ErrManifestInvalid)
 	}
 	static := m.Components.API == nil
@@ -156,13 +210,41 @@ func (m *Manifest) normalize() error {
 		}
 		hosts[host] = true
 	}
+	if len(m.Scopes) > 100 {
+		return fmt.Errorf("%w：最多声明 100 个权限范围", ErrManifestInvalid)
+	}
+	scopes := map[string]bool{}
+	for _, scope := range m.Scopes {
+		if _, duplicate := scopes[scope.Name]; duplicate || len(scope.Name) > 128 || !modePattern.MatchString(scope.Name) || strings.TrimSpace(scope.Title) == "" {
+			return fmt.Errorf("%w：权限范围 %q 无效或重复", ErrManifestInvalid, scope.Name)
+		}
+		scopes[scope.Name] = false
+	}
 	modes := map[string]bool{}
+	capabilities := map[string]bool{}
 	for i := range m.Actions {
 		action := &m.Actions[i]
 		if len(action.Mode) > 128 || !modePattern.MatchString(action.Mode) || modes[action.Mode] {
 			return fmt.Errorf("%w：action %q 无效或重复", ErrManifestInvalid, action.Mode)
 		}
 		modes[action.Mode] = true
+		if name := action.Capability; name != "" {
+			if len(action.Requires) == 0 || len(name) > 128 || !modePattern.MatchString(name) || capabilities[name] {
+				return fmt.Errorf("%w：能力 %q 未绑定权限、无效或重复", ErrManifestInvalid, name)
+			}
+			capabilities[name] = true
+		}
+		if (len(scopes) > 0 || action.Requires != nil) && len(action.Requires) == 0 {
+			return fmt.Errorf("%w：操作 %s 缺少权限范围", ErrManifestInvalid, action.Mode)
+		}
+		required := map[string]bool{}
+		for _, name := range action.Requires {
+			if _, declared := scopes[name]; !declared || required[name] {
+				return fmt.Errorf("%w：操作 %s 引用了未声明或重复的权限 %q", ErrManifestInvalid, action.Mode, name)
+			}
+			required[name] = true
+			scopes[name] = true
+		}
 
 		if action.MaxResultBytes < 0 || action.MaxResultBytes > 1<<20 {
 			return fmt.Errorf("%w：action %s 结果上限无效", ErrManifestInvalid, action.Mode)
@@ -179,8 +261,13 @@ func (m *Manifest) normalize() error {
 		if _, _, err := action.Compile(); err != nil {
 			return fmt.Errorf("%w：action %s 的 input Schema 无效", ErrManifestInvalid, action.Mode)
 		}
-		if _, ok := effectRank[action.Effect]; !ok || strings.TrimSpace(action.Title) == "" {
+		if !slices.Contains(actionEffects, action.Effect) || strings.TrimSpace(action.Title) == "" {
 			return fmt.Errorf("%w：action %s 需要 title 和有效的 effect", ErrManifestInvalid, action.Mode)
+		}
+	}
+	for name, used := range scopes {
+		if !used && !pendingActions {
+			return fmt.Errorf("%w：权限范围 %s 未被任何操作使用", ErrManifestInvalid, name)
 		}
 	}
 	if static && (len(m.Egress) > 0 || len(m.Actions) > 0) {
@@ -189,25 +276,34 @@ func (m *Manifest) normalize() error {
 	return nil
 }
 
-// AtLeastAsStrict reports whether an effect override keeps or tightens the declared effect.
-func AtLeastAsStrict(declared, override appaction.Effect) bool {
-	// Automatic write permission must never remove a sensitive read's explicit approval.
-	if declared == appaction.Sensitive {
-		return override == appaction.Sensitive || override == appaction.Destructive
+// ConfigEnv appends custom keys to the declaration order without changing the release.
+// The controller and deployment node must agree on which keys may reach a container.
+func (m Manifest) ConfigEnv(keys []string) ([]EnvDeclaration, error) {
+	declared := make(map[string]bool, len(m.Env))
+	for _, decl := range m.Env {
+		declared[decl.Key] = true
 	}
-	want, ok := effectRank[override]
-	return ok && want >= effectRank[declared]
-}
-
-// AllowedEffects lists valid overrides in presentation order.
-func AllowedEffects(declared appaction.Effect) []appaction.Effect {
-	var allowed []appaction.Effect
-	for _, effect := range []appaction.Effect{appaction.Read, appaction.Sensitive, appaction.Upload, appaction.Write, appaction.Destructive} {
-		if AtLeastAsStrict(declared, effect) {
-			allowed = append(allowed, effect)
+	fields := slices.Clip(m.Env)
+	for _, key := range keys {
+		if declared[key] {
+			continue
 		}
+		if !ValidEnvKey(key) {
+			return nil, fmt.Errorf("%w：变量名无效或为平台保留", ErrInvalid)
+		}
+		if len(fields) >= MaxEnvVariables {
+			return nil, fmt.Errorf("%w：环境变量不能超过 %d 个", ErrInvalid, MaxEnvVariables)
+		}
+		field := EnvDeclaration{Key: key, Stage: StageRuntime, Secret: key == DatabaseURL}
+		if m.Components.API == nil {
+			if field.Secret {
+				return nil, fmt.Errorf("%w：静态应用不能设置 DATABASE_URL", ErrInvalid)
+			}
+			field.Stage = StageBuild
+		}
+		fields = append(fields, field)
 	}
-	return allowed
+	return fields, nil
 }
 
 // ValidEnvKey reports whether a key may be set by an app config.
@@ -219,7 +315,7 @@ func ValidEnvKey(key string) bool {
 func ValidEgressHost(host string) bool {
 	_, port, _ := strings.Cut(host, ":")
 	n, err := strconv.ParseUint(port, 10, 16)
-	return err == nil && n > 0 && port[0] != '0' && hostPattern.MatchString(host)
+	return err == nil && BusinessPort(uint16(n)) && port[0] != '0' && hostPattern.MatchString(host)
 }
 
 // Components binds both public entry points to the same immutable release.
@@ -260,7 +356,7 @@ type UseDeclaration struct {
 // ParseManifest decodes one complete package manifest, rejecting ambiguous version markers and duplicate keys.
 func ParseManifest(raw []byte) (Manifest, error) {
 	var m Manifest
-	if len(raw) > 1<<20 || !utf8.Valid(raw) {
+	if len(raw) > MaxManifestBytes || !utf8.Valid(raw) {
 		return m, ErrManifestInvalid
 	}
 	issues, err := strict_json.UnmarshalStrict(raw, &m)
@@ -272,10 +368,10 @@ func ParseManifest(raw []byte) (Manifest, error) {
 	}
 	// The typed decoder maps null to zero values. Only the nested JSON Schema may contain literal nulls.
 	var fields map[string]any
-	if err := json.Unmarshal(raw, &fields); err != nil || !validFields(fields) {
+	if err := json.Unmarshal(raw, &fields); err != nil || fields["icon"] == "" || !validFields(fields) {
 		return m, ErrManifestInvalid
 	}
-	err = m.normalize()
+	err = m.normalize(false)
 	return m, err
 }
 
@@ -424,4 +520,32 @@ func (c Components) WebDigest(files map[string]string) (string, error) {
 		}
 	}
 	return "sha256:" + FileDigest(files), nil
+}
+
+// ValidateGrants rejects unknown and duplicate names at configuration and publication boundaries.
+func (m Manifest) ValidateGrants(grants []string) error {
+	available := make(map[string]bool, len(m.Scopes))
+	for _, scope := range m.Scopes {
+		available[scope.Name] = true
+	}
+	for _, name := range grants {
+		if !available[name] {
+			return fmt.Errorf("%w：权限范围 %q 未声明或重复", ErrInvalid, name)
+		}
+		delete(available, name)
+	}
+	return nil
+}
+
+// Granted requires the complete set declared by the application for this operation.
+func (a ActionDecl) Granted(scopes []string) bool {
+	if len(a.Requires) == 0 {
+		return false
+	}
+	for _, name := range a.Requires {
+		if !slices.Contains(scopes, name) {
+			return false
+		}
+	}
+	return true
 }

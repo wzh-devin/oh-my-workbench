@@ -13,12 +13,11 @@ import {
   AuthError,
   type AuthUser,
   type Credentials,
-  type LegacyApp,
 } from "../api/auth-api"
+import type { PersonalProfile } from "@/features/workbench/model/model"
 import { onPageResume } from "@/lib/requests/page-resume"
 
 type AuthState = {
-  legacyApps: LegacyApp[]
   status: "loading" | "anonymous" | "authenticated" | "error"
   user: AuthUser | null
   error: string | null
@@ -27,14 +26,15 @@ type AuthState = {
 
 type AuthContextValue = AuthState & {
   refresh: () => Promise<void>
+  saveProfile: (profile: PersonalProfile) => Promise<void>
   login: (values: Credentials) => Promise<void>
   logout: () => Promise<void>
+  registerLogoutCleanup: (cleanup: () => Promise<void>) => () => void
   registerLogoutGuard: (guard: () => Promise<boolean>) => () => void
 }
 
 const AuthContext = createContext<AuthContextValue | null>(null)
 const anonymous: AuthState = {
-  legacyApps: [],
   status: "anonymous",
   user: null,
   error: null,
@@ -42,13 +42,7 @@ const anonymous: AuthState = {
 }
 
 /** 会话只以服务端为准；请求序号阻止旧响应覆盖登录或退出结果。 */
-export function AuthProvider({
-  children,
-  onBeforeLogout,
-}: {
-  children: ReactNode
-  onBeforeLogout?: (apps: LegacyApp[]) => Promise<void>
-}) {
+export function AuthProvider({ children }: { children: ReactNode }) {
   const [state, setState] = useState<AuthState>({
     ...anonymous,
     status: "loading",
@@ -56,6 +50,14 @@ export function AuthProvider({
   const revision = useRef(0)
   const pending = useRef<AbortController | null>(null)
   const reading = useRef<Promise<void> | null>(null)
+  const cleanups = useRef(new Set<() => Promise<void>>())
+  /** Only active sessions register cleanup requiring a valid login. */
+  const registerLogoutCleanup = useCallback((cleanup: () => Promise<void>) => {
+    cleanups.current.add(cleanup)
+    return () => {
+      cleanups.current.delete(cleanup)
+    }
+  }, [])
   const logoutGuard = useRef<(() => Promise<boolean>) | null>(null)
   /** 页面在撤销会话前完成保存；返回 false 时保留会话与编辑状态。 */
   const registerLogoutGuard = useCallback((guard: () => Promise<boolean>) => {
@@ -137,6 +139,17 @@ export function AuthProvider({
     setState({ ...session, status: "authenticated", error: null })
   }
 
+  /** 保存后同步所有头像和账户菜单，丢弃写入前发起的会话读取。 */
+  const saveProfile = async (profile: PersonalProfile) => {
+    const user = await authApi.saveProfile(profile, state.user?.profile?.avatar)
+    ++revision.current
+    pending.current?.abort()
+    reading.current = null
+    setState((current) =>
+      current.user?.id === user.id ? { ...current, user } : current
+    )
+  }
+
   /** 服务端撤销成功才清除当前身份，失败保留页面供重试。 */
   const logout = async () => {
     if (logoutGuard.current && !(await logoutGuard.current())) {
@@ -145,7 +158,7 @@ export function AuthProvider({
     reading.current = null
     ++revision.current
     pending.current?.abort()
-    await onBeforeLogout?.(state.legacyApps)
+    for (const cleanup of cleanups.current) await cleanup()
     await authApi.logout()
     reading.current = null
     ++revision.current
@@ -155,7 +168,15 @@ export function AuthProvider({
 
   return (
     <AuthContext.Provider
-      value={{ ...state, refresh, login, logout, registerLogoutGuard }}
+      value={{
+        ...state,
+        refresh,
+        login,
+        saveProfile,
+        logout,
+        registerLogoutGuard,
+        registerLogoutCleanup,
+      }}
     >
       {children}
     </AuthContext.Provider>

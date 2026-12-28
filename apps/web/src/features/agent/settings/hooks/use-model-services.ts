@@ -1,17 +1,32 @@
 import { useCallback, useEffect, useRef, useState } from "react"
-import { toast } from "sonner"
-import { modelApi, type Config } from "../api/model-api"
-import { useModelPreferences } from "./use-model-preferences"
+import {
+  modelApi,
+  type CatalogModel,
+  type ProviderDetail,
+  type Model,
+} from "../api/model-api"
+import { PROVIDER_PRESETS } from "../model/provider-presets"
+import { useSettingsAction } from "../model/settings-state"
 
-const stringField = (config: Config, key: string) =>
-  typeof config[key] === "string" ? config[key] : ""
+export type ServiceEntry = {
+  key: string
+  name: string
+  presetId: string
+  preset?: (typeof PROVIDER_PRESETS)[number]
+  record?: ProviderDetail
+  models: Model[]
+  active: boolean
+}
 
 /** 两类列表独立加载、重试；新请求取消旧请求，卸载后不回填数据。 */
-function useRecords<T>(read: (signal: AbortSignal) => Promise<T[]>) {
+function useRecords<T extends { id: string }>(
+  read: (signal: AbortSignal) => Promise<T[]>
+) {
   const [data, setData] = useState<T[]>([])
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState("")
   const request = useRef<AbortController | null>(null)
+  /** 取消上次请求，避免旧数据覆盖当前列表。 */
   const load = useCallback(() => {
     request.current?.abort()
     const controller = new AbortController()
@@ -25,7 +40,6 @@ function useRecords<T>(read: (signal: AbortSignal) => Promise<T[]>) {
           const message =
             error instanceof Error ? error.message : "读取失败，请重试"
           setError(message)
-          toast.error(message)
         }
       })
       .finally(() => {
@@ -36,46 +50,85 @@ function useRecords<T>(read: (signal: AbortSignal) => Promise<T[]>) {
     void load()
     return () => request.current?.abort()
   }, [load])
+  /** 清除错误并重新请求记录。 */
   const reload = () => {
     setLoading(true)
     setError("")
     void load()
   }
-  return { data, loading, error, reload }
+  /** 只合并服务端已提交的记录，保留同一服务商下未提交的模型。 */
+  const merge = (saved: T[]) => {
+    setData((current) => {
+      const records = new Map(current.map((item) => [item.id, item]))
+      for (const item of saved) records.set(item.id, item)
+      return Array.from(records.values())
+    })
+  }
+  return { data, loading, error, reload, merge }
 }
 
+/** 将已保存连接与尚未配置的服务商合并，同一预设的多个连接仍各自独立。 */
 export function useModelServices() {
-  const preferences = useModelPreferences()
   const providerList = useRecords(modelApi.providers)
   const modelList = useRecords(modelApi.models)
-  const providers = providerList.data.map((provider) => {
-    const checks = provider.validation.checks
-    const connection =
-      checks && typeof checks === "object" && "connection" in checks
-        ? checks.connection
-        : null
-    const status =
-      connection && typeof connection === "object" && "status" in connection
-        ? connection.status
-        : null
-    const current =
-      provider.validation.providerRevision === provider.configRevision
-    return {
-      ...provider,
-      baseUrl: stringField(provider.config, "baseUrl"),
-      connectionStatus:
-        current && status === "passed"
-          ? "success"
-          : current && status === "failed"
-            ? "error"
-            : "untested",
-    }
-  })
+  const saveAction = useSettingsAction()
+  // 切换服务商时只复用匿名目录。带凭据的结果和编辑草稿留在各自的面板内。
+  const [openRouterCatalog, setOpenRouterCatalog] = useState<CatalogModel[]>()
+  const [selection, setSelection] = useState<{ key: string; view: string }>()
+  const services: ServiceEntry[] = []
+  const available = new Set<string>()
+  for (const record of providerList.data) {
+    const preset = PROVIDER_PRESETS.find((p) => p.id === record.presetId)
+    const models = modelList.data.filter(
+      (model) => model.providerId === record.id
+    )
+    services.push({
+      key: record.id,
+      name: record.name,
+      presetId: record.presetId,
+      preset,
+      record,
+      models,
+      active: record.enabled && models.some((model) => model.enabled),
+    })
+    available.add(record.presetId)
+  }
+  for (const preset of PROVIDER_PRESETS) {
+    const custom = preset.id === "custom"
+    // 自定义连接仅在点击加号后占一行，保存后由持久化记录接替。
+    if (custom ? selection?.key !== preset.id : available.has(preset.id))
+      continue
+    services.push({
+      key: preset.id,
+      name: custom ? "自定义服务商" : preset.name,
+      presetId: preset.id,
+      preset,
+      models: [],
+      active: false,
+    })
+  }
+  const selected =
+    services.find((s) => s.key === selection?.key) ??
+    services.find((s) => s.active) ??
+    services[0]
+  const view = selection?.key === selected.key ? selection.view : selected.key
+  /** 首次保存会把预设键替换为数据库 ID，保留面板实例才能保持查询和目录。 */
+  function selectProvider(key: string, keepView = false) {
+    // 首次保存自定义连接后再点加号，必须创建新的面板以清空上次的草稿。
+    setSelection({
+      key,
+      view: keepView ? view : key === view ? key + "-new" : key,
+    })
+  }
   return {
-    preferences,
-    providers,
-    models: modelList.data,
+    services,
     providerList,
     modelList,
+    openRouterCatalog,
+    setOpenRouterCatalog,
+    saveAction,
+    selected,
+    view,
+    selectProvider,
   }
 }

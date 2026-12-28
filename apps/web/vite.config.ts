@@ -3,12 +3,14 @@ import { fileURLToPath } from "node:url"
 
 import react from "@vitejs/plugin-react"
 import { defineConfig } from "vite"
+import { modelIcons } from "./dev/model-icons.ts"
+import { projectPicker } from "./dev/project-picker.ts"
 import { buildChangelog } from "../../scripts/changelog.mjs"
 
 const changelog = new URL("../../CHANGELOG.md", import.meta.url)
 
 export default defineConfig({
-  plugins: [react()],
+  plugins: [react(), projectPicker(), modelIcons()],
   define: {
     __APP_CHANGELOG__: JSON.stringify(
       buildChangelog(readFileSync(changelog, "utf8"), process.env.APP_VERSION)

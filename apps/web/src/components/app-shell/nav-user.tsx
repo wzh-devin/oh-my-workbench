@@ -1,3 +1,4 @@
+import { createSegmentedControlController } from "@ui-sdk/react/segmented-control"
 import { useRef, useState } from "react"
 import { useNavigate } from "react-router"
 import { toast } from "sonner"
@@ -11,7 +12,7 @@ import {
   UserRoundIcon,
 } from "lucide-react"
 import { ThemeToggle } from "@/components/theme/theme-toggle"
-import { Avatar, AvatarFallback } from "@/components/ui/avatar"
+import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar"
 import { Button } from "@/components/ui/button"
 import {
   DropdownMenu,
@@ -25,7 +26,7 @@ import {
 import { Skeleton } from "@/components/ui/skeleton"
 import { useSidebar } from "@/components/ui/sidebar"
 import { useAuth } from "@/features/auth/hooks/auth-context"
-import { SEED_WORKBENCH } from "@/features/workbench/model/model"
+import { accountProfile } from "@/features/workbench/model/model"
 import { loadWorkbench, useWorkbench } from "@/features/workbench/model/store"
 import { APP_CHANGELOG } from "@/lib/release-notes"
 import { ChangelogDialog } from "./changelog-dialog"
@@ -38,14 +39,12 @@ export function NavUser() {
   const { data, status } = useWorkbench()
   const [loggingOut, setLoggingOut] = useState(false)
   const [changelogOpen, setChangelogOpen] = useState(false)
+  const [themeControl] = useState(createSegmentedControlController<string>)
   const menuTrigger = useRef<HTMLButtonElement>(null)
-  const profile = {
-    name:
-      data.profile.name === SEED_WORKBENCH.profile.name
-        ? user?.displayName || user?.username || data.profile.name
-        : data.profile.name,
-    email: data.profile.email || user?.email || user?.username,
-  }
+  const profile = accountProfile(user, data.profile)
+  const avatar = profile.avatar
+    ? `data:image/jpeg;base64,${profile.avatar}`
+    : undefined
   const initials = Array.from(profile.name).slice(0, 2).join("").toUpperCase()
   function go(href: string) {
     if (isMobile) setOpenMobile(false)
@@ -81,6 +80,7 @@ export function NavUser() {
           }
         >
           <Avatar size="sm">
+            {avatar && <AvatarImage src={avatar} alt="" />}
             <AvatarFallback>
               <UserRoundIcon className="size-4" aria-hidden="true" />
             </AvatarFallback>
@@ -95,6 +95,7 @@ export function NavUser() {
           <DropdownMenuGroup>
             <DropdownMenuLabel className="flex min-w-0 items-center gap-2">
               <Avatar>
+                {avatar && <AvatarImage src={avatar} alt="" />}
                 <AvatarFallback>
                   {status === "ready" ? (
                     initials
@@ -110,9 +111,9 @@ export function NavUser() {
                   <span className="truncate text-sm font-medium">
                     {status === "ready" ? profile.name : "个人账户"}
                   </span>
-                  {status === "ready" && profile.email && (
+                  {status === "ready" && (
                     <span className="truncate text-xs font-normal text-muted-foreground">
-                      {profile.email}
+                      {profile.email || user?.username}
                     </span>
                   )}
                 </div>
@@ -151,12 +152,14 @@ export function NavUser() {
           <DropdownMenuGroup>
             <DropdownMenuItem
               closeOnClick={false}
+              // Base UI restores row focus during activation. Enter the radio group afterwards.
+              onClick={() => queueMicrotask(themeControl.focus)}
               className="cursor-default focus:bg-transparent!"
             >
               <PaletteIcon aria-hidden="true" />
               主题
               <div className="ml-auto">
-                <ThemeToggle />
+                <ThemeToggle controller={themeControl} />
               </div>
             </DropdownMenuItem>
           </DropdownMenuGroup>

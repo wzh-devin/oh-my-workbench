@@ -27,6 +27,7 @@ import { useAgentWorkspace } from "@/features/agent/workspace"
 // section only repeated it), and section › page where the section panel's
 // items are routes of their own (Settings › General).
 
+/** Append the page-owned selector as the final step of the navigation trail. */
 function PageBreadcrumb({
   section,
   page,
@@ -35,20 +36,31 @@ function PageBreadcrumb({
   page: InnerNavItem | undefined
 }) {
   const home = NAV_ITEMS[0]
+  const compact = page?.breadcrumbAction
 
   return (
     <Breadcrumb className="min-w-0">
       <BreadcrumbList className="flex-nowrap">
         {section && page ? (
           <>
-            <BreadcrumbItem>
+            <BreadcrumbItem
+              className={compact ? "hidden sm:inline-flex" : undefined}
+            >
               <BreadcrumbLink render={<Link to={section.href} />}>
                 {section.label}
               </BreadcrumbLink>
             </BreadcrumbItem>
-            <BreadcrumbSeparator />
-            <BreadcrumbItem className="min-w-0">
-              <BreadcrumbPage className="truncate">{page.label}</BreadcrumbPage>
+            <BreadcrumbSeparator
+              className={compact ? "hidden sm:block" : undefined}
+            />
+            <BreadcrumbItem className={compact ? "shrink-0" : "min-w-0"}>
+              {compact ? (
+                page.label
+              ) : (
+                <BreadcrumbPage className="truncate">
+                  {page.label}
+                </BreadcrumbPage>
+              )}
             </BreadcrumbItem>
           </>
         ) : (
@@ -58,13 +70,13 @@ function PageBreadcrumb({
             </BreadcrumbPage>
           </BreadcrumbItem>
         )}
+        {page?.breadcrumbAction && <HeaderActionsSlot breadcrumb />}
       </BreadcrumbList>
     </Breadcrumb>
   )
 }
 
-// An editor opened on one record (from Workflows or Agents) names it: the list
-// it came from, then the record. The plain trail is the fallback.
+/** Show the agent name and a link to its list when the editor has a record. */
 function RecordBreadcrumb({
   section,
   page,
@@ -106,16 +118,11 @@ interface AppHeaderProps {
   page?: InnerNavItem
 }
 
+/** Place page controls in a single slot so navigation preserves the page-owned state. */
 export function AppHeader({ section, page }: AppHeaderProps) {
   const location = useLocation()
   const { openPanel } = useAgentWorkspace()
-  const supportsAgent = [
-    "todos",
-    "mail",
-    "assets",
-    "notes",
-    "workflows",
-  ].includes(section?.id ?? "")
+  const supportsAgent = ["mail", "assets"].includes(section?.id ?? "")
   return (
     <header className="sticky top-0 z-50 flex h-(--header-height) w-full items-center gap-2 border-b border-border bg-background ps-3 pe-2">
       <div className="flex min-w-0 flex-1 items-center gap-2 md:flex-none">
@@ -155,9 +162,10 @@ export function AppHeader({ section, page }: AppHeaderProps) {
             <span className="sr-only sm:not-sr-only">Agent</span>
           </Button>
         )}
-        {section?.pageActions ? (
+        {section?.pageActions && !page?.breadcrumbAction && (
           <HeaderActionsSlot />
-        ) : (
+        )}
+        {!section?.pageActions && (
           <Button variant="default">
             <RocketIcon aria-hidden="true" />
             {/* sr-only, not hidden: the button keeps its accessible name

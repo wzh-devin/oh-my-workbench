@@ -3,6 +3,7 @@
  * Personal data stays masked until the reader unmasks it; New sample draws
  * another set from the tool's recent calls.
  */
+import { ViewModeTransition } from "@workbench/ui/view-mode-transition"
 import { useEffect, useMemo, useState } from "react"
 import { toast } from "sonner"
 
@@ -289,7 +290,7 @@ function SchemaTable({
   )
 }
 
-/** Keyed by tool id: a new pick starts with a fresh, masked sample. */
+/** Switch sample views without resetting the mask or drawing another sample. */
 function ToolPreview({
   agent,
   details,
@@ -446,16 +447,18 @@ function ToolPreview({
           </div>
         </div>
         <CardContent className="p-0">
-          {view === "rows" ? (
-            <RowsTable
-              tool={tool}
-              rows={rows}
-              masked={masked}
-              loading={resampling}
-            />
-          ) : (
-            <SchemaTable tool={tool} first={rows[0]} masked={masked} />
-          )}
+          <ViewModeTransition value={view}>
+            {view === "rows" ? (
+              <RowsTable
+                tool={tool}
+                rows={rows}
+                masked={masked}
+                loading={resampling}
+              />
+            ) : (
+              <SchemaTable tool={tool} first={rows[0]} masked={masked} />
+            )}
+          </ViewModeTransition>
         </CardContent>
         <CardFooter className="flex-row flex-wrap items-center gap-x-2 gap-y-1 border-t px-4 py-2">
           <p

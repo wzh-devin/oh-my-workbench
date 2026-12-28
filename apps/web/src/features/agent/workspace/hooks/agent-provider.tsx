@@ -1,3 +1,4 @@
+import { useMarket } from "@/features/subapps/model/market"
 import {
   createContext,
   useContext,
@@ -99,11 +100,17 @@ const useWorkspaceState = () => {
   const [panelOpen, setPanelOpen] = useState(false)
   const [creating, setCreating] = useState(false)
   const [creatingWorkspace, setCreatingWorkspace] = useState(false)
-  const [apps, setApps] = useState<WorkbenchApp[]>([])
+  const { signature } = useMarket()
+  const [catalog, setApps] = useState<{
+    signature: string
+    apps: WorkbenchApp[]
+  }>()
   const [appsError, setAppsError] = useState(false)
   const [appsLoading, setAppsLoading] = useState(true)
   const [extensions, setExtensions] = useState<WorkbenchApp[]>([])
   const [appsRevision, reloadApps] = useReducer((v: number) => v + 1, 0)
+  // 服务端按生效部署返回工具，包括没有菜单入口的纯 API 应用。
+  const apps = catalog?.signature === signature ? catalog.apps : []
   const mentionApps = [...apps, ...extensions]
   useEffect(() => {
     if (!user) return
@@ -117,10 +124,18 @@ const useWorkspaceState = () => {
       .catch(() => {
         if (!controller.signal.aborted) setExtensions([])
       })
+    return () => controller.abort()
+  }, [user, appsRevision])
+  useEffect(() => {
+    if (!user) return
+    const controller = new AbortController()
     void chatApi
       .apps(controller.signal)
       .then((result) => {
-        if (!controller.signal.aborted) setApps(result)
+        if (!controller.signal.aborted) {
+          setApps({ signature, apps: result })
+          setAppsError(false)
+        }
       })
       .catch(() => {
         if (!controller.signal.aborted) setAppsError(true)
@@ -129,7 +144,7 @@ const useWorkspaceState = () => {
         if (!controller.signal.aborted) setAppsLoading(false)
       })
     return () => controller.abort()
-  }, [user, appsRevision])
+  }, [user, appsRevision, signature])
   /** 重新拉取目录，保留会话草稿和文件功能。 */
   const retryApps = () => {
     setAppsError(false)

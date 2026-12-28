@@ -24,9 +24,8 @@ import { ScrollArea } from "@/components/ui/scroll-area"
 import { Skeleton } from "@/components/ui/skeleton"
 import { Spinner } from "@/components/ui/spinner"
 import { EmptyState } from "@/features/workbench/components/components"
-import { refreshConnection } from "@/features/workbench/model/store"
-import { INBOX_ID } from "@/features/todos/model/model"
-import { createTodo, updateTodo } from "@/features/todos/model/store"
+
+import type { useTaskIntegration } from "@/features/workbench/model/tasks"
 import { SegmentBar } from "./stat-cards"
 
 export type DashboardPendingTodo = {
@@ -52,7 +51,7 @@ export function FocusTodosCard({
   totalPending,
   todayDay,
   status,
-  busyIds,
+  tasks,
   onRetry,
   onOpenTodos,
 }: {
@@ -60,7 +59,7 @@ export function FocusTodosCard({
   totalPending: number
   todayDay: string
   status: "loading" | "ready" | "error"
-  busyIds: string[]
+  tasks: ReturnType<typeof useTaskIntegration>
   onRetry: () => void
   onOpenTodos: () => void
 }) {
@@ -73,7 +72,7 @@ export function FocusTodosCard({
     if (!title || submitting) return
     setSubmitting(true)
     try {
-      const saved = await createTodo({ title, listId: INBOX_ID })
+      const saved = await tasks.create({ title })
       if (saved) {
         setDraft("")
         toast.success("已添加到收集箱")
@@ -107,7 +106,7 @@ export function FocusTodosCard({
             aria-label="快速新建待办"
             placeholder="快速添加待办，按 Enter 保存…"
             value={draft}
-            disabled={submitting}
+            disabled={submitting || !tasks.canCreate}
             onChange={(event) => setDraft(event.target.value)}
             className="min-w-0 flex-1"
           />
@@ -116,7 +115,7 @@ export function FocusTodosCard({
             size="icon-sm"
             variant="outline"
             aria-label="添加待办"
-            disabled={!draft.trim() || submitting}
+            disabled={!tasks.canCreate || !draft.trim() || submitting}
           >
             {submitting ? (
               <Spinner aria-hidden="true" />
@@ -155,19 +154,18 @@ export function FocusTodosCard({
                       className="mt-0.5"
                       aria-label={`完成：${todo.title}`}
                       checked={false}
-                      disabled={busyIds.includes(todo.id)}
+                      disabled={
+                        !tasks.canComplete || tasks.busy.includes(todo.id)
+                      }
                       onCheckedChange={(done) => {
                         if (done) {
-                          void updateTodo(
-                            { id: todo.id, version: todo.version },
-                            { done: true }
-                          )
+                          void tasks.complete(todo, true)
                         }
                       }}
                     />
                     <div className="flex min-w-0 flex-1 flex-col gap-1">
                       <Link
-                        to={`/todos?list=${encodeURIComponent(todo.listId ?? INBOX_ID)}&task=${encodeURIComponent(todo.id)}`}
+                        to={tasks.href(todo.id)}
                         className="truncate text-sm font-normal text-foreground underline-offset-4 hover:underline"
                         title={todo.title}
                       >
@@ -218,34 +216,22 @@ export function FocusTodosCard({
   )
 }
 
-/** 右栏连接健康监控卡片：独立展示连接占比、异常明细与单条/批量重试。 */
+/** 右栏连接健康监控卡片：独立展示连接占比、异常明细与对应应用的配置入口。 */
 export function ConnectionsHealthCard({
   healthy,
   total,
   issues,
   status,
-  busyIds,
+
   onRetryQuery,
-  onOpenOverview,
 }: {
   healthy: number
   total: number
   issues: DashboardConnectionIssue[]
   status: "loading" | "ready" | "error"
-  busyIds: string[]
+
   onRetryQuery: () => void
-  onOpenOverview: () => void
 }) {
-  const anyBusy = issues.some((item) => busyIds.includes(item.id))
-
-  const retryAll = () => {
-    for (const connection of issues) {
-      if (!busyIds.includes(connection.id)) {
-        void refreshConnection(connection.kind, connection.id)
-      }
-    }
-  }
-
   return (
     <Card size="sm" className="min-w-0">
       <CardHeader className="border-b">
@@ -253,7 +239,11 @@ export function ConnectionsHealthCard({
         <CardDescription className="text-xs tabular-nums">
           {status === "loading"
             ? "正在检测连接…"
-            : `${healthy}/${total} 个连接运行正常`}
+            : status === "error"
+              ? "未能获取连接状态"
+              : total === 0
+                ? "暂无连接"
+                : `${healthy}/${total} 个连接运行正常`}
         </CardDescription>
         <CardAction>
           {status === "loading" ? (
@@ -263,18 +253,15 @@ export function ConnectionsHealthCard({
               type="button"
               size="sm"
               variant="outline"
-              disabled={anyBusy}
-              onClick={retryAll}
+              onClick={onRetryQuery}
             >
-              {anyBusy ? (
-                <Spinner aria-hidden="true" />
-              ) : (
-                <RefreshCwIcon aria-hidden="true" />
-              )}
-              全部重试
+              <RefreshCwIcon aria-hidden="true" />
+              刷新
             </Button>
           ) : (
-            <Badge variant="success-light">全部正常</Badge>
+            status === "ready" &&
+            total > 0 &&
+            healthy === total && <Badge variant="success-light">全部正常</Badge>
           )}
         </CardAction>
       </CardHeader>
@@ -297,36 +284,45 @@ export function ConnectionsHealthCard({
           />
         ) : (
           <>
-            <SegmentBar
-              label="连接状态"
-              segments={[
-                {
-                  key: "ok",
-                  label: "正常",
-                  count: healthy,
-                  tone: "bg-success",
-                },
-                {
-                  key: "error",
-                  label: "异常",
-                  count: issues.length,
-                  tone: "bg-destructive",
-                },
-              ]}
-            />
+            {total > 0 && (
+              <SegmentBar
+                label="连接状态"
+                segments={[
+                  {
+                    key: "ok",
+                    label: "正常",
+                    count: healthy,
+                    tone: "bg-success",
+                  },
+                  {
+                    key: "error",
+                    label: "异常",
+                    count: issues.length,
+                    tone: "bg-destructive",
+                  },
+                ]}
+              />
+            )}
             {issues.length === 0 ? (
               <div className="flex items-center gap-2 border-t pt-3 text-xs text-muted-foreground">
-                <CheckCircle2Icon
-                  aria-hidden="true"
-                  className="size-4 shrink-0 text-success-foreground dark:text-success"
-                />
-                <span>所有邮箱与存储连接均运行正常</span>
+                {total > 0 && healthy === total && (
+                  <CheckCircle2Icon
+                    aria-hidden="true"
+                    className="size-4 shrink-0 text-success-foreground dark:text-success"
+                  />
+                )}
+                <span>
+                  {total === 0
+                    ? "可在已启用的应用中配置连接"
+                    : healthy === total
+                      ? "所有已启用的连接均运行正常"
+                      : "暂无连接异常"}
+                </span>
               </div>
             ) : (
               <ScrollArea className="scroll-fade-y h-44">
                 <div className="flex flex-col divide-y divide-border">
                   {issues.map((connection) => {
-                    const retrying = busyIds.includes(connection.id)
                     return (
                       <div
                         key={connection.id}
@@ -347,25 +343,6 @@ export function ConnectionsHealthCard({
                             {connection.source}
                           </span>
                         </div>
-                        <Button
-                          type="button"
-                          size="icon-sm"
-                          variant="outline"
-                          aria-label={`重试：${connection.name}`}
-                          disabled={retrying}
-                          onClick={() => {
-                            void refreshConnection(
-                              connection.kind,
-                              connection.id
-                            )
-                          }}
-                        >
-                          {retrying ? (
-                            <Spinner aria-hidden="true" />
-                          ) : (
-                            <RefreshCwIcon aria-hidden="true" />
-                          )}
-                        </Button>
                       </div>
                     )
                   })}
@@ -375,19 +352,6 @@ export function ConnectionsHealthCard({
           </>
         )}
       </CardContent>
-      <CardFooter>
-        <button
-          type="button"
-          onClick={onOpenOverview}
-          className="group/action flex w-full min-w-0 cursor-pointer items-center justify-between gap-3 rounded-full text-sm text-muted-foreground transition-colors outline-none hover:text-foreground focus-visible:ring-3 focus-visible:ring-ring/50"
-        >
-          <span className="truncate">查看资源总览</span>
-          <ArrowRightIcon
-            aria-hidden="true"
-            className="size-4 shrink-0 transition-transform duration-150 group-hover/action:translate-x-0.5 motion-reduce:transition-none"
-          />
-        </button>
-      </CardFooter>
     </Card>
   )
 }

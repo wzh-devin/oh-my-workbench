@@ -41,7 +41,7 @@ type ContextCheckpoint struct {
 	MaskSeq    int64  `json:"maskSeq"`
 }
 
-// WorkspaceBinding 携带单次 Run 绑定的工作区文件面与可选直连沙箱信息。
+// WorkspaceBinding 携带单次 Run 绑定的工作区文件面与可选的沙箱执行端点。
 type WorkspaceBinding struct {
 	WorkspaceID    string
 	RootKey        string

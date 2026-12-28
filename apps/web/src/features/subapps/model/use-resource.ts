@@ -59,6 +59,15 @@ export function useResource<T>(
     await run(key)
   }, [key, run])
 
+  /** Apply a confirmed mutation without allowing an older read to overwrite it. */
+  const replace = useCallback(
+    (data: T) => {
+      controller.current?.abort()
+      setState({ key, data, error: null, loading: false })
+    },
+    [key]
+  )
+
   // Data from other deps is stale; until the new request settles the region shows loading.
   const current = state.key === key
   return {
@@ -66,5 +75,6 @@ export function useResource<T>(
     error: current ? state.error : null,
     loading: !current || state.loading,
     reload,
+    replace,
   }
 }

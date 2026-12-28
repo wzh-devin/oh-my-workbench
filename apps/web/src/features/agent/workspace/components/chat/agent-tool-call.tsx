@@ -4,6 +4,7 @@ import {
   APP_TOOL,
   APP_RECEIPT_STATUS,
   JOB_STATUS,
+  PACKAGE_ACTION,
   MCP_TOOL,
   READ_KIND,
   SKILL_TOOL,
@@ -100,7 +101,14 @@ export function projectToolCall(
   const paths = Array.isArray(args.paths)
     ? args.paths.filter((path): path is string => typeof path === "string")
     : []
+  const packageDetail =
+    name === WORKSPACE_TOOL_NAME.PACKAGES && typeof args.name === "string"
+      ? [args.manager, args.name, args.version, args.project]
+          .filter(Boolean)
+          .join(" · ")
+      : undefined
   const detail =
+    packageDetail ??
     command ??
     filePath ??
     (paths.length ? `${paths.length} 项 · ${paths.join("、")}` : undefined)
@@ -198,6 +206,7 @@ export function projectToolCall(
     if (
       name === WORKSPACE_TOOL_NAME.RUN_COMMAND ||
       name === WORKSPACE_TOOL_NAME.APPLY_PATCH ||
+      name === WORKSPACE_TOOL_NAME.PACKAGES ||
       name === WORKSPACE_TOOL_NAME.JOB
     )
       knownFiles?.clear()
@@ -214,6 +223,16 @@ export function projectToolCall(
     (value) => value === recordedStatus
   )
   let title = TOOL_TITLES[name] ?? name
+  if (name === WORKSPACE_TOOL_NAME.PACKAGES) {
+    title =
+      args.action === PACKAGE_ACTION.SCAN
+        ? "检查沙箱工具"
+        : args.action === PACKAGE_ACTION.VERSIONS
+          ? "查询 Linux 软件版本"
+          : part.output?.startsWith("已复用")
+            ? "复用工具"
+            : "安装工具或依赖"
+  }
   const appTool =
     name === APP_TOOL.LOAD ||
     name === APP_TOOL.CALL ||

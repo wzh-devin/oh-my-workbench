@@ -14,7 +14,6 @@ import {
   ArrowUpIcon,
   CornerDownRightIcon,
   FileTextIcon,
-  LinkIcon,
   ListChecksIcon,
   UploadIcon,
   XIcon,
@@ -42,23 +41,16 @@ import { AgentPlanConfirm } from "../chat/agent-plan-confirm"
 import { AgentSteerQueue } from "./agent-steer-queue"
 import {
   AgentMentionPopover,
+  MentionIcon,
   filterMentionPages,
   type MentionCandidate,
 } from "./agent-mention-popover"
 import { AgentModelPicker } from "./agent-model-picker"
 import { AgentContextUsage } from "../chat/agent-usage"
 import { snapReasoningEffort } from "../../model/composer-options"
-import {
-  AGENT_PAGE_ICONS,
-  MENTION_KIND_ICONS,
-} from "../../model/composer-options"
 import { useAgentWorkspace } from "../../hooks/agent-provider"
 import { workspaceApi } from "../../api/workspace-api"
-import {
-  MENTION_KIND,
-  mentionKind,
-  type ChatMessageAttachment,
-} from "../../api/chat-api"
+import { type ChatMessageAttachment } from "../../api/chat-api"
 import type { AgentReference, AgentSteerItem } from "../../model/agent-state"
 import styles from "../../styles/agent-composer.module.css"
 
@@ -140,17 +132,6 @@ function ComposerAttachmentChip({
   const isImage =
     reference.kind === "file" &&
     Boolean(reference.mediaType?.startsWith("image/") && reference.previewUrl)
-  const kind =
-    reference.kind === "page" && reference.appId
-      ? mentionKind(reference.appId)
-      : MENTION_KIND.APP
-  const PageIcon =
-    reference.kind !== "page"
-      ? FileTextIcon
-      : kind === MENTION_KIND.APP
-        ? (AGENT_PAGE_ICONS[reference.href] ?? LinkIcon)
-        : MENTION_KIND_ICONS[kind]
-
   return (
     <motion.li
       layout={reduced ? false : "position"}
@@ -171,7 +152,11 @@ function ComposerAttachmentChip({
       {reference.kind === "page" ? (
         <Link to={reference.href} className={styles.chipTrigger}>
           <span className={styles.chipGlyph} aria-hidden="true">
-            <PageIcon className="size-4" />
+            <MentionIcon
+              id={reference.appId}
+              href={reference.href}
+              className="size-4"
+            />
           </span>
           <span className={styles.chipText}>
             <span className={styles.chipName}>{reference.name}</span>
@@ -441,7 +426,7 @@ export function AgentComposer({
       live.models.find((model) => model.id === active.model) ?? live.models[0]
     const modelId = selectedModel?.id
     if (!modelId) {
-      toast.error("请先在 Agent 设置中配置并验证可用模型")
+      toast.error("请先在「模型设置」中启用模型")
       return false
     }
 

@@ -6,19 +6,63 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"regexp"
+	"runtime"
+	"strings"
 	"time"
 
+	subapp_req "github.com/devin/oh-my-workbench/api/internal/domain/req/subapp"
 	subapp_resp "github.com/devin/oh-my-workbench/api/internal/domain/resp/subapp"
 	subapp_domain "github.com/devin/oh-my-workbench/api/internal/domain/subapp"
 	"github.com/devin/oh-my-workbench/api/internal/repository"
 	"github.com/devin/oh-my-workbench/api/internal/shared/idgen"
 )
 
+var releaseVersionPattern = regexp.MustCompile(`^v(0|[1-9][0-9]{0,8})\.(0|[1-9][0-9]{0,8})\.(0|[1-9][0-9]{0,8})$`)
+
+// validateReleaseVersion accepts an automatic assignment or a canonical three-part version.
+func validateReleaseVersion(version string) error {
+	if version != "" && !releaseVersionPattern.MatchString(version) {
+		return fmt.Errorf("%w：版本号格式应为 v1.0.0，每段最多 9 位数字", subapp_domain.ErrInvalid)
+	}
+	return nil
+}
+
+// checkBuildVersion rejects invalid or occupied names before starting an expensive build.
+func (s *Service) checkBuildVersion(ctx context.Context, appID int64, version string) error {
+	if err := validateReleaseVersion(version); err != nil || version == "" {
+		return err
+	}
+	return s.repo.SubApp.CheckReleaseVersion(ctx, appID, version)
+}
+
 // Upload stores a release package. Uploading content identical to an existing release returns that release.
-func (s *Service) Upload(ctx context.Context, userID, appID int64, data []byte) (subapp_resp.ReleaseResponse, error) {
-	if _, err := s.repo.SubApp.App(ctx, appID); err != nil {
+func (s *Service) Upload(ctx context.Context, userID, appID int64, data []byte, version string) (subapp_resp.ReleaseResponse, error) {
+	app, err := s.repo.SubApp.App(ctx, appID)
+	if err != nil {
 		return subapp_resp.ReleaseResponse{}, err
 	}
+	if app.CatalogReleaseID != nil {
+		return subapp_resp.ReleaseResponse{}, subapp_domain.ErrConflict
+	}
+	if err := validateReleaseVersion(version); err != nil {
+		return subapp_resp.ReleaseResponse{}, err
+	}
+	return s.register(ctx, userID, app, data, registration{source: subapp_domain.SourceUpload, version: version})
+}
+
+// registration keeps the display version separate from the immutable artifact identity.
+type registration struct {
+	item       *catalogItem
+	source     string
+	provenance json.RawMessage
+	version    string
+}
+
+// register records the installation and immutable release in one transaction after artifact admission.
+func (s *Service) register(ctx context.Context, userID int64, app repository.SubApp, data []byte, in registration) (subapp_resp.ReleaseResponse, error) {
+	item, source, provenance := in.item, in.source, in.provenance
+	appID := app.ID
 	unpacked, err := extractRelease(s.stagingDir(), data)
 	if err != nil {
 		return subapp_resp.ReleaseResponse{}, err
@@ -29,57 +73,116 @@ func (s *Service) Upload(ctx context.Context, userID, appID int64, data []byte) 
 		return subapp_resp.ReleaseResponse{}, err
 	}
 	var pin subapp_domain.ImagePin
-	label := unpacked.manifest.Runtime
-	if c := unpacked.manifest.Components; c != nil {
-		label = "web"
-		if c.API != nil {
-			pin, err = s.opts.Registry.Resolve(ctx, c.API.Image)
-			if err != nil {
-				return subapp_resp.ReleaseResponse{}, err
-			}
-			label = "api"
-			if c.Web != nil {
-				label = "web + api"
-			}
+	c := unpacked.manifest.Components
+	// A source build cannot change a trusted system application's identity or remove its entry.
+	systemName := ""
+	if item != nil && item.system {
+		systemName = item.Name
+	} else if provenance != nil {
+		if system := s.systemApp(app.Slug); system != nil {
+			systemName = system.Name
 		}
-		// Resolve even a repeated upload before deduplication: tags can move between releases.
-		unpacked.digest = subapp_domain.ComponentDigest(manifest, unpacked.webDigest, pin)
 	}
+	if systemName != "" && (c.API == nil || unpacked.manifest.Navigation == nil || unpacked.manifest.Name != systemName) {
+		return subapp_resp.ReleaseResponse{}, subapp_domain.ErrManifestInvalid
+	}
+	label := "web"
+	if c.API != nil {
+		if item != nil && item.system || provenance != nil {
+			// Only the platform bundle and private build node may supply preloaded pins.
+			// The node independently checks the repository, platform and local image.
+			_, digest, ok := strings.Cut(c.API.Image, "@")
+			if !ok {
+				return subapp_resp.ReleaseResponse{}, subapp_domain.ErrManifestInvalid
+			}
+			pin = subapp_domain.ImagePin{ImageDigest: digest, Platform: "linux/" + runtime.GOARCH}
+			_, err = s.opts.Registry.PinnedReference(c.API.Image, pin)
+		} else {
+			pin, err = s.opts.Registry.Resolve(ctx, c.API.Image)
+		}
+		if err != nil {
+			return subapp_resp.ReleaseResponse{}, err
+		}
+		label = "api"
+		if c.Web != nil {
+			label = "web + api"
+		}
+	}
+	// Resolve even a repeated upload before deduplication: tags can move between releases.
+	unpacked.digest = subapp_domain.ComponentDigest(manifest, unpacked.webDigest, pin)
 	record := repository.SubAppRelease{
-		ID: idgen.Next(), AppID: appID, Digest: unpacked.digest, SizeBytes: unpacked.sizeBytes, FileCount: unpacked.fileCount,
-		Manifest: manifest, WebDigest: unpacked.webDigest, ImagePin: pin, Source: subapp_domain.SourceUpload, CreatedBy: userID, CreatedAt: time.Now(),
+		Provenance: provenance, ID: idgen.Next(), AppID: appID, Digest: unpacked.digest, SizeBytes: unpacked.sizeBytes, FileCount: unpacked.fileCount,
+		Manifest: manifest, WebDigest: unpacked.webDigest, ImagePin: pin, Source: source, CreatedBy: userID, CreatedAt: time.Now(),
 	}
 	err = s.repo.SubApp.Write(ctx, func(tx *repository.Store) error {
-		if _, err := tx.SubApp.LockApp(ctx, appID); err != nil {
-			return err
+		if item != nil && app.CatalogReleaseID == nil {
+			if err := tx.SubApp.CreateApp(ctx, &app); err != nil {
+				return err
+			}
+		} else {
+			locked, err := tx.SubApp.LockApp(ctx, appID)
+			if err != nil {
+				return err
+			}
+			if (item != nil || provenance != nil || source == subapp_domain.SourceBuild) && locked.Version != app.Version {
+				return subapp_domain.ErrConflict
+			}
+			app = locked
 		}
-		// The same application lock serializes the digest check, directory publication and release numbering.
+		// Recheck the label under the app lock before moving files. Another build may have won during assembly.
 		existing, lookupErr := tx.SubApp.ReleaseByDigest(ctx, appID, record.Digest)
-		if lookupErr == nil {
-			record = existing
-			return nil
-		}
-		if !errors.Is(lookupErr, subapp_domain.ErrNotFound) {
+		if lookupErr != nil && !errors.Is(lookupErr, subapp_domain.ErrNotFound) {
 			return lookupErr
 		}
-		target := s.ReleaseDir(appID, record.Digest)
-		if _, statErr := os.Stat(target); errors.Is(statErr, os.ErrNotExist) {
-			if err := os.MkdirAll(s.ReleaseDir(appID, ""), 0o755); err != nil {
+		if in.version != "" && existing.Version != in.version {
+			if err := tx.SubApp.CheckReleaseVersion(ctx, appID, in.version); err != nil {
 				return err
 			}
-			if err := os.Rename(unpacked.dir, target); err != nil {
+		}
+		if lookupErr == nil {
+			// Repeated content keeps its original name, even if the form suggested a new patch.
+			record = existing
+		} else {
+			record.Version = in.version
+			if record.Version == "" {
+				record.Version, err = tx.SubApp.NextReleaseVersion(ctx, appID)
+				if err != nil {
+					return err
+				}
+				if record.Version == "" {
+					return fmt.Errorf("%w：无法继续自动递增，请手动指定版本号", subapp_domain.ErrInvalid)
+				}
+			}
+			target := s.ReleaseDir(appID, record.Digest)
+			if _, statErr := os.Stat(target); errors.Is(statErr, os.ErrNotExist) {
+				if err := os.MkdirAll(s.ReleaseDir(appID, ""), 0o755); err != nil {
+					return err
+				}
+				if err := os.Rename(unpacked.dir, target); err != nil {
+					return err
+				}
+			} else if statErr != nil {
+				return statErr
+			}
+			if record.Number, err = tx.SubApp.NextNumber(ctx, record.TableName(), appID); err != nil {
 				return err
 			}
-		} else if statErr != nil {
-			return statErr
+			if err := tx.SubApp.CreateRelease(ctx, &record); err != nil {
+				return err
+			}
 		}
-		if record.Number, err = tx.SubApp.NextNumber(ctx, record.TableName(), appID); err != nil {
-			return err
+		if item != nil {
+			app.CatalogReleaseID = &record.ID
+			app.CatalogVersion = item.Version
+			app.CatalogDigest = item.SHA256
+			app.UpdatedAt = time.Now()
+			if err := tx.SubApp.UpdateApp(ctx, &app); err != nil {
+				return err
+			}
+		} else if lookupErr == nil {
+			return nil
 		}
-		if err := tx.SubApp.CreateRelease(ctx, &record); err != nil {
-			return err
-		}
-		message := fmt.Sprintf("上传 release r%d（%s，%d 个文件）", record.Number, label, unpacked.fileCount)
+		message := fmt.Sprintf("登记版本 %s（%s，%d 个文件）", record.Version, label, unpacked.fileCount)
 		return addEvent(ctx, tx, appID, subapp_domain.EventRelease, subapp_domain.LevelInfo, message)
 	})
 	if err != nil {
@@ -123,26 +226,23 @@ func (s *Service) DeployDraft(ctx context.Context, appID, releaseID int64) (suba
 	if err != nil {
 		return subapp_resp.DeployDraftResponse{}, err
 	}
-	liveRelease, err := s.liveReleaseID(ctx, app)
-	if err != nil {
-		return subapp_resp.DeployDraftResponse{}, err
-	}
 	draft := subapp_resp.DeployDraftResponse{}
-	if draft.Release, err = releaseView(record, liveRelease); err != nil {
-		return draft, err
-	}
-	if draft.Release.Manifest.Components != nil {
-		draft.RuntimeIssue = subapp_domain.ErrComponentsPending.Error()
-	} else if draft.Release.Manifest.Runtime == subapp_domain.RuntimeDeno {
-		draft.RuntimeIssue = s.RuntimeIssue()
-	}
-	if latest, err := s.repo.SubApp.LatestConfig(ctx, appID); err == nil {
-		view, err := configView(latest, 0)
+	var liveRelease, liveConfig int64
+	if app.CurrentDeploymentID != nil {
+		d, err := s.repo.SubApp.Deployment(ctx, appID, *app.CurrentDeploymentID)
 		if err != nil {
 			return draft, err
 		}
-		draft.Base = &view
-	} else if !errors.Is(err, subapp_domain.ErrNotFound) {
+		liveRelease, liveConfig = d.ReleaseID, d.EffectiveConfigID()
+		if !app.Stopped {
+			draft.LiveDeploymentID = d.ID
+		}
+	}
+	if draft.Release, err = releaseView(record, liveRelease); err != nil {
+		return draft, err
+	}
+	draft.DraftSettings, err = s.draftSettings(ctx, appID, liveConfig, draft.Release.Manifest)
+	if err != nil {
 		return draft, err
 	}
 	if liveRelease != 0 && liveRelease != releaseID {
@@ -155,6 +255,28 @@ func (s *Service) DeployDraft(ctx context.Context, appID, releaseID int64) (suba
 			return draft, err
 		}
 		draft.Live = &view
+	}
+	return draft, nil
+}
+
+// draftSettings applies the same defaults, grant availability and redaction to both editors.
+func (s *Service) draftSettings(ctx context.Context, appID, liveConfig int64, manifest subapp_domain.Manifest) (subapp_resp.DraftSettings, error) {
+	var draft subapp_resp.DraftSettings
+	draft.AvailableUses = s.availableUses(appID, manifest.Uses)
+	if manifest.Components.API != nil {
+		draft.Defaults = resourcesFor(manifest, subapp_req.ResourcesRequest{})
+	}
+	if s.opts.Domain == "" || (manifest.Components.API != nil && s.opts.DeployerSocket == "") {
+		draft.RuntimeIssue = subapp_domain.ErrComponentsPending.Error()
+	}
+	if latest, err := s.repo.SubApp.LatestConfig(ctx, appID); err == nil {
+		view, err := configView(latest, liveConfig)
+		if err != nil {
+			return draft, err
+		}
+		draft.Base = &view
+	} else if !errors.Is(err, subapp_domain.ErrNotFound) {
+		return draft, err
 	}
 	return draft, nil
 }
@@ -180,11 +302,14 @@ func (s *Service) releaseView(ctx context.Context, record repository.SubAppRelea
 	return releaseView(record, liveRelease)
 }
 
-// releaseView exposes immutable component pins alongside the original manifest.
+// releaseView shows only operations that participate in scope authorization.
 func releaseView(record repository.SubAppRelease, liveRelease int64) (subapp_resp.ReleaseResponse, error) {
-	manifest, err := decodeManifest(record.Manifest)
+	manifest, err := subapp_domain.ParseManifest(record.Manifest)
+	if len(manifest.Scopes) == 0 {
+		manifest.Actions = nil
+	}
 	return subapp_resp.ReleaseResponse{
-		ID: record.ID, Number: record.Number, Digest: record.Digest, SizeBytes: record.SizeBytes, FileCount: record.FileCount,
+		Version: record.Version, Provenance: record.Provenance, ID: record.ID, Number: record.Number, Digest: record.Digest, SizeBytes: record.SizeBytes, FileCount: record.FileCount,
 		Manifest: manifest, WebDigest: record.WebDigest, ImagePin: record.ImagePin, Source: record.Source, Live: record.ID == liveRelease, CreatedAt: record.CreatedAt,
 	}, err
 }

@@ -1,0 +1,23 @@
+Supplementary author marks for the model catalog. Brand names and marks belong to their respective owners.
+The separate Lobe Icons collection is bundled from @lobehub/icons-static-svg with its MIT license.
+
+recursive.svg                 https://openrouter.ai/images/icons/brands/recursive.svg
+unbiased-color.svg            https://openrouter.ai/images/icons/brands/unbiased.svg
+particle-ai.svg               https://openrouter.ai/images/icons/brands/particle-ai.svg
+kt.svg                        https://openrouter.ai/images/icons/brands/kt-mono.svg
+prism-ml.svg                  https://openrouter.ai/images/icons/brands/prism-ml.svg
+ricursiveai.svg               https://openrouter.ai/images/icons/brands/ricursiveai.svg
+motif-technologies-color.svg  https://openrouter.ai/motif-technologies/motif-3
+elorian.svg                   https://elorian.ai/assets/favicon.svg
+juice-color.svg               https://tryjuice.ai/brand/juice-mark.svg
+nex-agi.svg                   https://nex-agi.cn/favicon.svg
+subquadratic-color.svg        https://subq.ai/favicon.svg
+radixark.png                  https://www.radixark.com/images/radixark-favicon.png
+thinkingmachines.png          https://thinkingmachines.ai/images/favicon-32x32.png
+writer.png                    https://writer.com/wp-content/uploads/2021/08/writer-w-logo-1.png?w=32
+prime-intellect.jpg           https://cdn.prod.website-files.com/66239f0441b09824acb92c75/671b6f3bbf6572d40beb8cf2_Positive.jpg
+scaledown.png                 https://scaledown.ai/logo_actual.png
+gryphe.webp                   https://huggingface.co/Gryphe
+sao10k.webp                   https://huggingface.co/Sao10K
+thedrummer.webp               https://huggingface.co/TheDrummer
+tngtech.webp                  https://huggingface.co/tngtech

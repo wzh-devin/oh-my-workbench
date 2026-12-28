@@ -1,23 +1,34 @@
+import { useEffect, useState } from "react"
 import { Link } from "react-router"
-import { Bar, BarChart, CartesianGrid, XAxis } from "recharts"
-import { RocketIcon, UploadIcon } from "lucide-react"
+import { toast } from "sonner"
+import {
+  ChevronDownIcon,
+  ChevronRightIcon,
+  CopyIcon,
+  RefreshCwIcon,
+  RocketIcon,
+  TriangleAlertIcon,
+  UploadIcon,
+} from "lucide-react"
 import { cn } from "cn"
 
+import { Alert, AlertAction, AlertDescription } from "@/components/reui/alert"
 import { Badge } from "@/components/reui/badge"
+
+import {
+  Accordion,
+  AccordionContent,
+  AccordionItem,
+  AccordionTrigger,
+} from "@/components/ui/accordion"
 import { Button } from "@/components/ui/button"
 import {
   Card,
-  CardAction,
   CardContent,
+  CardFooter,
   CardHeader,
   CardTitle,
 } from "@/components/ui/card"
-import {
-  ChartContainer,
-  ChartTooltip,
-  ChartTooltipContent,
-  type ChartConfig,
-} from "@/components/ui/chart"
 import {
   Empty,
   EmptyContent,
@@ -26,105 +37,506 @@ import {
   EmptyMedia,
   EmptyTitle,
 } from "@/components/ui/empty"
+import {
+  Popover,
+  PopoverContent,
+  PopoverDescription,
+  PopoverTitle,
+  PopoverTrigger,
+} from "@/components/ui/popover"
 import { Skeleton } from "@/components/ui/skeleton"
 import { formatDateTime } from "@/lib/format-date-time"
 
 import { subAppsApi } from "../api/subapps-api"
-import { stripAnsi } from "../model/cicd-store"
 import {
+  APP_STATUS_META,
   EVENT_KIND_LABEL,
-  manifestLabel,
-  formatCount,
-  formatPercent,
   formatRelative,
+  manifestLabel,
+  stripAnsi,
 } from "../model/format"
 import {
+  DEPLOYMENT_STATUS,
+  EVENT_LEVEL,
   INSTANCE_STATE,
-  SUB_APP_RUNTIME,
+  SUB_APP_STATUS,
+  VERSION_TAB,
+  type Resources,
+  type SubAppDetail,
   type SubAppEvent,
-  type TrafficBucket,
+  type SubAppHealth,
 } from "../model/types"
 import { useResource } from "../model/use-resource"
 import { useAppContext } from "./app-detail-layout"
+
+import { ServiceMonitor } from "./service-monitor"
+import { SourcePanel } from "./source-panel"
 import { RegionError } from "./region-error"
+import { AppStatusBadge } from "./status-badges"
 
-const TRAFFIC_CONFIG = {
-  ok: { label: "正常", color: "var(--success)" },
-  errors: { label: "错误", color: "var(--destructive)" },
-} satisfies ChartConfig
-
-const HOUR_MS = 3_600_000
-
-/** 以服务端生成时间为准补齐最近 24 小时，没有请求的小时也占一列。 */
-function hourlySeries(traffic: TrafficBucket[], generatedAt: string) {
-  const byHour = new Map(
-    traffic.map((row) => [new Date(row.bucket).getTime(), row])
-  )
-  const current =
-    Math.floor(new Date(generatedAt).getTime() / HOUR_MS) * HOUR_MS
-  return Array.from({ length: 24 }, (_, index) => {
-    const start = current - (23 - index) * HOUR_MS
-    const row = byHour.get(start)
-    const errors = row ? row.clientErrors + row.serverErrors : 0
-    return {
-      label: new Date(start).toLocaleTimeString("zh-CN", {
-        hour: "2-digit",
-        minute: "2-digit",
-        hourCycle: "h23",
-      }),
-      ok: row ? row.requests - errors : 0,
-      errors,
-    }
-  })
-}
+const preciseClock = new Intl.DateTimeFormat("zh-CN", {
+  hour: "2-digit",
+  minute: "2-digit",
+  second: "2-digit",
+  hourCycle: "h23",
+})
 
 const LEVEL_VARIANT = {
-  info: "secondary",
-  warn: "warning-light",
-  error: "destructive-light",
+  [EVENT_LEVEL.INFO]: "outline",
+  [EVENT_LEVEL.WARN]: "warning-light",
+  [EVENT_LEVEL.ERROR]: "destructive-light",
 } as const
 
-/** 一条事件。compact 模式下限制两行显示，避免概览侧栏被长报错撑失衡。 */
-export function EventRow({
-  event,
-  compact = false,
-}: {
-  event: SubAppEvent
-  compact?: boolean
-}) {
-  const cleanMessage = stripAnsi(event.message)
+const LEVEL_DOT = {
+  [EVENT_LEVEL.INFO]: "bg-muted-foreground/50",
+  [EVENT_LEVEL.WARN]: "bg-warning",
+  [EVENT_LEVEL.ERROR]: "bg-destructive",
+} as const
+
+/** 格式化容器资源配额摘要。 */
+function formatResources(resources?: Resources): string | null {
+  if (!resources) return null
+  const parts: string[] = []
+  if (resources.memoryMiB) parts.push(`${resources.memoryMiB} MiB`)
+  if (resources.cpuMilli) parts.push(`${resources.cpuMilli} mCPU`)
+  if (resources.idleMinutes) parts.push(`闲置 ${resources.idleMinutes}m 休眠`)
+  return parts.length > 0 ? parts.join(" · ") : null
+}
+
+/** 监控数据单独加载，保留可操作的服务入口和部署信息。 */
+function OverviewSkeleton() {
   return (
-    <li className="flex items-start gap-3 py-2.5 text-sm">
-      <Badge variant={LEVEL_VARIANT[event.level]}>
-        {EVENT_KIND_LABEL[event.kind]}
-      </Badge>
-      <span
-        title={compact ? cleanMessage : undefined}
-        className={cn(
-          "min-w-0 flex-1 break-words text-foreground",
-          compact && "line-clamp-2"
-        )}
-      >
-        {cleanMessage}
-      </span>
-      <time
-        dateTime={event.createdAt}
-        title={formatDateTime(event.createdAt)}
-        className="shrink-0 text-xs text-muted-foreground tabular-nums"
-      >
-        {formatRelative(event.createdAt)}
-      </time>
-    </li>
+    <div
+      role="status"
+      aria-label="正在加载应用监控"
+      className="flex flex-col gap-4"
+    >
+      <Skeleton className="h-96 w-full" />
+    </div>
   )
 }
 
-/** 概览：可用率、流量、健康检查、近期事件与运行信息。 */
+/** 把服务状态和入口并排展示，详情从状态徽标打开。 */
+function ServiceHeader({
+  generatedAt,
+  loading,
+  onRefresh,
+}: {
+  generatedAt?: string
+  loading: boolean
+  onRefresh: () => void
+}) {
+  const { app } = useAppContext()
+  const status = APP_STATUS_META[app.status]
+  const showDetail =
+    app.statusDetail && (app.status !== SUB_APP_STATUS.SLEEPING || !app.url)
+  const manifest = app.liveManifest
+  const entry =
+    app.url || manifest?.navigation?.path || manifest?.components.web?.entry
+
+  /** 保留可选取的地址，剪贴板不可用时可手动复制。 */
+  const copyEntry = async (address: string) => {
+    try {
+      await navigator.clipboard.writeText(address)
+      toast.success("已复制入口地址")
+    } catch {
+      toast.error("复制失败，请手动复制")
+    }
+  }
+
+  return (
+    <header className="flex min-w-0 flex-wrap items-center gap-2">
+      <h1 className="sr-only">{app.name} · 服务概览</h1>
+      <div className="flex min-w-0 flex-1 basis-52 items-center gap-2">
+        <div className="shrink-0" aria-live="polite">
+          {showDetail ? (
+            <Popover>
+              <Badge
+                variant={status.variant}
+                render={<PopoverTrigger type="button" />}
+                className="cursor-pointer"
+                aria-label={`${status.label}，查看状态详情`}
+              >
+                {status.label}
+                <ChevronDownIcon aria-hidden="true" />
+              </Badge>
+              <PopoverContent
+                align="start"
+                className="max-w-[calc(100vw-2rem)]"
+              >
+                <PopoverTitle className="wrap-anywhere">
+                  {app.statusDetail}
+                </PopoverTitle>
+                {app.lastCheckedAt && (
+                  <PopoverDescription className="text-xs tabular-nums">
+                    最近检查{" "}
+                    <time dateTime={app.lastCheckedAt}>
+                      {formatDateTime(app.lastCheckedAt)}
+                    </time>
+                  </PopoverDescription>
+                )}
+              </PopoverContent>
+            </Popover>
+          ) : (
+            <AppStatusBadge status={app.status} />
+          )}
+        </div>
+        {entry && (
+          <div className="flex min-w-0 items-center gap-1 text-sm text-muted-foreground">
+            <span title={entry} className="truncate select-all">
+              {entry}
+            </span>
+            <Button
+              type="button"
+              size="icon-xs"
+              variant="ghost"
+              aria-label="复制入口地址"
+              onClick={() => void copyEntry(entry)}
+            >
+              <CopyIcon aria-hidden="true" />
+            </Button>
+          </div>
+        )}
+      </div>
+      <div className="ml-auto flex flex-wrap items-center justify-end gap-2">
+        {generatedAt && (
+          <time
+            className="mr-auto hidden text-xs text-muted-foreground tabular-nums @sm:block @2xl:mr-0"
+            dateTime={generatedAt}
+            title={formatDateTime(generatedAt)}
+          >
+            更新于 {preciseClock.format(new Date(generatedAt))}
+          </time>
+        )}
+        <Button
+          type="button"
+          size="icon-sm"
+          variant="outline"
+          disabled={loading}
+          onClick={onRefresh}
+          aria-label="刷新服务状态"
+          title="刷新服务状态"
+        >
+          <RefreshCwIcon
+            aria-hidden="true"
+            className={cn(loading && "animate-spin motion-reduce:animate-none")}
+          />
+        </Button>
+        <Button
+          size="sm"
+          nativeButton={false}
+          render={
+            <Link
+              to={"/apps/" + app.id + "/versions?tab=" + VERSION_TAB.RELEASES}
+            />
+          }
+        >
+          <RocketIcon aria-hidden="true" />
+          {app.pendingRelease ? "发布 " + app.pendingVersion : "发布新版本"}
+        </Button>
+      </div>
+    </header>
+  )
+}
+
+/** 集中展示线上版本与运行配置，待发布版本链接到制品列表。 */
+function DeploymentCard({
+  app,
+  data,
+}: {
+  app: SubAppDetail
+  data: SubAppHealth | null
+}) {
+  const manifest = app.liveManifest
+  const resources = formatResources(manifest?.resources)
+  const versions = `/apps/${app.id}/versions?tab=`
+  return (
+    <Card className="min-w-0">
+      <CardHeader className="flex flex-wrap items-center justify-between gap-2">
+        <CardTitle>当前部署</CardTitle>
+        <Button
+          size="sm"
+          variant="ghost"
+          nativeButton={false}
+          render={<Link to={versions + VERSION_TAB.HISTORY} />}
+        >
+          部署记录 <ChevronRightIcon aria-hidden="true" />
+        </Button>
+      </CardHeader>
+      <CardContent className="flex min-w-0 flex-col gap-3">
+        {app.summary && (
+          <p className="text-sm wrap-anywhere text-muted-foreground">
+            {app.summary}
+          </p>
+        )}
+        <dl className="grid grid-cols-[auto_minmax(0,1fr)] gap-x-3 gap-y-3 text-sm tabular-nums [&_dd]:text-right [&_dd]:wrap-anywhere [&_dt]:text-muted-foreground">
+          <dt>线上版本</dt>
+          <dd className="font-medium">{app.liveVersion}</dd>
+          {manifest && (
+            <>
+              <dt>运行方式</dt>
+              <dd>
+                {manifestLabel(manifest)}
+                {manifest.components.web?.spaFallback && " · SPA"}
+              </dd>
+            </>
+          )}
+          {data?.instance === INSTANCE_STATE.RUNNING && (
+            <>
+              <dt>容器状态</dt>
+              <dd>
+                {data.instanceSince
+                  ? `${formatRelative(data.instanceSince)}启动`
+                  : "运行中"}
+              </dd>
+            </>
+          )}
+          {resources && (
+            <>
+              <dt>资源配置</dt>
+              <dd>{resources}</dd>
+            </>
+          )}
+          <dt>创建时间</dt>
+          <dd>{formatDateTime(app.createdAt)}</dd>
+        </dl>
+      </CardContent>
+      {app.pendingRelease > 0 && (
+        <CardFooter className="flex-wrap justify-between gap-2">
+          <Badge variant="info-light">{app.pendingVersion} 待发布</Badge>
+          <Button
+            size="sm"
+            variant="outline"
+            nativeButton={false}
+            render={<Link to={versions + VERSION_TAB.RELEASES} />}
+          >
+            配置发布
+          </Button>
+        </CardFooter>
+      )}
+    </Card>
+  )
+}
+
+/** 近期事件可筛选异常，由手风琴组件管理单条展开和键盘导航。 */
+function RecentEventsCard({
+  appId,
+  events,
+}: {
+  appId: string
+  events: SubAppEvent[]
+}) {
+  const [onlyIssues, setOnlyIssues] = useState(false)
+
+  const issues = events.filter((item) => item.level !== EVENT_LEVEL.INFO)
+  const visibleEvents = onlyIssues ? issues : events
+
+  return (
+    <Card className="min-w-0">
+      <CardHeader className="flex flex-wrap items-center justify-between gap-2">
+        <CardTitle>近期事件</CardTitle>
+        <div className="flex items-center gap-1">
+          {(issues.length > 0 || onlyIssues) && (
+            <Button
+              type="button"
+              size="xs"
+              variant="outline"
+              aria-pressed={onlyIssues}
+              onClick={() => setOnlyIssues((prev) => !prev)}
+            >
+              {onlyIssues ? "清除筛选" : `仅看异常 (${issues.length})`}
+            </Button>
+          )}
+          <Button
+            size="sm"
+            variant="ghost"
+            nativeButton={false}
+            render={<Link to={`/apps/${appId}/events`} />}
+          >
+            查看日志 <ChevronRightIcon aria-hidden="true" />
+          </Button>
+        </div>
+      </CardHeader>
+      <CardContent className="flex flex-1 flex-col">
+        {visibleEvents.length === 0 ? (
+          <div className="flex min-h-40 flex-1 items-center justify-center text-sm text-muted-foreground">
+            {onlyIssues ? "近期没有异常事件" : "暂无近期事件"}
+          </div>
+        ) : (
+          <Accordion>
+            {visibleEvents.map((event) => (
+              <AccordionItem key={event.id} value={event.id}>
+                <AccordionTrigger
+                  type="button"
+                  className="min-w-0 items-start gap-2 font-normal hover:no-underline"
+                >
+                  <span
+                    aria-hidden="true"
+                    className={cn(
+                      "mt-1.5 size-1.5 shrink-0 rounded-full",
+                      LEVEL_DOT[event.level]
+                    )}
+                  />
+                  <span className="line-clamp-1 min-w-0 flex-1 wrap-anywhere group-aria-expanded/accordion-trigger:line-clamp-none">
+                    <span className="sr-only">
+                      {event.level === EVENT_LEVEL.ERROR
+                        ? "错误 "
+                        : event.level === EVENT_LEVEL.WARN
+                          ? "警告 "
+                          : ""}
+                    </span>
+                    {stripAnsi(event.message)}
+                  </span>
+                  <time
+                    dateTime={event.createdAt}
+                    className="shrink-0 text-xs text-muted-foreground tabular-nums transition-colors group-hover/accordion-trigger:text-foreground"
+                  >
+                    {formatRelative(event.createdAt)}
+                  </time>
+                </AccordionTrigger>
+                <AccordionContent
+                  render={
+                    <div className="[--radix-accordion-content-height:var(--accordion-panel-height)] motion-reduce:animate-none!" />
+                  }
+                >
+                  <div className="flex flex-wrap items-center gap-2 ps-4 text-xs text-muted-foreground">
+                    <Badge variant={LEVEL_VARIANT[event.level]}>
+                      {EVENT_KIND_LABEL[event.kind]}
+                    </Badge>
+                    <time dateTime={event.createdAt} className="tabular-nums">
+                      {formatDateTime(event.createdAt)}
+                    </time>
+                  </div>
+                </AccordionContent>
+              </AccordionItem>
+            ))}
+          </Accordion>
+        )}
+      </CardContent>
+    </Card>
+  )
+}
+
+/** 根据发布状态提供下一步操作，部署失败时保留历史记录入口。 */
 export function AppOverview() {
-  const { app, pickRelease } = useAppContext()
+  const { app, pickRelease, reload: reloadApp } = useAppContext()
   const { data, error, loading, reload } = useResource(
     (signal) => subAppsApi.health(app.id, signal),
-    [app.id, app.liveDeploymentId]
+    [app.id, app.liveDeploymentId, app.status]
   )
+
+  // Refresh the route and its history together so an old failure is not shown after recovery.
+  useEffect(() => {
+    if (!app.liveRelease || loading) return
+    const timer = window.setInterval(() => {
+      if (!document.hidden) void Promise.all([reloadApp(), reload()])
+    }, 60_000)
+    return () => window.clearInterval(timer)
+  }, [app.liveRelease, loading, reloadApp, reload])
+
+  const failed = app.lastDeployment?.status === DEPLOYMENT_STATUS.FAILED
+  const historyUrl = `/apps/${app.id}/versions?tab=${VERSION_TAB.HISTORY}`
+
+  if (!app.liveRelease && app.buildEnabled) {
+    return (
+      <div className="flex flex-col gap-4">
+        <SourcePanel key={app.id} />
+        <div className="flex flex-wrap gap-2">
+          <Button
+            nativeButton={false}
+            variant="outline"
+            render={
+              <Link
+                to={`/apps/${app.id}/versions?tab=${VERSION_TAB.RELEASES}`}
+              />
+            }
+          >
+            可部署版本
+          </Button>
+          {failed && (
+            <Button
+              nativeButton={false}
+              variant="outline"
+              render={<Link to={historyUrl} />}
+            >
+              查看失败原因
+            </Button>
+          )}
+          <Button type="button" variant="outline" onClick={pickRelease}>
+            {app.catalogReleaseId ? "配置已安装版本" : "上传制品"}
+          </Button>
+        </div>
+      </div>
+    )
+  }
+  if (!app.liveRelease && failed) {
+    return (
+      <Card>
+        <Empty>
+          <EmptyHeader>
+            <EmptyMedia variant="icon">
+              <TriangleAlertIcon aria-hidden="true" />
+            </EmptyMedia>
+            <EmptyTitle>{app.name} 部署失败</EmptyTitle>
+            <EmptyDescription>
+              部署 #{app.lastDeployment?.number} 未完成，应用尚未上线。
+            </EmptyDescription>
+          </EmptyHeader>
+          <EmptyContent className="flex-row flex-wrap justify-center">
+            <Button nativeButton={false} render={<Link to={historyUrl} />}>
+              查看失败原因
+            </Button>
+            <Button type="button" variant="outline" onClick={pickRelease}>
+              {app.catalogReleaseId ? "配置部署" : "上传制品"}
+            </Button>
+          </EmptyContent>
+        </Empty>
+      </Card>
+    )
+  }
+
+  if (app.liveRelease === 0 && !app.catalogReleaseId && !app.system) {
+    return (
+      <Card>
+        <Empty>
+          <EmptyHeader>
+            <EmptyMedia variant="icon">
+              <RocketIcon aria-hidden="true" />
+            </EmptyMedia>
+            <EmptyTitle>
+              {app.pendingRelease
+                ? "已有待发布版本"
+                : app.project
+                  ? "源码已关联"
+                  : "选择应用来源"}
+            </EmptyTitle>
+            <EmptyDescription>
+              {app.pendingRelease
+                ? "在可部署版本中选择要上线的制品。"
+                : app.project
+                  ? "编辑工作区源码，构建成功后即可配置发布。"
+                  : "可以关联工作区进行开发，也可以直接上传现有制品。"}
+            </EmptyDescription>
+          </EmptyHeader>
+          <EmptyContent className="flex-row flex-wrap justify-center">
+            <Button
+              nativeButton={false}
+              render={
+                <Link
+                  to={`/apps/${app.id}/${app.pendingRelease ? "versions?tab=" + VERSION_TAB.RELEASES : "development"}`}
+                />
+              }
+            >
+              {app.pendingRelease ? "配置发布" : "开发与构建"}
+            </Button>
+            <Button type="button" variant="outline" onClick={pickRelease}>
+              上传制品
+            </Button>
+          </EmptyContent>
+        </Empty>
+      </Card>
+    )
+  }
 
   if (app.liveRelease === 0) {
     return (
@@ -136,13 +548,15 @@ export function AppOverview() {
             </EmptyMedia>
             <EmptyTitle>尚未部署</EmptyTitle>
             <EmptyDescription>
-              上传包含 manifest.json 的 .zip 或 .tar.gz，填写配置后部署。
+              {app.catalogReleaseId
+                ? "配置已安装的版本后即可发布。"
+                : "上传包含 manifest.json 的 .zip 或 .tar.gz，登记制品并保存配置。"}
             </EmptyDescription>
           </EmptyHeader>
           <EmptyContent>
             <Button type="button" onClick={pickRelease}>
               <UploadIcon aria-hidden="true" />
-              上传 release
+              {app.catalogReleaseId ? "配置部署" : "上传制品"}
             </Button>
           </EmptyContent>
         </Empty>
@@ -150,260 +564,56 @@ export function AppOverview() {
     )
   }
 
-  if (error && !data)
-    return <RegionError message={error} onRetry={() => void reload()} />
-
-  const series = data ? hourlySeries(data.traffic, data.generatedAt) : []
-  const passing = data?.checks.filter((c) => c.ok).length ?? 0
-  const kpis = [
-    {
-      title: "24 小时可用率",
-      value: formatPercent(data?.availability ?? null),
-      meta: `${data?.checks.length ?? 0} 次检查中 ${passing} 次通过`,
-    },
-    {
-      title: "24 小时请求",
-      value: formatCount(data?.requests ?? 0),
-      meta: "经网关转发",
-    },
-    {
-      title: "5xx 错误率",
-      value: formatPercent(data?.errorRate ?? null),
-      meta: "按服务端错误计",
-    },
-    {
-      title: "平均延迟",
-      value:
-        data?.avgLatencyMs == null
-          ? "—"
-          : `${Math.round(data.avgLatencyMs)} ms`,
-      meta: `最长 ${data?.maxLatencyMs ?? 0} ms`,
-    },
-  ]
-  const manifest = app.liveManifest
-
   return (
-    <div className="flex flex-col gap-6">
-      <div className="grid grid-cols-2 gap-4 xl:grid-cols-4">
-        {kpis.map((kpi) => (
-          <Card key={kpi.title} size="sm">
-            <CardHeader>
-              <CardTitle>{kpi.title}</CardTitle>
-            </CardHeader>
-            <CardContent>
-              {loading && !data ? (
-                <Skeleton className="h-10 w-28" />
-              ) : (
-                <div className="flex flex-col gap-1 tabular-nums">
-                  <span className="text-2xl font-semibold tracking-tight">
-                    {kpi.value}
-                  </span>
-                  <span className="text-xs text-muted-foreground">
-                    {kpi.meta}
-                  </span>
-                </div>
-              )}
-            </CardContent>
-          </Card>
-        ))}
+    <div className="@container flex min-w-0 flex-col gap-4">
+      <ServiceHeader
+        generatedAt={data?.generatedAt}
+        loading={loading}
+        onRefresh={() => void Promise.all([reloadApp(), reload()])}
+      />
+
+      {app.buildEnabled && app.activeBuildPhase && (
+        <SourcePanel key={app.id} onComplete={reload} />
+      )}
+      {failed && (
+        <Alert variant="warning">
+          <AlertDescription>
+            最近部署 #{app.lastDeployment?.number} 失败，当前版本仍为{" "}
+            {app.liveVersion}。
+          </AlertDescription>
+          <AlertAction>
+            <Button
+              size="sm"
+              variant="outline"
+              nativeButton={false}
+              render={<Link to={historyUrl} />}
+            >
+              查看失败原因
+            </Button>
+          </AlertAction>
+        </Alert>
+      )}
+
+      <div className="flex min-w-0 flex-col gap-4">
+        {error && <RegionError message={error} onRetry={() => void reload()} />}
+        {!data && loading && <OverviewSkeleton />}
+        {data && (
+          <ServiceMonitor
+            data={data}
+            status={app.status}
+            healthPath={
+              app.liveManifest?.components.api?.healthCheckPath ?? "/"
+            }
+          />
+        )}
       </div>
-
-      <div className="grid grid-cols-1 gap-4 xl:grid-cols-3">
-        <div className="flex min-w-0 flex-col gap-4 xl:col-span-2">
-          <Card>
-            <CardHeader>
-              <CardTitle>请求</CardTitle>
-              <CardAction className="flex items-center gap-3 text-xs text-muted-foreground">
-                <span className="flex items-center gap-1.5">
-                  <span
-                    className="size-2 rounded-full bg-success"
-                    aria-hidden="true"
-                  />
-                  正常
-                </span>
-                <span className="flex items-center gap-1.5">
-                  <span
-                    className="size-2 rounded-full bg-destructive"
-                    aria-hidden="true"
-                  />
-                  错误
-                </span>
-              </CardAction>
-            </CardHeader>
-            <CardContent>
-              {loading && !data ? (
-                <Skeleton className="h-48 w-full" />
-              ) : (
-                <ChartContainer config={TRAFFIC_CONFIG} className="h-48 w-full">
-                  <BarChart
-                    data={series}
-                    accessibilityLayer
-                    barCategoryGap="24%"
-                  >
-                    <CartesianGrid vertical={false} strokeDasharray="3 3" />
-                    <XAxis
-                      dataKey="label"
-                      tickLine={false}
-                      axisLine={false}
-                      interval={3}
-                    />
-                    <ChartTooltip
-                      cursor={{ fill: "var(--muted)", opacity: 0.4 }}
-                      content={<ChartTooltipContent />}
-                    />
-                    <Bar
-                      dataKey="ok"
-                      stackId="a"
-                      fill="var(--color-ok)"
-                      maxBarSize={18}
-                      radius={[0, 0, 2, 2]}
-                    />
-                    <Bar
-                      dataKey="errors"
-                      stackId="a"
-                      fill="var(--color-errors)"
-                      maxBarSize={18}
-                      radius={[2, 2, 0, 0]}
-                    />
-                  </BarChart>
-                </ChartContainer>
-              )}
-            </CardContent>
-          </Card>
-
-          <Card>
-            <CardHeader>
-              <CardTitle>健康检查</CardTitle>
-              <CardAction className="text-xs text-muted-foreground">
-                每分钟一次 · {manifest?.healthCheckPath ?? "/"}
-              </CardAction>
-            </CardHeader>
-            <CardContent className="flex flex-col gap-2">
-              {loading && !data ? (
-                <Skeleton className="h-6 w-full" />
-              ) : data && data.checks.length > 0 ? (
-                <>
-                  <ol
-                    className="grid grid-cols-[repeat(48,minmax(0,1fr))] gap-1"
-                    aria-label="最近的健康检查"
-                  >
-                    {Array.from({ length: 48 }, (_, index) => {
-                      const offset = 48 - data.checks.length
-                      const check =
-                        index >= offset ? data.checks[index - offset] : null
-                      if (!check) {
-                        return (
-                          <li
-                            key={`empty-${index}`}
-                            aria-hidden="true"
-                            className="h-6 rounded-xs bg-muted"
-                          />
-                        )
-                      }
-                      return (
-                        <li
-                          key={check.checkedAt}
-                          title={`${formatDateTime(check.checkedAt)} · ${check.detail}`}
-                          className={cn(
-                            "h-6 rounded-xs",
-                            check.ok ? "bg-success" : "bg-destructive"
-                          )}
-                        >
-                          <span className="sr-only">
-                            {formatDateTime(check.checkedAt)}{" "}
-                            {check.ok ? "通过" : "失败"}
-                          </span>
-                        </li>
-                      )
-                    })}
-                  </ol>
-                  <span className="text-xs text-muted-foreground">
-                    最近 {data.checks.length} 次 · 最新：
-                    {data.checks.at(-1)?.detail}
-                  </span>
-                </>
-              ) : (
-                <span className="text-sm text-muted-foreground">
-                  首次检查将在一分钟内进行
-                </span>
-              )}
-            </CardContent>
-          </Card>
-        </div>
-
-        <div className="flex min-w-0 flex-col gap-4">
-          <Card>
-            <CardHeader>
-              <CardTitle>近期事件</CardTitle>
-              <CardAction>
-                <Button
-                  size="xs"
-                  variant="ghost"
-                  render={<Link to={`/apps/${app.id}/events`} />}
-                  nativeButton={false}
-                >
-                  全部
-                </Button>
-              </CardAction>
-            </CardHeader>
-            <CardContent>
-              {loading && !data ? (
-                <Skeleton className="h-24 w-full" />
-              ) : (
-                <ul className="flex flex-col divide-y">
-                  {data?.events.slice(0, 6).map((event) => (
-                    <EventRow key={event.id} event={event} compact />
-                  ))}
-                </ul>
-              )}
-            </CardContent>
-          </Card>
-
-          <Card>
-            <CardHeader>
-              <CardTitle>运行信息</CardTitle>
-            </CardHeader>
-            <CardContent>
-              <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-2 text-sm">
-                <dt className="text-muted-foreground">运行档</dt>
-                <dd>{manifest ? manifestLabel(manifest) : "—"}</dd>
-                <dt className="text-muted-foreground">入口</dt>
-                <dd className="truncate">{manifest?.entry ?? "—"}</dd>
-                {manifest?.runtime === SUB_APP_RUNTIME.DENO ? (
-                  <>
-                    <dt className="text-muted-foreground">容器</dt>
-                    <dd>
-                      {data?.instance === INSTANCE_STATE.RUNNING ? (
-                        <Badge variant="success-light">
-                          运行中
-                          {data.instanceSince &&
-                            ` · ${formatRelative(data.instanceSince)}启动`}
-                        </Badge>
-                      ) : data?.instance === INSTANCE_STATE.SLEEPING ? (
-                        <Badge variant="secondary">休眠中，访问时启动</Badge>
-                      ) : (
-                        "—"
-                      )}
-                    </dd>
-                  </>
-                ) : (
-                  <>
-                    <dt className="text-muted-foreground">前端路由回退</dt>
-                    <dd>{manifest?.spaFallback ? "开启" : "关闭"}</dd>
-                  </>
-                )}
-                <dt className="text-muted-foreground">线上版本</dt>
-                <dd className="tabular-nums">
-                  r{app.liveRelease} · 配置 v{app.liveConfig}
-                </dd>
-                <dt className="text-muted-foreground">创建于</dt>
-                <dd className="tabular-nums">
-                  {formatDateTime(app.createdAt)}
-                </dd>
-              </dl>
-            </CardContent>
-          </Card>
-        </div>
+      <div className="grid min-w-0 gap-4 @4xl:grid-cols-[minmax(0,2fr)_minmax(0,3fr)]">
+        <DeploymentCard app={app} data={data} />
+        {data ? (
+          <RecentEventsCard appId={app.id} events={data.events} />
+        ) : (
+          loading && <Skeleton className="h-72 w-full" />
+        )}
       </div>
     </div>
   )

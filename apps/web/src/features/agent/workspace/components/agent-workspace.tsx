@@ -546,7 +546,7 @@ export function AgentWorkspace() {
             <h1 className="sr-only">{active?.title}</h1>
           )}
           {active?.saved && sessionTab !== "chat" ? (
-            <div className="min-h-0 flex-1 animate-in overflow-hidden duration-200 ease-[cubic-bezier(0.22,1,0.36,1)] fade-in-0 motion-reduce:animate-none">
+            <div key="trace" className="min-h-0 flex-1 overflow-hidden">
               <TraceWorkbench
                 key={active.id}
                 sessionId={active.id}
@@ -556,7 +556,7 @@ export function AgentWorkspace() {
               />
             </div>
           ) : (
-            // Wrapper replays the shared fade when switching back from 轨迹 / 拓扑.
+            // 与轨迹区分挂载节点，返回会话时重播淡入，流式更新时保持同一实例。
             <div className="flex min-h-0 flex-1 animate-in flex-col duration-200 ease-[cubic-bezier(0.22,1,0.36,1)] fade-in-0 motion-reduce:animate-none">
               <AgentConversation
                 onPreview={preview}

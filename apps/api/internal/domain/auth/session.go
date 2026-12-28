@@ -8,3 +8,8 @@ const (
 	RedisSessionKey = RedisKeyPrefix + ":session"
 	SessionDuration = 12 * time.Hour
 )
+
+const (
+	AuthorizationDuration = 5 * time.Minute
+	AuthorizationCookie   = "omw_oauth"
+)

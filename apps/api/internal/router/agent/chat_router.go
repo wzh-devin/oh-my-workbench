@@ -106,10 +106,8 @@ func (h *ChatRouter) sendMessage(c *gin.Context) {
 	if !readChat(c, &input) {
 		return
 	}
-	if len(h.service.Apps()) > 0 {
-		session := c.MustGet("auth.session").(auth_resp.SessionResponse)
-		input.LoginUserID, input.LoginExpiry, input.LoginKey = session.User.ID, session.ExpiresAt, auth_router.CurrentSessionKey(c)
-	}
+	session := c.MustGet("auth.session").(auth_resp.SessionResponse)
+	input.LoginUserID, input.LoginExpiry, input.LoginKey = session.User.ID, session.ExpiresAt, auth_router.CurrentSessionKey(c)
 	value, err := h.service.SendMessage(c.Request.Context(), path.ID, input)
 	finishChat(c, value, err)
 }

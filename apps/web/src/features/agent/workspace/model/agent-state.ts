@@ -26,6 +26,7 @@ export const TOOL_TITLES: Record<string, string> = {
   [WORKSPACE_TOOL_NAME.WRITE_FILE]: "写入文件",
   [WORKSPACE_TOOL_NAME.EDIT_FILE]: "编辑文件",
   [WORKSPACE_TOOL_NAME.DELETE_FILE]: "删除文件",
+  [WORKSPACE_TOOL_NAME.PACKAGES]: "沙箱工具与依赖",
   [WORKSPACE_TOOL_NAME.RUN_COMMAND]: "执行命令",
   [WORKSPACE_TOOL_NAME.OFFICE_PARSE]: "解析文档",
 }
@@ -75,11 +76,13 @@ const steerItemSchema = z.object({
   text: z.string().max(8000),
 })
 
+export const AGENT_DRAFT_LIMIT = 8000
+
 export const sessionSchema = z.object({
   id: z.string().max(100),
   title: z.string().max(80),
   saved: z.enum(["created", "opened"]).optional(),
-  draft: z.string().max(8000),
+  draft: z.string().max(AGENT_DRAFT_LIMIT),
   model: z.string().max(500),
   reasoningEffort: z.enum(REASONING_EFFORTS).optional(),
   approvalMode: z.enum(APPROVAL_MODES).optional(),
@@ -332,7 +335,7 @@ export const agentReducer = (
             ),
           }
         case "draft":
-          return { ...session, draft: action.value.slice(0, 8000) }
+          return { ...session, draft: action.value.slice(0, AGENT_DRAFT_LIMIT) }
         case "model":
           return { ...session, model: action.value }
         case "reasoning":
@@ -378,7 +381,7 @@ export const agentReducer = (
             : target.text
           return {
             ...session,
-            draft: nextDraft.slice(0, 8000),
+            draft: nextDraft.slice(0, AGENT_DRAFT_LIMIT),
             steerQueue: queue.filter((item) => item.id !== action.itemId),
           }
         }

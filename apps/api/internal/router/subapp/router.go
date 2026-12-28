@@ -2,14 +2,18 @@
 package subapp
 
 import (
+	"encoding/json"
 	"errors"
 	"io"
 	"net/http"
 
 	"github.com/gin-gonic/gin"
+	"github.com/gin-gonic/gin/binding"
+	strict_json "sigs.k8s.io/json"
 
 	subapp_req "github.com/devin/oh-my-workbench/api/internal/domain/req/subapp"
 	subapp_domain "github.com/devin/oh-my-workbench/api/internal/domain/subapp"
+	"github.com/devin/oh-my-workbench/api/internal/platform/buildsandbox"
 	"github.com/devin/oh-my-workbench/api/internal/platform/logging"
 	auth_router "github.com/devin/oh-my-workbench/api/internal/router/auth"
 	"github.com/devin/oh-my-workbench/api/internal/service/gateway"
@@ -39,8 +43,49 @@ func (h *Router) Subdomain(c *gin.Context) {
 	}
 }
 
-// RegisterRoutes mounts the routes on a group that already requires a session.
+// RegisterRoutes mounts application management and runtime logs on a session-protected group.
 func (h *Router) RegisterRoutes(group *gin.RouterGroup) {
+	group.GET("/catalog", func(c *gin.Context) { items, err := h.service.Catalog(c.Request.Context()); finish(c, items, err) })
+	group.POST("/catalog/:key/install", func(c *gin.Context) {
+		var input subapp_req.InstallRequest
+		if bindJSON(c, &input) {
+			entry, err := h.service.Install(c.Request.Context(), auth_router.CurrentUserID(c), c.Param("key"), input.Digest)
+			finish(c, entry, err)
+		}
+	})
+	group.GET("/market", func(c *gin.Context) {
+		items, err := h.service.Installed(c.Request.Context(), false)
+		finish(c, items, err)
+	})
+	group.GET("/monitor", func(c *gin.Context) {
+		value, err := h.service.Monitor(c.Request.Context())
+		finish(c, value, err)
+	})
+	group.GET("/navigation", func(c *gin.Context) {
+		items, err := h.service.Installed(c.Request.Context(), true)
+		finish(c, items, err)
+	})
+	group.POST("/market/:key/prepare", func(c *gin.Context) {
+		var input subapp_req.PrepareSystemRequest
+		// Marketplace activation sends no body and uses the next automatic version.
+		if c.Request.ContentLength != 0 && !bindJSON(c, &input) {
+			return
+		}
+		entry, err := h.service.PrepareSystem(c.Request.Context(), auth_router.CurrentUserID(c), c.Param("key"), input.ReleaseVersion)
+		finish(c, entry, err)
+	})
+	group.POST("/market/:key", func(c *gin.Context) {
+		var input subapp_req.SetEnabledRequest
+		if !bindJSON(c, &input) {
+			return
+		}
+		if err := h.service.SetEnabled(c.Request.Context(), c.Param("key"), *input.Enabled); err != nil {
+			fail(c, err)
+			return
+		}
+		items, err := h.service.Installed(c.Request.Context(), false)
+		finish(c, items, err)
+	})
 	group.GET("", func(c *gin.Context) {
 		value, err := h.service.List(c.Request.Context())
 		finish(c, value, err)
@@ -58,13 +103,52 @@ func (h *Router) RegisterRoutes(group *gin.RouterGroup) {
 			fail(c, subapp_domain.ErrInvalid)
 			return
 		}
-		target, err := h.gateway.Authorize(c.Request.Context(), auth_router.CurrentUserID(c), auth_router.CurrentSessionKey(c), input.App, input.Return)
+		target, err := h.gateway.Authorize(c.Request.Context(), auth_router.CurrentUserID(c), auth_router.CurrentSessionKey(c), input.App, input.Return, input.Installation)
 		finish(c, gin.H{"url": target}, err)
 	})
 	app := group.Group("/:id")
 	app.GET("", h.withApp(func(c *gin.Context, id int64) {
 		value, err := h.service.Get(c.Request.Context(), id)
 		finish(c, value, err)
+	}))
+	app.POST("/project", h.withApp(func(c *gin.Context, id int64) {
+		c.Set("logging.sensitive_body", true)
+		var input subapp_req.ProjectRequest
+		if bindJSON(c, &input) {
+			finish(c, gin.H{"ok": true}, h.service.SaveProject(c.Request.Context(), id, input))
+		}
+	}))
+	app.POST("/build", h.withApp(h.build))
+	app.PUT("/source", logging.SensitiveBody, h.withApp(func(c *gin.Context, id int64) {
+		var in subapp_req.SourceRequest
+		if bindJSON(c, &in) {
+			finish(c, gin.H{"ok": true}, h.service.SaveSource(c.Request.Context(), id, in))
+		}
+	}))
+	app.POST("/source/check", h.withApp(func(c *gin.Context, id int64) {
+		var in subapp_req.SourcePreviewRequest
+		if bindJSON(c, &in) {
+			revision, err := h.service.CheckSource(c.Request.Context(), id, in.Version)
+			finish(c, gin.H{"revision": revision}, err)
+		}
+	}))
+	app.POST("/source/draft", h.withApp(func(c *gin.Context, id int64) {
+		var in subapp_req.SourcePreviewRequest
+		if bindJSON(c, &in) {
+			draft, err := h.service.BuildDraft(c.Request.Context(), id, in.Version)
+			finish(c, draft, err)
+		}
+	}))
+	app.POST("/source/build", logging.SensitiveBody, h.withApp(func(c *gin.Context, id int64) {
+		var in subapp_req.ContainerBuildRequest
+		if bindJSON(c, &in) {
+			build, err := h.service.StartBuild(c.Request.Context(), auth_router.CurrentUserID(c), id, in)
+			finish(c, build, err)
+		}
+	}))
+	app.GET("/source/builds", h.withApp(func(c *gin.Context, id int64) {
+		rows, err := h.service.Builds(c.Request.Context(), id)
+		finish(c, rows, err)
 	}))
 	app.POST("/update", h.withApp(func(c *gin.Context, id int64) {
 		var input subapp_req.UpdateAppRequest
@@ -105,7 +189,7 @@ func (h *Router) RegisterRoutes(group *gin.RouterGroup) {
 			fail(c, subapp_domain.ErrArchiveInvalid)
 			return
 		}
-		value, err := h.service.Upload(c.Request.Context(), auth_router.CurrentUserID(c), id, data)
+		value, err := h.service.Upload(c.Request.Context(), auth_router.CurrentUserID(c), id, data, c.PostForm("releaseVersion"))
 		finish(c, value, err)
 	}))
 	app.GET("/releases/:releaseId/draft", func(c *gin.Context) {
@@ -121,46 +205,40 @@ func (h *Router) RegisterRoutes(group *gin.RouterGroup) {
 		value, err := h.service.Configs(c.Request.Context(), id)
 		finish(c, value, err)
 	}))
-	app.POST("/env/parse", logging.SensitiveBody, h.withApp(func(c *gin.Context, _ int64) {
-		var input subapp_req.ParseEnvRequest
+	app.POST("/configs", logging.SensitiveBody, h.withApp(func(c *gin.Context, id int64) {
+		var input subapp_req.SaveConfigRequest
 		if bindJSON(c, &input) {
-			value, err := h.service.ParseEnv(input)
+			value, err := h.service.SaveConfig(c.Request.Context(), auth_router.CurrentUserID(c), id, input)
 			finish(c, value, err)
 		}
 	}))
-	app.POST("/database/test", logging.SensitiveBody, h.withApp(func(c *gin.Context, id int64) {
-		var input subapp_req.TestDatabaseRequest
+	app.PUT("/permissions", h.withApp(func(c *gin.Context, id int64) {
+		var input subapp_req.PermissionRequest
 		if bindJSON(c, &input) {
-			value, err := h.service.TestDatabase(c.Request.Context(), id, input)
+			value, err := h.service.ApplyPermissions(c.Request.Context(), auth_router.CurrentUserID(c), id, input)
 			finish(c, value, err)
 		}
-	}))
-	app.GET("/deployments", h.withApp(func(c *gin.Context, id int64) {
-		value, err := h.service.Deployments(c.Request.Context(), id)
-		finish(c, value, err)
 	}))
 	app.POST("/deployments", logging.SensitiveBody, h.withApp(func(c *gin.Context, id int64) {
-		var input subapp_req.DeployRequest
+		c.Header("Cache-Control", "no-store")
+		var input subapp_req.PublishRequest
 		if bindJSON(c, &input) {
-			value, err := h.service.Deploy(c.Request.Context(), auth_router.CurrentUserID(c), id, input)
-			finish(c, value, err)
+			d, err := h.service.Publish(c.Request.Context(), auth_router.CurrentUserID(c), id, input)
+			finish(c, d, err)
 		}
 	}))
-	app.POST("/deployments/:deploymentId/rollback", func(c *gin.Context) {
-		var path subapp_req.DeploymentIDRequest
-		if c.ShouldBindUri(&path) != nil {
-			fail(c, subapp_domain.ErrInvalid)
-			return
-		}
-		value, err := h.service.Rollback(c.Request.Context(), auth_router.CurrentUserID(c), path.ID, path.DeploymentID)
-		finish(c, value, err)
-	})
-	app.GET("/logs", h.withApp(func(c *gin.Context, id int64) {
-		value, err := h.service.Logs(c.Request.Context(), id)
+	app.GET("/deployments", logging.SensitiveBody, h.withApp(func(c *gin.Context, id int64) {
+		c.Header("Cache-Control", "no-store")
+		value, err := h.service.Deployments(c.Request.Context(), id)
 		finish(c, value, err)
 	}))
 	app.GET("/health", h.withApp(func(c *gin.Context, id int64) {
 		value, err := h.service.Health(c.Request.Context(), id)
+		finish(c, value, err)
+	}))
+	app.GET("/logs", logging.SensitiveBody, h.withApp(func(c *gin.Context, id int64) {
+		c.Header("Cache-Control", "no-store")
+		value, err := h.service.Logs(c.Request.Context(), id)
 		finish(c, value, err)
 	}))
 	app.GET("/events", h.withApp(func(c *gin.Context, id int64) {
@@ -186,8 +264,15 @@ func (h *Router) withApp(handler func(*gin.Context, int64)) gin.HandlerFunc {
 	}
 }
 
+// bindJSON rejects duplicate, unknown and incorrectly cased fields before DTO validation.
 func bindJSON(c *gin.Context, into any) bool {
-	if err := c.ShouldBindJSON(into); err != nil {
+	raw, err := io.ReadAll(http.MaxBytesReader(c.Writer, c.Request.Body, 4<<20))
+	if err != nil {
+		fail(c, subapp_domain.ErrInvalid)
+		return false
+	}
+	issues, err := strict_json.UnmarshalStrict(raw, into)
+	if err != nil || len(issues) > 0 || binding.Validator.ValidateStruct(into) != nil {
 		fail(c, subapp_domain.ErrInvalid)
 		return false
 	}
@@ -205,21 +290,61 @@ func finish(c *gin.Context, value any, err error) {
 // fail maps domain errors to HTTP statuses; anything else is logged and reported as unavailable.
 func fail(c *gin.Context, err error) {
 	switch {
-	case errors.Is(err, subapp_domain.ErrRuntimeUnavailable):
+	case errors.Is(err, subapp_domain.ErrCatalog), errors.Is(err, subapp_domain.ErrDraining):
 		response.Fail(c, http.StatusServiceUnavailable, err.Error())
 	case errors.Is(err, subapp_domain.ErrNotFound):
 		response.Fail(c, http.StatusNotFound, err.Error())
-	case errors.Is(err, subapp_domain.ErrComponentsPending), errors.Is(err, subapp_domain.ErrConflict), errors.Is(err, subapp_domain.ErrSlugTaken):
+	case errors.Is(err, subapp_domain.ErrComponentsPending), errors.Is(err, subapp_domain.ErrConflict), errors.Is(err, subapp_domain.ErrSlugTaken), errors.Is(err, subapp_domain.ErrVersionTaken):
 		response.Fail(c, http.StatusConflict, err.Error())
 	case errors.Is(err, subapp_domain.ErrArchiveTooLarge):
 		response.Fail(c, http.StatusRequestEntityTooLarge, err.Error())
 	case errors.Is(err, subapp_domain.ErrInvalid), errors.Is(err, subapp_domain.ErrSlugReserved), errors.Is(err, subapp_domain.ErrArchiveInvalid),
 		errors.Is(err, subapp_domain.ErrManifestMissing), errors.Is(err, subapp_domain.ErrManifestInvalid), errors.Is(err, subapp_domain.ErrConfigIncomplete),
-		errors.Is(err, subapp_domain.ErrDatabaseURL), errors.Is(err, subapp_domain.ErrDatabaseConnect), errors.Is(err, subapp_domain.ErrNotDeployed),
+		errors.Is(err, subapp_domain.ErrNotDeployed),
 		errors.Is(err, subapp_domain.ErrGatewayDisabled):
 		response.Fail(c, http.StatusBadRequest, err.Error())
 	default:
 		logging.Error(c.Request.Context(), "subapp.failed", err)
 		response.Fail(c, http.StatusServiceUnavailable, "子应用服务暂不可用，请重试")
+	}
+}
+
+// build streams progress without buffering logs. Only a final release frame confirms registration.
+func (h *Router) build(c *gin.Context, id int64) {
+	var input subapp_req.BuildRequest
+	if !bindJSON(c, &input) {
+		return
+	}
+	c.Set("logging.sensitive_body", true)
+	c.Header("Content-Type", "application/x-ndjson")
+	c.Header("Cache-Control", "no-store")
+	c.Header("X-Accel-Buffering", "no")
+	encode := json.NewEncoder(c.Writer)
+	emit := func(kind, data string) error {
+		if err := encode.Encode(gin.H{"type": kind, "data": data}); err != nil {
+			return err
+		}
+		c.Writer.Flush()
+		return nil
+	}
+	release, err := h.service.Build(c.Request.Context(), auth_router.CurrentUserID(c), id, input, emit)
+	if err != nil {
+		message := "构建失败，请检查节点镜像、资源和产物路径"
+		var failure *buildsandbox.Failure
+		switch {
+		case errors.As(err, &failure):
+			message = failure.Message
+		case errors.Is(err, subapp_domain.ErrInvalid), errors.Is(err, subapp_domain.ErrManifestMissing), errors.Is(err, subapp_domain.ErrArchiveTooLarge), errors.Is(err, subapp_domain.ErrArchiveInvalid), errors.Is(err, subapp_domain.ErrConflict), errors.Is(err, subapp_domain.ErrVersionTaken):
+			message = err.Error()
+		default:
+			logging.Error(c.Request.Context(), "subapp.build", err)
+		}
+		if err := emit("error", message); err != nil {
+			logging.Error(c.Request.Context(), "subapp.build.send", err)
+		}
+		return
+	}
+	if err := encode.Encode(gin.H{"type": "release", "release": release}); err != nil {
+		logging.Error(c.Request.Context(), "subapp.build.send", err)
 	}
 }
