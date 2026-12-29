@@ -95,20 +95,22 @@ export const catalogSchema = z.array(
 )
 export type CatalogOffer = z.infer<typeof catalogSchema>[number]
 export const installationSchema = installedApp
+// A source installation may have an ID before its first build, but cannot serve traffic yet.
+const systemDraft = externalApp.omit({ version: true }).extend({
+  system: z.literal(true),
+  installation: z.string().regex(/^[1-9]\d*$/),
+  enabled: z.literal(false),
+  href: z.literal(""),
+  published: z.never().optional(),
+  releaseId: z.never().optional(),
+  version: z.never().optional(),
+  installedDigest: z.never().optional(),
+  deployment: z.never().optional(),
+  capabilities: z.never().optional(),
+})
+export const preparedSystemSchema = z.union([installedApp, systemDraft])
 export const marketSchema = z.array(
-  z.union([
-    installedApp,
-    // A shipped service has no installation or route until its first activation.
-    externalApp
-      .pick({ external: true, id: true, name: true, icon: true, summary: true })
-      .extend({
-        system: z.literal(true),
-        enabled: z.literal(false),
-        href: z.literal(""),
-        installation: z.never().optional(),
-        published: z.never().optional(),
-      }),
-  ])
+  z.union([installedApp, systemDraft.partial({ installation: true })])
 )
 export type MarketEntry = z.infer<typeof marketSchema>[number]
 
@@ -402,6 +404,7 @@ export type ContainerBuild = z.infer<typeof containerBuildSchema>
 
 export type SubAppDetail = SubAppSummary & {
   nextReleaseVersion: string
+  systemSource?: boolean
   buildEnabled?: boolean
   // 旧工作区版本首次检查时由服务端查找项目目录。
   buildSource?:

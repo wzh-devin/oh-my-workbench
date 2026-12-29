@@ -123,17 +123,17 @@ Schema 用于编辑器和构建检查。[ParseManifest](../../apps/api/internal/
 
 ## 随平台交付的系统应用
 
-系统应用的目录键从制品元数据读取。系统包、外部目录包和手动上传的包都不能包含 `.env` 或 `.env.*` 文件。服务镜像由应用构建者提供，构建时也须排除这些文件。清单只声明变量、类型、必填项和使用阶段。实际值由用户在部署前维护。
+系统应用从受信源码目录或离线系统包发现。系统包、外部目录包和手动上传的包都不能包含 `.env` 或 `.env.*` 文件。服务镜像由应用构建者提供，构建时也须排除这些文件。清单只声明变量、类型、必填项和使用阶段。实际值由用户在部署前维护。
 
-1. `GET /api/sub-apps/market` 返回系统应用。首次点击“配置部署”请求 `POST /api/sub-apps/market/{key}/prepare`，只登记制品并返回安装和版本编号。重复进入时相同摘要复用原版本。已安装的应用可在版本页点击“检查并登记”，登记新版本后仍需确认配置并发布。取消后保留制品，不保存输入或启动服务。
-2. 在配置页手动填写或导入本机 `.env`，检查缺失项，核对资源和操作权限。“保存配置”只生成配置版本。“保存并发布”使用该配置创建部署，验证实际路由后显示菜单并持续监测。
-3. `POST /api/sub-apps/market/{key}` 接受 `{"enabled":true}` 或 `{"enabled":false}`，用于已发布应用的启停。关闭保留安装、配置和业务数据。再次启用沿用已发布配置，不会自动发布新草稿。系统应用不提供卸载。
+1. `GET /api/sub-apps/market` 返回可用系统应用。点击「安装」调用 `POST /api/sub-apps/market/{key}/prepare`。源码应用只创建安装记录，返回 `installation`，此时没有 `releaseId`。重复进入复用安装。离线包仍然同时登记制品并返回版本编号。
+2. 源码应用进入「版本发布」，按[已有构建流程](#从工作台手动构建和部署)检查来源、仅构建或配置新版本。版本号在构建时指定。离线包进入对应版本的配置页。只有成功发布后才显示导航入口。
+3. `POST /api/sub-apps/market/{key}` 接受 `{"enabled":true}` 或 `{"enabled":false}`，用于已发布应用的启停。关闭保留安装、配置和业务数据，再次启用沿用已发布配置。
 
 在 Mac 上使用 Docker Desktop 和现有开发库时，在根目录 `.env.local` 配置以下值。保留原有 PostgreSQL、Redis、工作区和登录设置。
 
 ```dotenv
 DEV_SYSTEM_APPS=true
-DEV_SYSTEM_APP_IDS=hello
+DEV_SYSTEM_APP_IDS=todos,notes,mail,assets
 SUB_APP_DOMAIN=apps.localhost:19091
 WORKBENCH_ORIGIN=http://localhost:3000
 COOKIE_SECURE=false
@@ -141,24 +141,11 @@ COOKIE_SECURE=false
 
 [本机启动器](../../scripts/system-apps.mjs) 准备网关、部署执行器、镜像仓库许可和待命的构建节点，重启时恢复已发布版本。工作台不拉取子应用源码，不在启动时构建或替换子应用镜像。应用数据源、账号、密钥和时区由应用声明、用户配置。
 
-邮箱和资产与待办、记事本使用同一套系统应用登记流程。在相邻目录放置源码后，可将 `DEV_SYSTEM_APP_IDS` 设为 `todos,notes,mail,assets`，在工作台根目录分别构建。
+待办、记事本、邮箱和资产统一在 [system-apps/](../../system-apps/README.md) 维护。启动工作台后即可安装。只读取白名单内与应用标识同名的子目录中的 `omw.json`，同名源码优先于离线包。已有系统包安装保留原编号、历史版本和配置。手动保存的来源优先于默认仓内路径，可在「版本发布 → 修改来源」调整。
 
-```sh
-pnpm app:build:local mail ../oh-my-workbench-mail
-pnpm app:build:local assets ../oh-my-workbench-assets
-```
+独立部署使用 `SYSTEM_APP_SOURCE_ROOT` 指向源码根目录，API 和启用本地源码的构建节点需以相同绝对路径读取该目录。配置 `SUB_APP_BUILDER_SOCKET`、`SUB_APP_BUILDER_APPS`，在构建、登记和部署节点允许对应的 `omw.local/system/<id>` 镜像仓库。镜像由构建节点生成，API 无需访问 Docker 套接字。
 
-两个应用分别使用专属 PostgreSQL 数据库、时区和独立的凭据密钥（`MAIL_ENCRYPTION_KEY`、`ASSETS_ENCRYPTION_KEY`）。可分别授权 `mail.activity` 和 `assets.activity` 提供工作台动态和通知。
-
-以下为首次安装系统应用或手动交付离线包的步骤。已安装应用的日常升级见[从工作台手动构建和部署](#从工作台手动构建和部署)。
-
-1. 在任意目录准备要构建的本地代码。需要远端变更时先自行同步，未提交的本地修改也会参与构建。在工作台根目录运行 `pnpm app:build:local <应用标识> "<源码目录>"`，命令行支持绝对路径或相对于当前目录的路径。含 `omw.json` 的工程使用平台构建器。旧工程需先自行准备 `dist/<key>.zip`、`dist/catalog.json` 和对应本地镜像。
-2. 首次接入时先构建再启动 `pnpm dev`，从[系统应用市场](http://localhost:3000/apps)配置。升级已有应用无需重启。离线包构建完成后在「版本发布」点「导入系统包」。系统包未变时不会重复登记。
-3. 在目标版本点「配置并发布」，核对环境变量、资源、数据库和权限后点「保存并发布」。仅构建、登记或保存配置都不切换当前部署。
-
-本机系统制品保存在 `.secrets/dev/bundles`，节点策略在 `.secrets/dev/deployer/policy.json`。启动器保留已批准的仓库和节点目标。切换版本时保留旧镜像和对应授权以便回退。
-
-正式交付使用只读 `SYSTEM_APP_ROOT`。每个系统应用提供 `<key>.zip` 和 `<key>.json`。ZIP 根目录的 manifest.json 声明页面、服务镜像及所需配置，镜像使用已预载的当前架构 `仓库@sha256:摘要`。JSON 只包含 `installation`（与执行器策略相同的正整数十进制字符串）、`version` 和 `sha256`（ZIP 的小写十六进制摘要）。平台与执行器分别校验仓库白名单。系统应用无需 `SUB_APP_CATALOG_URL`。
+仅提供离线包时沿用只读 `SYSTEM_APP_ROOT`（本机 `.secrets/dev/bundles`）。每个系统应用提供 `<key>.zip` 和 `<key>.json`。ZIP 根目录的 manifest.json 声明页面、服务镜像及所需配置，镜像使用已预载的当前架构 `仓库@sha256:摘要`。JSON 只包含 `installation`（与执行器策略相同的正整数十进制字符串）、`version` 和 `sha256`（ZIP 的小写十六进制摘要）。平台与执行器分别校验仓库白名单。系统应用无需 `SUB_APP_CATALOG_URL`。
 
 ## 从工作台手动构建和部署
 
@@ -227,7 +214,7 @@ API 配置 `SUB_APP_BUILDER_SOCKET=/run/omw/builder.sock` 和 `SUB_APP_BUILDER_A
 
 工作台从已验证的部署计划生成 `apps.yml`，在同一目录原子替换。Traefik 用 File Provider 只读挂载目录并监听变化，无需 Docker Socket。Compose 将 `SUB_APP_HOST_ROOT/traefik` 映射至 `/routes`，部署脚本为 UID 1001 准备目录。禁止将该目录挂给应用或公开 19090、19093、11992 和管理 API。
 
-本地 `DEV_SYSTEM_APP_IDS` 控制可使用构建节点的应用及对应的 `omw.local/system/<key>` 镜像仓库，不触发构建。工作台从 `SYSTEM_APP_ROOT` 下同名 ZIP 与 JSON 制品对读取可安装应用。首次切换时本机启动器仅停止 omw-dev 下旧的 Envoy 服务。已有 Compose 部署需停止旧代理并把节点策略的 `gateway` 更新为新 Traefik 容器名，保留原有安装号和目标白名单。生产新增数据库端口时更新空格分隔的 `SUB_APP_TCP_PORTS`（默认 5432），重新创建 Traefik 后让工作台重新核验网络。开发启动器从节点策略推导端口。
+本地 `DEV_SYSTEM_APP_IDS` 控制可使用构建节点的应用及对应的 `omw.local/system/<key>` 镜像仓库，不触发构建。工作台从获准的源码工程或 `SYSTEM_APP_ROOT` 下同名 ZIP 与 JSON 制品对读取可安装应用。首次切换时本机启动器仅停止 omw-dev 下旧的 Envoy 服务。已有 Compose 部署需停止旧代理并把节点策略的 `gateway` 更新为新 Traefik 容器名，保留原有安装号和目标白名单。生产新增数据库端口时更新空格分隔的 `SUB_APP_TCP_PORTS`（默认 5432），重新创建 Traefik 后让工作台重新核验网络。开发启动器从节点策略推导端口。
 
 动态服务切换时先阻止新请求，确认在途及排队请求归零，再停止旧实例。静态制品保持原入口直至替换。控制器验证 Traefik 加载的 HTTP 和 TCP 路由、路由版本、子域与上游响应后，在一笔事务中切换当前部署和历史状态。进程恢复时读取持久化部署意图与线上指针，重新核验执行器、路由与健康状态。无法证明清理完成时保持停写。仅无静态组件的服务支持空闲休眠。
 

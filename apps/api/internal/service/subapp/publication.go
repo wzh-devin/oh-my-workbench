@@ -188,7 +188,7 @@ func (s *Service) prepare(ctx context.Context, live repository.SubAppLive, previ
 	// A manifest or a matching slug alone must not let a third-party image authorize LAN access.
 	systemRelease := r.Source == domain.SourceCatalog && live.App.CatalogReleaseID != nil && *live.App.CatalogReleaseID == r.ID
 	localBuild := r.Source == domain.SourceLocal && s.buildEnabled(live.App)
-	d.CheckPrivate = live.App.SystemBundleID != nil && s.systemApp(live.App.Slug) != nil && (systemRelease || localBuild)
+	d.CheckPrivate = (live.App.SystemBundleID != nil || live.App.SystemSource) && s.installedSystem(live.App) != nil && (systemRelease || localBuild)
 	d.HealthPath = api.HealthCheckPath
 	d.IdleTimeout = time.Duration(cmd.Resources.IdleMinutes) * time.Minute
 	// A candidate is stopped while the old writer drains. Its database listener must be acknowledged before startup.

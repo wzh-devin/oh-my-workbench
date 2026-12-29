@@ -1,0 +1,179 @@
+{
+  "schemaVersion": 1,
+  "id": "assets",
+  "name": "资产",
+  "icon": "lucide:files",
+  "description": "管理对象存储、文件目录、分片上传和预览",
+  "navigation": {
+    "path": "/"
+  },
+  "build": {
+    "dockerfile": "Dockerfile",
+    "context": "."
+  },
+  "runtime": {
+    "port": 8080,
+    "healthCheckPath": "/ready"
+  },
+  "env": [
+    {
+      "key": "DATABASE_URL",
+      "required": true,
+      "secret": true,
+      "description": "资产专属 PostgreSQL 连接串"
+    },
+    {
+      "key": "ASSETS_ENCRYPTION_KEY",
+      "required": true,
+      "secret": true,
+      "description": "凭据加密密钥，32 字节随机值的 Base64 编码"
+    },
+    {
+      "key": "TZ",
+      "required": true,
+      "description": "IANA 时区，例如 Asia/Shanghai"
+    },
+    {
+      "key": "DATABASE_CA",
+      "secret": true,
+      "description": "可选，私有数据库 CA 的单行 Base64 编码 PEM"
+    },
+    {
+      "key": "CONVERTER_URL",
+      "description": "Office 转换服务地址",
+      "secret": false
+    },
+    {
+      "key": "STORAGE_PROXY_URL",
+      "secret": true,
+      "description": "对象存储可选的 SOCKS5 代理地址"
+    },
+    {
+      "key": "CONVERTER_PROXY_URL",
+      "secret": true,
+      "description": "预览转换服务可选的 SOCKS5 代理地址"
+    }
+  ],
+  "scopes": [
+    {
+      "name": "assets.activity",
+      "title": "工作台动态与通知"
+    },
+    {
+      "name": "asset.overview",
+      "title": "资产概览"
+    },
+    {
+      "name": "asset.query",
+      "title": "查找资产"
+    },
+    {
+      "name": "asset.storage",
+      "title": "查看资产存储"
+    },
+    {
+      "name": "asset.upload",
+      "title": "上传到资产库"
+    },
+    {
+      "name": "asset.select",
+      "title": "选择一批资产"
+    },
+    {
+      "name": "asset.delete",
+      "title": "移到资产回收站"
+    },
+    {
+      "name": "asset.restore",
+      "title": "恢复回收站资产"
+    },
+    {
+      "name": "asset.purge",
+      "title": "永久删除回收站资产"
+    },
+    {
+      "name": "asset.move",
+      "title": "移动资产"
+    },
+    {
+      "name": "asset.copy",
+      "title": "复制资产"
+    },
+    {
+      "name": "asset.star",
+      "title": "批量收藏资产"
+    },
+    {
+      "name": "asset.mkdir",
+      "title": "创建资产目录"
+    },
+    {
+      "name": "asset.update",
+      "title": "更新资产"
+    },
+    {
+      "name": "asset.detail",
+      "title": "查看资产详情"
+    },
+    {
+      "name": "asset.download",
+      "title": "下载资产"
+    },
+    {
+      "name": "asset.preview",
+      "title": "预览资产"
+    },
+    {
+      "name": "asset.views",
+      "title": "查看资产视图"
+    },
+    {
+      "name": "asset.statistics",
+      "title": "统计资产"
+    },
+    {
+      "name": "asset.directories",
+      "title": "列出资产目录"
+    },
+    {
+      "name": "asset.save_view",
+      "title": "保存资产视图"
+    },
+    {
+      "name": "asset.delete_views",
+      "title": "删除资产视图"
+    },
+    {
+      "name": "asset.uploads",
+      "title": "查看资产上传进度"
+    },
+    {
+      "name": "asset.control_upload",
+      "title": "管理上传任务"
+    },
+    {
+      "name": "asset.operation",
+      "title": "查看资产操作进度"
+    },
+    {
+      "name": "asset.thumbnail",
+      "title": "重新生成缩略图"
+    },
+    {
+      "name": "asset.lock",
+      "title": "设置资产锁"
+    },
+    {
+      "name": "asset.test_storage",
+      "title": "测试资产连接"
+    },
+    {
+      "name": "asset.configure",
+      "title": "管理存储连接"
+    },
+    {
+      "name": "asset.unlock",
+      "title": "验证资产访问权限"
+    }
+  ]
+}

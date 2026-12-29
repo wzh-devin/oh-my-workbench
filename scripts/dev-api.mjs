@@ -132,6 +132,7 @@ if (managed) {
     )
     // The host API and its worker share a private Unix socket outside the container namespace.
     env.SYSTEM_APP_ROOT = resolve(state, "bundles")
+    env.SYSTEM_APP_SOURCE_ROOT = resolve(root, "system-apps")
     worker.RELEASE_ROOT = resolve(
       root,
       "apps/api",

@@ -147,7 +147,7 @@ func Run() error {
 	// Cross-app calls are paused. Keep the private listener off even on hosts with legacy grants.
 	subApps, err := subapp_service.NewService(repos, subapp_service.Options{
 		Parent: ctx, AllowCalls: false, WorkspaceStorage: storageClient,
-		SystemRoot: conf.SystemAppRoot, BuilderSocket: conf.BuilderSocket, BuilderApps: conf.BuilderApps,
+		SystemRoot: conf.SystemAppRoot, SystemSourceRoot: conf.SystemAppSourceRoot, BuilderSocket: conf.BuilderSocket, BuilderApps: conf.BuilderApps,
 		CatalogURL: conf.SubAppCatalogURL, DeployerSocket: conf.DeployerSocket, Root: conf.SubAppRoot, Domain: conf.SubAppDomain, Scheme: originScheme(conf.WorkbenchOrigin), EncryptionKey: runtime.CredentialEncryptionKey,
 		Registry: appruntime.Registry{Repositories: conf.SubAppImageRepositories},
 	})

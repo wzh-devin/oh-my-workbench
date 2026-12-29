@@ -1,0 +1,120 @@
+{
+  "schemaVersion": 1,
+  "id": "notes",
+  "name": "记事本",
+  "icon": "lucide:notebook-pen",
+  "description": "管理笔记、日记、修订与加密附件",
+  "navigation": {
+    "path": "/"
+  },
+  "build": {
+    "dockerfile": "Dockerfile",
+    "context": "."
+  },
+  "runtime": {
+    "port": 8080,
+    "healthCheckPath": "/ready"
+  },
+  "env": [
+    {
+      "key": "DATABASE_URL",
+      "required": true,
+      "secret": true,
+      "description": "记事本专属 PostgreSQL 连接串"
+    },
+    {
+      "key": "NOTES_KEYRING",
+      "required": true,
+      "secret": true,
+      "description": "用于加密正文、修订和附件的密钥集合 JSON"
+    },
+    {
+      "key": "TZ",
+      "required": true,
+      "description": "IANA 时区，例如 Asia/Shanghai"
+    },
+    {
+      "key": "DATABASE_CA",
+      "secret": true,
+      "description": "可选，私有数据库 CA 的单行 Base64 编码 PEM"
+    }
+  ],
+  "scopes": [
+    {
+      "name": "note.query",
+      "title": "检索笔记"
+    },
+    {
+      "name": "note.read",
+      "title": "读取笔记正文"
+    },
+    {
+      "name": "note.create",
+      "title": "创建笔记"
+    },
+    {
+      "name": "note.append",
+      "title": "追加笔记"
+    },
+    {
+      "name": "note.delete",
+      "title": "移到笔记回收站"
+    },
+    {
+      "name": "note.restore",
+      "title": "恢复笔记"
+    },
+    {
+      "name": "note.purge",
+      "title": "永久删除回收站笔记"
+    },
+    {
+      "name": "note.update",
+      "title": "编辑笔记"
+    },
+    {
+      "name": "note.notebooks",
+      "title": "查看笔记本"
+    },
+    {
+      "name": "note.save_notebook",
+      "title": "保存笔记本"
+    },
+    {
+      "name": "note.delete_notebooks",
+      "title": "删除笔记本"
+    },
+    {
+      "name": "note.lock_notebook",
+      "title": "锁定笔记本"
+    },
+    {
+      "name": "note.metadata",
+      "title": "查看笔记信息"
+    },
+    {
+      "name": "note.revisions",
+      "title": "查看笔记历史"
+    },
+    {
+      "name": "note.read_revision",
+      "title": "读取笔记版本"
+    },
+    {
+      "name": "note.restore_revision",
+      "title": "还原笔记版本"
+    },
+    {
+      "name": "note.views",
+      "title": "查看笔记视图"
+    },
+    {
+      "name": "note.save_view",
+      "title": "保存笔记视图"
+    },
+    {
+      "name": "note.delete_view",
+      "title": "删除笔记视图"
+    }
+  ]
+}

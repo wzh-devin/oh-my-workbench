@@ -7,6 +7,7 @@ import {
   navigationSchema,
   catalogSchema,
   installationSchema,
+  preparedSystemSchema,
 } from "../model/types"
 import type {
   BuildDraft,
@@ -122,9 +123,9 @@ export const subAppsApi = {
   /** Read external offers independently from installed applications. */
   catalog: async (signal: AbortSignal) =>
     catalogSchema.parse(await request<unknown>("/catalog", { signal })),
-  /** Register a bundled release without providing credentials or launching a container. */
+  /** Reserve a system source or register an offline release without starting a deployment. */
   prepareSystem: async (id: string, releaseVersion?: string) =>
-    installationSchema.parse(
+    preparedSystemSchema.parse(
       await request<unknown>("/market/" + id + "/prepare", {
         method: "POST",
         body: releaseVersion ? { releaseVersion } : undefined,

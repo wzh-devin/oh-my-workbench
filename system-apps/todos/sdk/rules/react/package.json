@@ -1,0 +1,28 @@
+{
+  "name": "@workbench/rules-react",
+  "version": "0.1.0",
+  "type": "module",
+  "files": [
+    "src"
+  ],
+  "exports": {
+    ".": "./src/rule-filters.tsx",
+    "./labels": "./src/rule-filter-labels.ts",
+    "./query": "./src/filters/filters-query.tsx",
+    "./types": "./src/filters/filters-types.tsx",
+    "./editor": "./src/editor.ts"
+  },
+  "peerDependencies": {
+    "@workbench/rules-core": "*",
+    "class-variance-authority": "^0.7.1",
+    "cn": "^0.4.0",
+    "lucide-react": "^1.26.0",
+    "motion": "^14.0.0",
+    "react": "^19.3.0",
+    "react-dom": "^19.3.0"
+  },
+  "devDependencies": {
+    "@types/react": "^19.3.0",
+    "@workbench/rules-core": "workspace:*"
+  }
+}

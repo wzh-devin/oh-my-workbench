@@ -1,0 +1,142 @@
+{
+  "limits": {
+    "maxRuleBytes": 33792,
+    "maxDepth": 9,
+    "maxNodes": 260,
+    "maxArrayLength": 10,
+    "maxStringBytes": 65536
+  },
+  "context": {
+    "today": "date",
+    "yesterday": "date",
+    "tomorrow": "date"
+  },
+  "fields": {
+    "done": {
+      "type": "boolean",
+      "operators": [
+        "eq",
+        "ne"
+      ],
+      "editor": {
+        "label": "完成状态",
+        "type": "select",
+        "placeholder": "选择完成状态",
+        "options": [
+          {
+            "value": "false",
+            "label": "未完成"
+          },
+          {
+            "value": "true",
+            "label": "已完成"
+          }
+        ]
+      }
+    },
+    "listId": {
+      "type": "string",
+      "operators": [
+        "eq",
+        "ne"
+      ],
+      "editor": {
+        "label": "所属清单",
+        "type": "select",
+        "placeholder": "选择清单"
+      }
+    },
+    "priority": {
+      "type": "number",
+      "operators": [
+        "eq",
+        "ne"
+      ],
+      "editor": {
+        "label": "优先级",
+        "type": "select",
+        "placeholder": "选择优先级"
+      }
+    },
+    "tags": {
+      "type": "string[]",
+      "operators": [
+        "has_any",
+        "has_all",
+        "is_empty"
+      ],
+      "editor": {
+        "label": "标签",
+        "type": "text",
+        "placeholder": "例如：工作，学习",
+        "operatorLabels": {
+          "has_any": "包含任意标签",
+          "has_all": "包含全部标签",
+          "empty": "没有标签",
+          "not_empty": "有标签"
+        }
+      }
+    },
+    "text": {
+      "type": "string",
+      "operators": [
+        "contains"
+      ],
+      "editor": {
+        "label": "文本内容",
+        "type": "text",
+        "placeholder": "输入匹配文本"
+      }
+    },
+    "plannedFor": {
+      "type": "date",
+      "operators": [
+        "eq",
+        "ne",
+        "lt",
+        "lte",
+        "gt",
+        "gte",
+        "is_null"
+      ],
+      "editor": {
+        "label": "计划日期",
+        "type": "text",
+        "placeholder": "选择日期",
+        "operatorLabels": {
+          "lt": "早于",
+          "lte": "不晚于",
+          "gt": "晚于",
+          "gte": "不早于",
+          "empty": "未设置",
+          "not_empty": "已设置"
+        }
+      }
+    },
+    "dueDate": {
+      "type": "date",
+      "operators": [
+        "eq",
+        "ne",
+        "lt",
+        "lte",
+        "gt",
+        "gte",
+        "is_null"
+      ],
+      "editor": {
+        "label": "截止日期",
+        "type": "text",
+        "placeholder": "选择日期",
+        "operatorLabels": {
+          "lt": "早于",
+          "lte": "不晚于",
+          "gt": "晚于",
+          "gte": "不早于",
+          "empty": "未设置",
+          "not_empty": "已设置"
+        }
+      }
+    }
+  }
+}

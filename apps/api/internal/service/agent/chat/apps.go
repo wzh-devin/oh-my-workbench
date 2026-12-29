@@ -126,7 +126,7 @@ func (s *Service) MentionApps(ctx context.Context) ([]appaction.App, error) {
 		id := appaction.InstalledPrefix + item.Slug
 		if !seen[id] {
 			mention := appaction.App{ID: id, InstallationID: item.ID, Name: item.Name, Keywords: item.Slug, Summary: item.Summary, Href: "/apps/" + key, Actions: []appaction.Action{}}
-			if item.CatalogReleaseID != nil {
+			if item.FromMarket() {
 				mention.CatalogKey = item.Slug
 			}
 			apps = append(apps, mention)

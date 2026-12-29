@@ -1,0 +1,106 @@
+{
+  "schemaVersion": 1,
+  "id": "todos",
+  "name": "待办",
+  "icon": "lucide:list-checks",
+  "description": "管理任务、清单、步骤、优先级与筛选视图",
+  "navigation": {
+    "path": "/"
+  },
+  "build": {
+    "dockerfile": "Dockerfile",
+    "context": "."
+  },
+  "runtime": {
+    "port": 8080,
+    "healthCheckPath": "/ready"
+  },
+  "env": [
+    {
+      "key": "DATABASE_URL",
+      "required": true,
+      "secret": true,
+      "description": "待办专属 PostgreSQL 连接串"
+    },
+    {
+      "key": "TZ",
+      "required": true,
+      "description": "IANA 时区，例如 Asia/Shanghai"
+    },
+    {
+      "key": "DATABASE_CA",
+      "secret": true,
+      "description": "可选，私有数据库 CA 的单行 Base64 编码 PEM"
+    }
+  ],
+  "scopes": [
+    {
+      "name": "todo.activity",
+      "title": "待办动态"
+    },
+    {
+      "name": "todo.summary",
+      "title": "待办摘要"
+    },
+    {
+      "name": "todo.query",
+      "title": "查询待办"
+    },
+    {
+      "name": "todo.lists",
+      "title": "查看待办清单"
+    },
+    {
+      "name": "todo.create",
+      "title": "创建待办"
+    },
+    {
+      "name": "todo.set_done",
+      "title": "更新待办状态"
+    },
+    {
+      "name": "todo.delete",
+      "title": "删除待办"
+    },
+    {
+      "name": "todo.update",
+      "title": "修改待办"
+    },
+    {
+      "name": "todo.read",
+      "title": "查看待办详情"
+    },
+    {
+      "name": "todo.counts",
+      "title": "统计待办"
+    },
+    {
+      "name": "todo.views",
+      "title": "查看待办视图"
+    },
+    {
+      "name": "todo.priorities",
+      "title": "查看待办优先级"
+    },
+    {
+      "name": "todo.save_list",
+      "title": "保存待办清单"
+    },
+    {
+      "name": "todo.delete_lists",
+      "title": "删除待办清单"
+    },
+    {
+      "name": "todo.save_view",
+      "title": "保存待办视图"
+    },
+    {
+      "name": "todo.delete_views",
+      "title": "删除待办视图"
+    },
+    {
+      "name": "todo.save_priorities",
+      "title": "调整待办优先级"
+    }
+  ]
+}

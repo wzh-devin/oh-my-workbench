@@ -125,7 +125,7 @@ func (s *Service) publishActions(live repository.SubAppLive) error {
 	app := &item.app
 	app.ID = appaction.InstalledPrefix + live.App.Slug
 	app.InstallationID = id
-	if live.App.CatalogReleaseID != nil {
+	if live.App.FromMarket() {
 		app.CatalogKey = live.App.Slug
 	}
 	app.Name, app.Summary, app.Keywords = live.App.Name, live.App.Summary, live.App.Slug

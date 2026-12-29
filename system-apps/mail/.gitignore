@@ -1,0 +1,8 @@
+node_modules/
+.secrets/
+dist/
+.env*
+!.env.example
+test/
+.DS_Store
+coverage/

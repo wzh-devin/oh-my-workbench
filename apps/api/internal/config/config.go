@@ -22,7 +22,7 @@ type Config struct {
 	BuilderSocket                                                              string
 	BuilderApps                                                                []string
 	SubAppCatalogURL                                                           string
-	SystemAppRoot                                                              string
+	SystemAppRoot, SystemAppSourceRoot                                         string
 	DeployerSocket                                                             string
 	CookieSecure                                                               bool
 	WorkerID                                                                   int64
@@ -100,6 +100,7 @@ func read() Config {
 		conf.BuilderApps = strings.FieldsFunc(os.Getenv("SUB_APP_BUILDER_APPS"), func(r rune) bool { return r == ',' || r == ' ' })
 	}
 	conf.SystemAppRoot = os.Getenv("SYSTEM_APP_ROOT")
+	conf.SystemAppSourceRoot = os.Getenv("SYSTEM_APP_SOURCE_ROOT")
 	conf.SubAppCatalogURL = os.Getenv("SUB_APP_CATALOG_URL")
 	conf.DeployerSocket = os.Getenv("DEPLOYER_SOCKET")
 	conf.SubAppImageRepositories = ImageRepositories()

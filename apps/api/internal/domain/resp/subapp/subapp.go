@@ -76,6 +76,7 @@ type DeploymentSummaryResponse struct {
 
 // AppDetailResponse is the header shared by the app tabs.
 type AppDetailResponse struct {
+	SystemSource       bool            `json:"systemSource,omitempty"`
 	NextReleaseVersion string          `json:"nextReleaseVersion"`
 	LiveReleaseID      int64           `json:"liveReleaseId,string,omitempty"`
 	BuildEnabled       bool            `json:"buildEnabled,omitempty"`

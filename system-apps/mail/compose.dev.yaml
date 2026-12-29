@@ -1,0 +1,19 @@
+name: omw-mail-standalone
+services:
+  db:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_USER: mail
+      POSTGRES_PASSWORD: ${LOCAL_DB_PASSWORD:?请从项目根目录运行 pnpm dev}
+    ports:
+      - "127.0.0.1:15457:5432"
+    volumes:
+      - database:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-U", "mail"]
+      interval: 2s
+      timeout: 3s
+      retries: 20
+
+volumes:
+  database:

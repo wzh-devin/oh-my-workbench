@@ -66,10 +66,10 @@ func (s *Service) PublicationAction(rootKey string, installations map[string]int
 				if err != nil {
 					return zero, err
 				}
-				if app.CatalogReleaseID != nil || s.systemApp(app.Slug) != nil {
+				if app.FromMarket() || s.systemApp(app.Slug) != nil {
 					return zero, appaction.ErrArguments
 				}
-				bound, err := configuredSource(app)
+				bound, err := s.configuredSource(app)
 				if err != nil {
 					return zero, err
 				}

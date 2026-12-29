@@ -173,9 +173,11 @@ export function AppDetailLayout() {
   const rest = pathname.slice(base.length).replace(/^\//, "")
   const tab = rest.split("/")[0] ?? ""
 
-  /** 目录应用使用已安装制品，手动应用直接上传。 */
+  /** 系统源码从版本页构建，目录包进入部署配置，手动应用直接上传。 */
   const pickRelease = useCallback(() => {
-    if (app?.catalogReleaseId)
+    if (app?.systemSource)
+      navigate(base + "/versions?tab=" + VERSION_TAB.RELEASES)
+    else if (app?.catalogReleaseId)
       navigate(base + "/configure/" + app.catalogReleaseId)
     else setDeployOpen(true)
   }, [app, base, navigate])
@@ -366,7 +368,11 @@ export function AppDetailLayout() {
               <DropdownMenuContent align="end">
                 <DropdownMenuItem onClick={pickRelease}>
                   <RocketIcon aria-hidden="true" />
-                  {app.catalogReleaseId ? "配置部署" : "上传部署包"}
+                  {app.systemSource
+                    ? "版本发布"
+                    : app.catalogReleaseId
+                      ? "配置部署"
+                      : "上传部署包"}
                 </DropdownMenuItem>
                 {deployed && (
                   <DropdownMenuItem

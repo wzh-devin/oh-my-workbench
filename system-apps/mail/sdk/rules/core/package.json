@@ -1,0 +1,14 @@
+{
+  "name": "@workbench/rules-core",
+  "version": "0.1.0",
+  "type": "module",
+  "files": [
+    "src"
+  ],
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "peerDependencies": {
+    "zod": "^4.6.5"
+  }
+}

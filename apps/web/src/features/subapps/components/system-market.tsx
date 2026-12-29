@@ -75,6 +75,7 @@ import { AppIcon } from "./app-icon"
 import { useMarket } from "../model/market"
 import {
   SUB_APP_STATUS,
+  VERSION_TAB,
   type CatalogOffer,
   type MarketEntry,
   type SubAppSummary,
@@ -480,7 +481,7 @@ export function SystemMarket({
     [installed, inspectedId]
   )
 
-  /** 安装后进入部署配置，已发布应用才可直接启停。 */
+  /** 源码应用进入版本发布，已有制品直接配置，发布后才可启停。 */
   async function change(entry: MarketItem, next: boolean) {
     setPending(entry.id)
     setFailure(null)
@@ -492,10 +493,9 @@ export function SystemMarket({
             : await subAppsApi.prepareSystem(entry.id)
         await refreshMarket()
         navigate(
-          "/apps/" +
-            installed.installation +
-            "/configure/" +
-            installed.releaseId
+          installed.releaseId
+            ? `/apps/${installed.installation}/configure/${installed.releaseId}`
+            : `/apps/${installed.installation}/versions?tab=${VERSION_TAB.RELEASES}`
         )
       } else {
         await setEnabled(entry, next)

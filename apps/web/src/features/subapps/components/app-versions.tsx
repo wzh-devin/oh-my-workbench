@@ -79,6 +79,7 @@ import { useMarket } from "../model/market"
 import {
   DEPLOYMENT_STATUS,
   DEPLOYMENT_TRIGGER,
+  CONTAINER_SOURCE,
   RELEASE_SOURCE,
   STEP_STATUS,
   VERSION_TAB,
@@ -1149,8 +1150,13 @@ function ReleasesPage() {
   )
   const source =
     latest?.source ??
-    (app.catalogReleaseId ? RELEASE_SOURCE.CATALOG : RELEASE_SOURCE.UPLOAD)
-  const check = app.system && (
+    (app.systemSource
+      ? CONTAINER_SOURCE.LOCAL
+      : app.catalogReleaseId
+        ? RELEASE_SOURCE.CATALOG
+        : RELEASE_SOURCE.UPLOAD)
+  const offlineSystem = app.system && !app.systemSource
+  const check = offlineSystem && (
     <Tooltip>
       <TooltipTrigger
         render={
@@ -1178,7 +1184,7 @@ function ReleasesPage() {
   )
   const sourceActions = (
     <>
-      {import.meta.env.DEV && !app.buildEnabled && app.system && (
+      {import.meta.env.DEV && !app.buildEnabled && offlineSystem && (
         <Tooltip>
           <TooltipTrigger
             render={
@@ -1199,7 +1205,7 @@ function ReleasesPage() {
         </Tooltip>
       )}
       {check}
-      {app.system && (
+      {offlineSystem && (
         <ReleaseVersionDialog
           title="导入系统包"
           action="检查并登记"
@@ -1273,8 +1279,12 @@ function ReleasesPage() {
                   <Button
                     size="sm"
                     type="button"
-                    disabled={!releases.data}
-                    aria-haspopup={app.catalogReleaseId ? undefined : "dialog"}
+                    disabled={!releases.data || app.systemSource}
+                    aria-haspopup={
+                      app.catalogReleaseId || app.systemSource
+                        ? undefined
+                        : "dialog"
+                    }
                     onClick={pickRelease}
                   >
                     配置新版本

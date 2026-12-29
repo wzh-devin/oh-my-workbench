@@ -31,9 +31,10 @@ type Options struct {
 	Parent                     context.Context // Process lifetime for builds that outlive the HTTP request.
 	BuilderSocket              string
 	BuilderApps                []string
-	SystemApps                 []*SystemApp // Explicit catalog for embedders. The server discovers entries from SystemRoot.
+	SystemApps                 []*SystemApp // Explicit catalog for embedders. The server discovers bundles and approved projects.
 	WorkspaceStorage           workspace.StorageClient
 	SystemRoot                 string
+	SystemSourceRoot           string
 	AllowCalls                 bool // The private action listener is configured for application callers.
 	CatalogURL, DeployerSocket string
 	// Root holds releases/ and staging/; it must be on one filesystem so a release moves into place atomically.
@@ -64,14 +65,14 @@ type Service struct {
 	changed func(appID int64)
 }
 
-// NewService prepares the release store and configuration cipher.
+// NewService discovers trusted system entries and prepares the release store and configuration cipher.
 func NewService(repo *repository.Store, opts Options) (*Service, error) {
 	key, err := credentialkey.Decode(opts.EncryptionKey)
 	if err != nil {
 		return nil, err
 	}
-	if opts.SystemRoot != "" && opts.SystemApps == nil {
-		opts.SystemApps, err = discoverSystemApps(opts.SystemRoot)
+	if opts.SystemApps == nil {
+		opts.SystemApps, err = discoverSystemApps(opts)
 		if err != nil {
 			return nil, err
 		}
@@ -159,7 +160,7 @@ func (s *Service) Installed(ctx context.Context, navigation bool) ([]subapp_resp
 		return nil, err
 	}
 	for _, app := range apps {
-		system := s.systemApp(app.Slug)
+		system := s.installedSystem(app)
 		entry := subapp_resp.MarketEntryResponse{
 			System: system != nil, ID: app.Slug, Name: app.Name, Summary: app.ReleaseDescription,
 			Icon: app.Icon, External: true, Installation: fmt.Sprint(app.ID), Published: app.CurrentDeploymentID != nil,
@@ -169,11 +170,17 @@ func (s *Service) Installed(ctx context.Context, navigation bool) ([]subapp_resp
 				continue
 			}
 			entry.ReleaseID, entry.InstalledDigest, entry.Version = fmt.Sprint(app.DisplayReleaseID), app.DisplayDigest, app.DisplayVersion
-		} else {
-			if app.CatalogReleaseID == nil {
-				continue
+		} else if app.SystemSource && system != nil {
+			// A source installation has no catalog ZIP. Show its live or latest built release.
+			if app.DisplayReleaseID != 0 {
+				entry.ReleaseID, entry.InstalledDigest, entry.Version = fmt.Sprint(app.DisplayReleaseID), app.DisplayDigest, app.DisplayVersion
+			} else {
+				entry.Icon = system.Icon
 			}
+		} else if app.CatalogReleaseID != nil {
 			entry.ReleaseID, entry.InstalledDigest, entry.Version = fmt.Sprint(*app.CatalogReleaseID), app.CatalogDigest, app.CatalogVersion
+		} else {
+			continue
 		}
 		// Older releases can have a saved catalog summary but no manifest description.
 		if entry.Summary == "" {
@@ -214,10 +221,14 @@ func (s *Service) Installed(ctx context.Context, navigation bool) ([]subapp_resp
 
 // summary reports build and deployment progress separately from the live version and its probes.
 func (s *Service) summary(app repository.SubApp, stat repository.SubAppStats) subapp_resp.AppSummaryResponse {
+	system := s.installedSystem(app)
 	item := subapp_resp.AppSummaryResponse{
-		System: s.systemApp(app.Slug) != nil, ID: app.ID, Slug: app.Slug, Name: app.Name, Icon: app.Icon, Summary: app.Summary,
+		System: system != nil || app.SystemSource, ID: app.ID, Slug: app.Slug, Name: app.Name, Icon: app.Icon, Summary: app.Summary,
 		URL: s.AppURL(app.Slug), LiveRelease: stat.LiveRelease, LiveVersion: stat.LiveVersion, LiveConfig: stat.LiveConfig,
 		ActiveBuildPhase: stat.ActiveBuildPhase, Requests24h: stat.Requests24h, Version: app.Version, UpdatedAt: app.UpdatedAt,
+	}
+	if app.SystemSource && system != nil && app.DisplayReleaseID == 0 {
+		item.Icon = system.Icon
 	}
 	if item.Summary == "" {
 		item.Summary = app.ReleaseDescription
@@ -282,7 +293,9 @@ func (s *Service) Get(ctx context.Context, id int64) (subapp_resp.AppDetailRespo
 	if err != nil {
 		return detail, err
 	}
-	source, err := configuredSource(app)
+	system := s.installedSystem(app)
+	detail.SystemSource = app.SystemSource || system != nil && system.SourceRoot != ""
+	source, err := s.configuredSource(app)
 	if err != nil {
 		return detail, err
 	}

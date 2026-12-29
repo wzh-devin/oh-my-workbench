@@ -39,6 +39,7 @@ type SubApp struct {
 	CatalogDigest       string
 	CatalogReleaseID    *int64
 	SystemBundleID      *int64
+	SystemSource        bool
 	ID                  int64 `gorm:"primaryKey;autoIncrement:false"`
 	Slug                string
 	Name                string
@@ -52,6 +53,11 @@ type SubApp struct {
 }
 
 func (SubApp) TableName() string { return "omw_sub_app" }
+
+// FromMarket distinguishes managed installations from manual uploads, including unbuilt system projects.
+func (app SubApp) FromMarket() bool {
+	return app.SystemSource || app.CatalogReleaseID != nil
+}
 
 // SubAppRelease is an immutable uploaded package.
 type SubAppRelease struct {

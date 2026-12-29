@@ -111,6 +111,7 @@ desktop.ini
 .cta.json
 __unconfig*
 todos.json
+!/system-apps/todos/api/contracts/rules/todos.json
 
 # A literal `@` directory, not the path alias. `shadcn add` sometimes writes a
 # registry dependency to the raw alias string instead of resolving it,

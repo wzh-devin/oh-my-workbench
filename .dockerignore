@@ -3,6 +3,7 @@
 .claude
 .local
 .secrets
+system-apps/
 .env*
 **/.env*
 **/node_modules

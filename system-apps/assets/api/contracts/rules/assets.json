@@ -1,0 +1,182 @@
+{
+  "limits": {
+    "maxRuleBytes": 33792,
+    "maxDepth": 9,
+    "maxNodes": 260,
+    "maxArrayLength": 10,
+    "maxStringBytes": 512
+  },
+  "context": {},
+  "fields": {
+    "name": {
+      "type": "string",
+      "operators": [
+        "eq",
+        "ne",
+        "contains"
+      ],
+      "editor": {
+        "label": "文件名",
+        "type": "text",
+        "placeholder": "文件名称"
+      }
+    },
+    "kind": {
+      "type": "string",
+      "operators": [
+        "eq",
+        "ne"
+      ],
+      "editor": {
+        "label": "文件类型",
+        "type": "select",
+        "placeholder": "选择类型",
+        "options": [
+          {
+            "value": "文件夹",
+            "label": "文件夹"
+          },
+          {
+            "value": "文档",
+            "label": "文档"
+          },
+          {
+            "value": "表格",
+            "label": "表格"
+          },
+          {
+            "value": "图片",
+            "label": "图片"
+          },
+          {
+            "value": "视频",
+            "label": "视频"
+          },
+          {
+            "value": "音频",
+            "label": "音频"
+          },
+          {
+            "value": "压缩包",
+            "label": "压缩包"
+          },
+          {
+            "value": "其他",
+            "label": "其他"
+          }
+        ]
+      }
+    },
+    "connectionId": {
+      "type": "string",
+      "operators": [
+        "eq",
+        "ne"
+      ],
+      "editor": {
+        "label": "所属存储",
+        "type": "select",
+        "placeholder": "选择存储"
+      }
+    },
+    "parentId": {
+      "type": "string",
+      "operators": [
+        "eq",
+        "ne"
+      ],
+      "editor": {
+        "label": "路径",
+        "type": "select",
+        "placeholder": "选择路径"
+      }
+    },
+    "size": {
+      "type": "number",
+      "operators": [
+        "eq",
+        "ne",
+        "gt",
+        "gte",
+        "lt",
+        "lte"
+      ],
+      "editor": {
+        "label": "文件大小（字节）",
+        "type": "number",
+        "placeholder": "例如 10485760"
+      }
+    },
+    "starred": {
+      "type": "boolean",
+      "operators": [
+        "eq",
+        "ne"
+      ],
+      "editor": {
+        "label": "收藏",
+        "type": "select",
+        "placeholder": "选择收藏状态",
+        "options": [
+          {
+            "value": "true",
+            "label": "已收藏"
+          },
+          {
+            "value": "false",
+            "label": "未收藏"
+          }
+        ]
+      }
+    },
+    "createdAt": {
+      "type": "date",
+      "operators": [
+        "eq",
+        "ne",
+        "gt",
+        "gte",
+        "lt",
+        "lte"
+      ],
+      "editor": {
+        "label": "创建日期",
+        "type": "text",
+        "placeholder": "YYYY-MM-DD"
+      }
+    },
+    "updatedAt": {
+      "type": "date",
+      "operators": [
+        "eq",
+        "ne",
+        "gt",
+        "gte",
+        "lt",
+        "lte"
+      ],
+      "editor": {
+        "label": "修改日期",
+        "type": "text",
+        "placeholder": "YYYY-MM-DD"
+      }
+    },
+    "lastOpenedAt": {
+      "type": "date",
+      "operators": [
+        "eq",
+        "ne",
+        "gt",
+        "gte",
+        "lt",
+        "lte",
+        "is_null"
+      ],
+      "editor": {
+        "label": "访问日期",
+        "type": "text",
+        "placeholder": "YYYY-MM-DD"
+      }
+    }
+  }
+}

@@ -461,11 +461,32 @@ export function AppOverview() {
               查看失败原因
             </Button>
           )}
-          <Button type="button" variant="outline" onClick={pickRelease}>
-            {app.catalogReleaseId ? "配置已安装版本" : "上传制品"}
-          </Button>
+          {!app.systemSource && (
+            <Button type="button" variant="outline" onClick={pickRelease}>
+              {app.catalogReleaseId ? "配置已安装版本" : "上传制品"}
+            </Button>
+          )}
         </div>
       </div>
+    )
+  }
+  if (!app.liveRelease && app.systemSource) {
+    return (
+      <Card>
+        <Empty>
+          <EmptyHeader>
+            <EmptyTitle>系统应用构建节点未启用</EmptyTitle>
+            <EmptyDescription>
+              请检查构建节点和应用授权，已有版本仍可部署。
+            </EmptyDescription>
+          </EmptyHeader>
+          <EmptyContent>
+            <Button type="button" onClick={pickRelease}>
+              可部署版本
+            </Button>
+          </EmptyContent>
+        </Empty>
+      </Card>
     )
   }
   if (!app.liveRelease && failed) {

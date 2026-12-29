@@ -279,7 +279,7 @@ export function ReleaseActions({
         </DropdownMenuTrigger>
         <DropdownMenuContent align="end" className="w-52">
           {children}
-          {allowUpload && !app.catalogReleaseId && (
+          {allowUpload && !app.catalogReleaseId && !app.systemSource && (
             <DropdownMenuItem aria-haspopup="dialog" onClick={pickRelease}>
               <UploadIcon aria-hidden />
               上传部署包

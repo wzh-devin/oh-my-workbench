@@ -26,16 +26,18 @@ import (
 
 // buildEnabled limits external sources to node-approved installations.
 func (s *Service) buildEnabled(app repository.SubApp) bool {
-	return s.opts.BuilderSocket != "" && slices.Contains(s.opts.BuilderApps, app.Slug) && (app.CatalogReleaseID == nil || s.systemApp(app.Slug) != nil)
+	return s.opts.BuilderSocket != "" && slices.Contains(s.opts.BuilderApps, app.Slug) && (!app.FromMarket() || s.installedSystem(app) != nil)
 }
 
-// configuredSource recognizes older workspace releases without treating an uploaded package as a project.
-func configuredSource(app repository.SubApp) (domain.ContainerSource, error) {
+// configuredSource prefers a saved binding and resolves the default system path on the current node.
+func (s *Service) configuredSource(app repository.SubApp) (domain.ContainerSource, error) {
 	var source domain.ContainerSource
 	if len(app.BuildSource) > 0 {
 		if err := json.Unmarshal(app.BuildSource, &source); err != nil {
 			return source, err
 		}
+	} else if system := s.installedSystem(app); system != nil && system.SourceRoot != "" {
+		source = domain.ContainerSource{Kind: domain.SourceLocal, Root: system.SourceRoot}
 	} else if app.DisplaySource == domain.SourceBuild {
 		// A saved binding takes precedence over similarly named projects in other directories.
 		if app.LegacyProject != nil {
@@ -181,7 +183,7 @@ func (s *Service) checkedSource(app repository.SubApp, version int) (domain.Node
 	if app.Version != version {
 		return input, domain.ErrConflict
 	}
-	source, err := configuredSource(app)
+	source, err := s.configuredSource(app)
 	if err != nil {
 		return input, err
 	}

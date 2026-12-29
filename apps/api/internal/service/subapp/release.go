@@ -43,7 +43,7 @@ func (s *Service) Upload(ctx context.Context, userID, appID int64, data []byte, 
 	if err != nil {
 		return subapp_resp.ReleaseResponse{}, err
 	}
-	if app.CatalogReleaseID != nil {
+	if app.FromMarket() {
 		return subapp_resp.ReleaseResponse{}, subapp_domain.ErrConflict
 	}
 	if err := validateReleaseVersion(version); err != nil {
@@ -86,7 +86,7 @@ func (s *Service) register(ctx context.Context, userID int64, app repository.Sub
 	if item != nil && item.system {
 		systemName = item.Name
 	} else if provenance != nil {
-		if system := s.systemApp(app.Slug); system != nil {
+		if system := s.installedSystem(app); system != nil {
 			systemName = system.Name
 		}
 	}

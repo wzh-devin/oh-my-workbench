@@ -10,6 +10,7 @@ import (
 	"log/slog"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -24,20 +25,52 @@ import (
 // SystemApp reserves a market entry even before its first installation.
 type SystemApp struct {
 	ID, Name, Summary, Icon string
+	SourceRoot              string
 	transition              sync.Mutex
 }
 
-// discoverSystemApps reads names and icons from local v1 packages. Installation still
-// checks the operator-pinned digest before importing or executing anything.
-func discoverSystemApps(root string) ([]*SystemApp, error) {
+// discoverSystemApps gives approved source projects precedence over same-key offline bundles.
+func discoverSystemApps(opts Options) ([]*SystemApp, error) {
+	var apps []*SystemApp
+	sources := make(map[string]bool)
+	if opts.SystemSourceRoot != "" && opts.BuilderSocket != "" {
+		root, err := filepath.EvalSymlinks(opts.SystemSourceRoot)
+		if err != nil {
+			return nil, err
+		}
+		if !filepath.IsAbs(root) {
+			return nil, errors.New("系统应用源码根目录必须是绝对路径")
+		}
+		entries, err := os.ReadDir(root)
+		if err != nil {
+			return nil, err
+		}
+		for _, entry := range entries {
+			id := entry.Name()
+			if !entry.IsDir() || !slices.Contains(opts.BuilderApps, id) {
+				continue
+			}
+			dir := filepath.Join(root, id)
+			project, err := systemProject(dir, id)
+			if err != nil {
+				slog.Warn("invalid system application source", "app", id, "error", err)
+				continue
+			}
+			sources[id] = true
+			apps = append(apps, &SystemApp{ID: id, Name: project.Name, Summary: project.Description, Icon: project.Icon, SourceRoot: dir})
+		}
+	}
+	root := opts.SystemRoot
+	if root == "" {
+		return apps, nil
+	}
 	entries, err := os.ReadDir(root)
 	if err != nil {
 		return nil, err
 	}
-	var apps []*SystemApp
 	for _, entry := range entries {
 		id, ok := strings.CutSuffix(entry.Name(), ".zip")
-		if !ok || !entry.Type().IsRegular() || !domain.SlugPattern.MatchString(id) || domain.ReservedSlugs[id] || strings.Contains(id, "--") {
+		if !ok || sources[id] || !entry.Type().IsRegular() || !domain.SlugPattern.MatchString(id) || domain.ReservedSlugs[id] || strings.Contains(id, "--") {
 			continue
 		}
 		// A build publishes the installation metadata last. Ignore incomplete outputs.
@@ -55,6 +88,28 @@ func discoverSystemApps(root string) ([]*SystemApp, error) {
 		apps = append(apps, &SystemApp{ID: id, Name: manifest.Name, Summary: manifest.Description, Icon: manifest.Icon})
 	}
 	return apps, nil
+}
+
+// systemProject reads only the bounded descriptor. The builder revalidates the actual snapshot before execution.
+func systemProject(dir, id string) (domain.Project, error) {
+	var project domain.Project
+	file, err := os.OpenInRoot(dir, "omw.json")
+	if err != nil {
+		return project, err
+	}
+	defer file.Close()
+	raw, err := io.ReadAll(io.LimitReader(file, domain.MaxManifestBytes+1))
+	if err != nil {
+		return project, err
+	}
+	project, err = domain.ParseProject(raw)
+	if err != nil {
+		return project, err
+	}
+	if project.ID != id || project.Template == domain.TemplateStatic || project.Navigation == nil {
+		return project, errors.New("系统应用需要同名的容器工程和导航入口")
+	}
+	return project, nil
 }
 
 // bundleManifest limits decompression to the manifest size allowed by the release contract.
@@ -86,7 +141,25 @@ func (s *Service) systemApp(id string) *SystemApp {
 	return nil
 }
 
-// PrepareSystem imports a new pinned bundle only on request, leaving any live release and its grants untouched.
+// installedSystem excludes unrelated installations that predate a reserved system slug.
+func (s *Service) installedSystem(app repository.SubApp) *SystemApp {
+	system := s.systemApp(app.Slug)
+	if system == nil || !app.FromMarket() {
+		return nil
+	}
+	// A catalog id alone may belong to an external publisher. Only a pinned bundle
+	// or a platform-created source installation can inherit a local source.
+	if system.SourceRoot != "" {
+		if !app.SystemSource && app.SystemBundleID == nil {
+			return nil
+		}
+	} else if app.SystemSource {
+		return nil
+	}
+	return system
+}
+
+// PrepareSystem reserves a source installation or imports an offline bundle without starting a deployment.
 func (s *Service) PrepareSystem(ctx context.Context, user int64, key, version string) (resp.MarketEntryResponse, error) {
 	var result resp.MarketEntryResponse
 	if err := validateReleaseVersion(version); err != nil {
@@ -103,8 +176,23 @@ func (s *Service) PrepareSystem(ctx context.Context, user int64, key, version st
 	if err != nil && !first {
 		return result, err
 	}
-	if !first && app.CatalogReleaseID == nil {
+	if !first && s.installedSystem(app) == nil {
 		return result, domain.ErrSlugTaken
+	}
+
+	if system.SourceRoot != "" {
+		// Source versions are named by StartBuild, after the operator has reviewed the project.
+		if version != "" {
+			return result, fmt.Errorf("%w：请在版本发布中构建源码版本", domain.ErrInvalid)
+		}
+		if first {
+			now := time.Now()
+			app = repository.SubApp{ID: idgen.Next(), SystemSource: true, Slug: key, Name: system.Name, Summary: system.Summary, CreatedBy: user, Version: 1, CreatedAt: now, UpdatedAt: now}
+			if err := s.repo.SubApp.CreateApp(ctx, &app); err != nil {
+				return result, err
+			}
+		}
+		return resp.MarketEntryResponse{ID: key, Name: app.Name, Summary: system.Summary, Icon: system.Icon, External: true, System: true, Installation: fmt.Sprint(app.ID)}, nil
 	}
 
 	if s.opts.SystemRoot == "" {
@@ -158,7 +246,7 @@ func (s *Service) setSystemEnabled(ctx context.Context, system *SystemApp, enabl
 	if err != nil && !errors.Is(err, domain.ErrNotFound) {
 		return err
 	}
-	if err == nil && app.CatalogReleaseID == nil {
+	if err == nil && s.installedSystem(app) == nil {
 		return domain.ErrSlugTaken
 	}
 	if app.CurrentDeploymentID == nil {

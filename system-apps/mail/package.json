@@ -1,0 +1,8 @@
+{
+  "name": "oh-my-workbench-mail",
+  "private": true,
+  "packageManager": "pnpm@12.6.0",
+  "scripts": {
+    "dev": "pnpm --dir web install --frozen-lockfile && node web/dev.mjs"
+  }
+}
