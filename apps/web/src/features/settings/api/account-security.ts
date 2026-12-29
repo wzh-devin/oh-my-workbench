@@ -1,4 +1,5 @@
 import { z } from "zod"
+import { SSO_PROVIDER, type SSOProvider } from "@/features/auth/model/data"
 
 const password = z
   .string()
@@ -23,7 +24,15 @@ export const changePasswordSchema = z
     newPassword,
   }))
 
-const accountSecuritySchema = z.object({ passwordSet: z.boolean() })
+const accountSecuritySchema = z.object({
+  passwordSet: z.boolean(),
+  providers: z
+    .record(
+      z.enum(SSO_PROVIDER),
+      z.object({ configured: z.boolean(), account: z.string() })
+    )
+    .optional(),
+})
 export type AccountSecurity = z.infer<typeof accountSecuritySchema>
 
 /** 与认证接口使用同一响应信封；密码只随当前请求发送。 */
@@ -72,6 +81,33 @@ async function request<T>(
 }
 
 export const accountSecurityApi = {
+  /** 确认当前密码后跳转到服务商的授权页。 */
+  bind: (provider: SSOProvider, password: string) =>
+    request(
+      `/sso/${provider}/bind`,
+      z.object({ url: z.url({ protocol: /^https$/ }) }),
+      { password }
+    ),
+  /** 移除当前账户的第三方登录关联。 */
+  unbind: (provider: SSOProvider, password: string) =>
+    request(`/sso/${provider}/unbind`, z.null(), { password }),
+  passkeyStatus: (signal?: AbortSignal) =>
+    request("/passkeys/status", z.object({ enabled: z.boolean() }), {}, signal),
+  beginPasskeyRegistration: (password: string) =>
+    request(
+      "/passkeys/register/begin",
+      z.object({
+        publicKey: z.custom<PublicKeyCredentialCreationOptionsJSON>(
+          (value) => typeof value === "object" && value !== null
+        ),
+      }),
+      { password }
+    ),
+  finishPasskeyRegistration: (credential: unknown) =>
+    request("/passkeys/register/finish", z.null(), credential),
+  deletePasskey: (password: string) =>
+    request("/passkeys/delete", z.null(), { password }),
+
   get: (signal?: AbortSignal) =>
     request("", accountSecuritySchema, undefined, signal),
   changePassword: async (values: Record<string, string>) => {
@@ -84,4 +120,38 @@ export const accountSecurityApi = {
       parsed.data
     )
   },
+}
+
+const verificationSchema = z.object({
+  origin: z.string().url(),
+  proof: z.string().min(1),
+})
+export type Verification = z.infer<typeof verificationSchema>
+
+/** Keep login credentials and the WebAuthn assertion on the workbench origin. */
+export function verificationApi(session: string, challenge: string) {
+  const scope = { session, challenge }
+  return {
+    passkeyStatus: (signal?: AbortSignal) =>
+      request(
+        "/verify/status",
+        z.object({ enabled: z.boolean(), origin: z.string().url() }),
+        scope,
+        signal
+      ),
+    beginPasskeyLogin: () =>
+      request(
+        "/verify/begin",
+        z.object({
+          publicKey: z.custom<PublicKeyCredentialRequestOptionsJSON>(
+            (v) => typeof v === "object" && v !== null
+          ),
+        }),
+        scope
+      ),
+    finishPasskeyLogin: (credential: unknown) =>
+      request("/verify/finish", verificationSchema, { ...scope, credential }),
+    password: (password: string) =>
+      request("/verify/password", verificationSchema, { ...scope, password }),
+  }
 }

@@ -44,6 +44,7 @@ export interface ModelPickerModel {
   id: string
   name: string
   providerId: string
+  renderMark?: ModelPickerProvider["renderMark"]
   blurb?: string
   tag?: string
 }
@@ -71,21 +72,22 @@ export interface ModelPickerProps<TEffort extends string = string> {
 /** 渲染供应商或模型图标，缺失时回退首字母徽标。 */
 function ProviderMark({
   provider,
-  name,
+  model,
   className,
 }: {
   provider?: ModelPickerProvider
-  name: string
+  model: ModelPickerModel
   className?: string
 }) {
-  if (!provider) {
+  const renderMark = model.renderMark ?? provider?.renderMark
+  if (!renderMark) {
     return (
       <span className={cx(styles.letter, className)} aria-hidden="true">
-        {name.slice(0, 1)}
+        {model.name.slice(0, 1)}
       </span>
     )
   }
-  return <span className={className}>{provider.renderMark("size-full")}</span>
+  return <span className={className}>{renderMark("size-full")}</span>
 }
 
 /** Arc 触发胶囊正文：图标交叉淡入淡出，文本宽度按 spring 平滑形变。 */
@@ -167,7 +169,7 @@ function TriggerLabel({
           >
             <ProviderMark
               provider={provider}
-              name={model.name}
+              model={model}
               className="size-4"
             />
           </motion.span>
@@ -426,11 +428,7 @@ function useNarrow() {
   )
 }
 
-/**
- * Arc Pro ModelPicker（适配 Base UI）：
- * 主菜单直接展示常用模型（图标 + 名称 + 一行说明），下方分栏提供「推理强度」与「更多模型」二级菜单；
- * 窄屏自动切换为菜单内平滑分页。
- */
+/** 展示常用模型、推理强度和完整模型列表，窄屏使用菜单内分页。 */
 export function ModelPicker<TEffort extends string = string>({
   models,
   providers,
@@ -621,7 +619,7 @@ export function ModelPicker<TEffort extends string = string>({
               >
                 <ProviderMark
                   provider={group.provider}
-                  name={model.name}
+                  model={model}
                   className={styles.compactMark}
                 />
                 <span className={styles.compactName}>{model.name}</span>
@@ -675,7 +673,7 @@ export function ModelPicker<TEffort extends string = string>({
             >
               <ProviderMark
                 provider={modelProvider}
-                name={model.name}
+                model={model}
                 className={hasBlurb ? styles.itemMark : styles.compactMark}
               />
               {hasBlurb ? (

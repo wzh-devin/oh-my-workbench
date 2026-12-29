@@ -6,6 +6,7 @@ import {
   RefreshCwIcon,
   ShieldCheckIcon,
 } from "lucide-react"
+import { useSearchParams } from "react-router"
 import { toast } from "sonner"
 import {
   Alert,
@@ -31,7 +32,14 @@ import {
 } from "@/components/ui/input-group"
 import { Skeleton } from "@/components/ui/skeleton"
 import { Spinner } from "@/components/ui/spinner"
-import { NotePasskeySettings } from "@/features/notes/components/note-passkey-settings"
+import {
+  AUTH_PROVIDERS,
+  SSO_RESULT,
+  SSO_MESSAGE,
+  isSSOResult,
+} from "@/features/auth/model/data"
+import { CredentialDialog } from "./credential-dialog"
+import { AccountPasskeySettings } from "./account-passkey-settings"
 import { cn } from "@/lib/utils"
 import {
   accountSecurityApi,
@@ -187,6 +195,7 @@ function ChangePasswordDialog({
   )
 }
 
+/** 管理登录方式和身份验证凭据。 */
 export function AccountSecuritySettings({
   highlighted = false,
 }: {
@@ -198,6 +207,25 @@ export function AccountSecuritySettings({
   const [revision, setRevision] = useState(0)
   const [editing, setEditing] = useState(false)
 
+  const [selection, setSelection] = useState<{
+    provider: (typeof AUTH_PROVIDERS)[number]
+    removing: boolean
+  } | null>(null)
+  const [params, setParams] = useSearchParams()
+  const result = params.get("sso")
+  useEffect(() => {
+    if (!result) return
+    if (isSSOResult(result)) {
+      if (result === SSO_RESULT.BOUND)
+        toast.success(SSO_MESSAGE[result], { id: "sso" })
+      else toast.error(SSO_MESSAGE[result], { id: "sso" })
+    }
+    const next = new URLSearchParams(params)
+    next.delete("sso")
+    setParams(next, { replace: true })
+  }, [result, params, setParams])
+
+  /** 刷新账号状态和所有登录方式。 */
   const refresh = () => {
     setLoading(true)
     setError("")
@@ -232,7 +260,7 @@ export function AccountSecuritySettings({
   return (
     <div
       id="settings-security"
-      className="flex min-w-0 scroll-mt-4 flex-col gap-4"
+      className="flex min-w-0 scroll-mt-4 flex-col gap-6"
     >
       {loading && (
         <span role="status" aria-label="正在读取账号安全" className="sr-only">
@@ -240,7 +268,7 @@ export function AccountSecuritySettings({
         </span>
       )}
       <SettingsSection
-        title="账号安全"
+        title="工作台登录"
         icon={<ShieldCheckIcon />}
         highlighted={highlighted}
         action={
@@ -260,7 +288,7 @@ export function AccountSecuritySettings({
         }
       >
         <SettingGroup legend="账号安全设置">
-          <SettingRow title="登录密码" icon={<KeyRoundIcon />}>
+          <SettingRow title="登录密码" last>
             <div className="flex w-full flex-wrap items-center gap-2">
               {loading ? (
                 <Skeleton className="h-5 w-16" />
@@ -287,7 +315,91 @@ export function AccountSecuritySettings({
               </Button>
             </div>
           </SettingRow>
-          <NotePasskeySettings />
+        </SettingGroup>
+      </SettingsSection>
+      <SettingsSection title="第三方登录">
+        <SettingGroup legend="第三方登录">
+          {AUTH_PROVIDERS.map((provider, index) => {
+            const state = account?.providers?.[provider.id]
+            const linked = Boolean(state?.account)
+            return (
+              <SettingRow
+                key={provider.id}
+                title={
+                  <span className="flex items-center gap-2 [&_svg]:size-4">
+                    {provider.logo}
+                    {provider.label}
+                  </span>
+                }
+                last={index === AUTH_PROVIDERS.length - 1}
+              >
+                <div className="flex w-full min-w-0 flex-wrap items-center gap-2">
+                  {loading ? (
+                    <Skeleton className="h-5 w-16" />
+                  ) : (
+                    <>
+                      {linked && <Badge variant="success-light">已绑定</Badge>}
+                      {linked && (
+                        <span
+                          className="min-w-0 flex-1 truncate text-sm"
+                          title={state?.account}
+                        >
+                          {state?.account}
+                        </span>
+                      )}
+                      {(!linked || !state?.configured) && (
+                        <span className="text-xs text-muted-foreground">
+                          {!state
+                            ? "暂不可用"
+                            : state.configured
+                              ? "未绑定"
+                              : "未启用"}
+                        </span>
+                      )}
+                    </>
+                  )}
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="outline"
+                    className="ml-auto"
+                    disabled={loading || (!linked && !state?.configured)}
+                    aria-label={`${linked ? "解绑" : "绑定"}${provider.label}`}
+                    onClick={() => setSelection({ provider, removing: linked })}
+                  >
+                    {linked ? "解绑" : "绑定"}
+                  </Button>
+                </div>
+              </SettingRow>
+            )
+          })}
+        </SettingGroup>
+      </SettingsSection>
+      {selection && (
+        <CredentialDialog
+          removing={selection.removing}
+          title={`${selection.removing ? "解绑" : "绑定"}${selection.provider.label}`}
+          action={selection.removing ? "确认解绑" : "继续授权"}
+          onClose={() => setSelection(null)}
+          onConfirm={async (password) => {
+            if (selection.removing) {
+              await accountSecurityApi.unbind(selection.provider.id, password)
+              toast.success(`已解绑${selection.provider.label}`)
+              refresh()
+            } else {
+              const { url } = await accountSecurityApi.bind(
+                selection.provider.id,
+                password
+              )
+              window.location.assign(url)
+            }
+            setSelection(null)
+          }}
+        />
+      )}
+      <SettingsSection title="身份验证">
+        <SettingGroup legend="身份验证">
+          <AccountPasskeySettings key={revision} />
         </SettingGroup>
       </SettingsSection>
       {error && (

@@ -1,3 +1,5 @@
+import { useMarket } from "@/features/subapps/model/market"
+import { ACTIVITY_CAPABILITY } from "@/features/subapps/model/types"
 import { useState } from "react"
 import type { PaginationState, SortingState } from "@tanstack/react-table"
 import {
@@ -16,7 +18,6 @@ import {
   LayoutDashboardIcon,
   ListTodoIcon,
   MailIcon,
-  NotebookPenIcon,
   RefreshCwIcon,
   XIcon,
 } from "lucide-react"
@@ -25,11 +26,6 @@ import { Badge } from "@/components/reui/badge"
 import { FileTypeIcon } from "@/components/shared/file-type-icon"
 import { Button } from "@/components/ui/button"
 import { Checkbox } from "@/components/ui/checkbox"
-import {
-  HoverCard,
-  HoverCardContent,
-  HoverCardTrigger,
-} from "@/components/ui/hover-card"
 import { Input } from "@/components/ui/input"
 import { Skeleton } from "@/components/ui/skeleton"
 import { Spinner } from "@/components/ui/spinner"
@@ -43,9 +39,10 @@ import {
   RecordsGrid,
   type RecordColumn,
 } from "@/features/workbench/components/records-grid"
-import { assetThumbnailURL } from "@/features/assets/api/api"
-import { useWorkbench } from "@/features/workbench/model/store"
-import { updateTodo } from "@/features/todos/model/store"
+import {
+  useTaskIntegration,
+  useTaskCapabilities,
+} from "@/features/workbench/model/tasks"
 import { activityDay, recentDailySeries } from "../model/activity"
 import {
   CompletionDonut,
@@ -93,13 +90,6 @@ const ASSET_SEGMENT_TONE = {
   other: "bg-muted-foreground/35",
 } as const
 
-const QUICK_LAUNCH = [
-  { label: "AI 助手", href: "/agent", icon: BotIcon },
-  { label: "记事本", href: "/notes", icon: NotebookPenIcon },
-  { label: "收件箱", href: "/mail", icon: MailIcon },
-  { label: "文件资产", href: "/assets", icon: FilesIcon },
-] as const
-
 const dateBannerFormatter = new Intl.DateTimeFormat("zh-CN", {
   month: "long",
   day: "numeric",
@@ -115,96 +105,10 @@ function greetingFor(date: Date) {
   return "晚上好"
 }
 
-const THUMBNAIL_EXT_RE =
-  /\.(png|jpe?g|gif|webp|bmp|avif|svg|heic|heif|mp4|mov|webm|mkv|pdf)$/i
-
-/** 文件记录缩略图：支持图片/视频/PDF 缩略图与悬停放大预览，其余文件回退为 ReUI 文件类型图标。 */
-function RecordAssetThumb({ record }: { record: RecentRecord }) {
-  const [failedKey, setFailedKey] = useState<string>()
-  const [loadedKey, setLoadedKey] = useState<string>()
-  const entryId = record.id.startsWith("asset-") ? record.id.slice(6) : null
-  const canThumb = Boolean(entryId) && THUMBNAIL_EXT_RE.test(record.title)
-  const thumbKey = entryId ? `${entryId}:${record.version}` : ""
-  const thumbUrl =
-    canThumb && entryId
-      ? assetThumbnailURL(entryId, String(record.version))
-      : null
-  const showThumb = Boolean(thumbUrl) && failedKey !== thumbKey
-
-  if (!showThumb || !thumbUrl) {
-    return (
-      <span className="inline-flex size-5 shrink-0 items-center justify-center">
-        <FileTypeIcon file={{ name: record.title, type: "" }} size="mini" />
-      </span>
-    )
-  }
-
-  const loaded = loadedKey === thumbKey
-  const thumbBox = (
-    <span className="relative inline-flex size-5 shrink-0 items-center justify-center overflow-hidden border border-border bg-muted/40">
-      {!loaded && (
-        <Skeleton
-          className="absolute inset-0 size-full"
-          aria-label="正在加载缩略图"
-        />
-      )}
-      <img
-        key={thumbKey}
-        src={thumbUrl}
-        alt=""
-        loading="lazy"
-        decoding="async"
-        width={20}
-        height={20}
-        className={cn("size-full object-cover", !loaded && "opacity-0")}
-        onLoad={() => setLoadedKey(thumbKey)}
-        onError={() => setFailedKey(thumbKey)}
-      />
-    </span>
-  )
-
-  if (!loaded) return thumbBox
-
-  return (
-    <HoverCard>
-      <HoverCardTrigger
-        delay={250}
-        render={
-          <Link
-            to={record.href}
-            aria-label={`预览缩略图：${record.title}`}
-            className="inline-flex shrink-0 outline-offset-2 focus-visible:outline-2 focus-visible:outline-ring"
-          />
-        }
-      >
-        {thumbBox}
-      </HoverCardTrigger>
-      <HoverCardContent side="right" align="start" className="w-56">
-        <div className="flex flex-col gap-2">
-          <div className="flex h-36 w-full items-center justify-center overflow-hidden border border-border bg-muted/30">
-            <img
-              src={thumbUrl}
-              alt={record.title}
-              className="max-h-full max-w-full object-contain"
-            />
-          </div>
-          <div className="flex min-w-0 flex-col gap-0.5">
-            <span className="truncate text-xs font-medium text-foreground">
-              {record.title}
-            </span>
-            <span className="truncate text-xs text-muted-foreground">
-              {record.source}
-            </span>
-          </div>
-        </div>
-      </HoverCardContent>
-    </HoverCard>
-  )
-}
-
-/** 按记录类型渲染缩略图或对应模块图标，方便在表格行中快速扫视。 */
+/** Use file-type icons without fetching protected content across applications. */
 function RecordKindLead({ record }: { record: RecentRecord }) {
-  if (record.kind === "asset") return <RecordAssetThumb record={record} />
+  if (record.kind === "asset")
+    return <FileTypeIcon file={{ name: record.title, type: "" }} size="mini" />
   const className = cn("size-4 shrink-0", MODULE_ICON_TONE[record.kind])
   if (record.kind === "todo") {
     return (
@@ -222,7 +126,51 @@ function RecordKindLead({ record }: { record: RecentRecord }) {
 
 /** 个人工作台驾驶舱：顶部快捷指挥栏、非对称 8:4 看板与底部最近记录。 */
 export function Dashboard() {
-  const { busyIds } = useWorkbench()
+  const { available } = useTaskCapabilities()
+  const { hasActivity, signature, loading, error, reload } = useMarket()
+  const navigate = useNavigate()
+  if (loading)
+    return (
+      <Skeleton
+        role="status"
+        aria-label="正在读取应用"
+        className="h-32 w-full"
+      />
+    )
+  if (error)
+    return (
+      <EmptyState title={error} action="重试" onAction={() => void reload()} />
+    )
+  if (!hasActivity && !available)
+    return (
+      <EmptyState
+        title="暂无看板数据"
+        action="打开应用市场"
+        onAction={() => navigate("/apps")}
+      />
+    )
+  return <ActiveDashboard key={signature} />
+}
+
+/** Rebuild cached queries and filters when a dashboard source is removed. */
+function ActiveDashboard() {
+  const { activityLinks } = useMarket()
+  const tasks = useTaskIntegration()
+  const todos = tasks.available
+  const mail = activityLinks.get(ACTIVITY_CAPABILITY.MAIL)
+  const assets = activityLinks.get(ACTIVITY_CAPABILITY.ASSETS)
+  const visibleKinds = RECORD_KINDS.filter(
+    (item) =>
+      item.value === "all" ||
+      (item.value === "todo" && tasks.activity) ||
+      (item.value === "mail" && mail) ||
+      (item.value === "asset" && assets)
+  )
+  const quickLaunch = [
+    { label: "AI 助手", href: "/agent", icon: BotIcon },
+    ...(mail ? [{ label: "收件箱", href: mail, icon: MailIcon }] : []),
+    ...(assets ? [{ label: "文件资产", href: assets, icon: FilesIcon }] : []),
+  ]
   const navigate = useNavigate()
   const [kind, setKind] = useState("all")
   const [search, setSearch] = useState("")
@@ -265,7 +213,11 @@ export function Dashboard() {
   )
 
   const stats = summary.data
-  const pending = issueQuery.data.pending
+  const pending = stats.todos.tasks
+  const taskStatus =
+    summary.status === "ready" && !stats.todos.available
+      ? "error"
+      : summary.status
   const issues = issueQuery.data.connections
   const healthy = stats.healthy
   const unread = stats.mail.unread
@@ -344,11 +296,13 @@ export function Dashboard() {
             <Checkbox
               aria-label={`${row.original.status === "已完成" ? "取消完成" : "完成"}：${row.original.title}`}
               checked={row.original.status === "已完成"}
-              disabled={busyIds.includes(row.original.todoId!)}
+              disabled={
+                !tasks.canComplete || tasks.busy.includes(row.original.todoId!)
+              }
               onCheckedChange={(done) => {
-                void updateTodo(
+                void tasks.complete(
                   { id: row.original.todoId!, version: row.original.version },
-                  { done }
+                  done
                 )
               }}
             />
@@ -364,9 +318,7 @@ export function Dashboard() {
           </span>
         ) : (
           <Badge
-            variant={
-              row.original.status === "未读" ? "info-light" : "outline"
-            }
+            variant={row.original.status === "未读" ? "info-light" : "outline"}
           >
             {row.original.status}
           </Badge>
@@ -425,7 +377,7 @@ export function Dashboard() {
               )}
           </div>
           <div className="flex flex-wrap items-center gap-2">
-            {QUICK_LAUNCH.map((item) => {
+            {quickLaunch.map((item) => {
               const Icon = item.icon
               return (
                 <Button
@@ -445,167 +397,187 @@ export function Dashboard() {
 
         <div className="grid grid-cols-1 gap-4 xl:grid-cols-12">
           <div className="flex min-w-0 flex-col gap-4 xl:col-span-8">
-            <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
-              <StatCard
-                icon={
-                  <ListTodoIcon
-                    aria-hidden="true"
-                    className={MODULE_ICON_TONE.todo}
-                  />
-                }
-                title="待完成事项"
-                badge={
-                  summary.status === "loading" ? (
-                    <Skeleton className="h-5 w-14" />
-                  ) : summary.status === "error" ? null : (
-                    <Badge
-                      variant={
-                        stats.todos.pending === 0 ? "success-light" : "outline"
-                      }
-                    >
-                      {stats.todos.pending === 0 ? "已清空" : "进行中"}
-                    </Badge>
-                  )
-                }
-                value={
-                  summary.status === "loading" ? (
-                    <Skeleton className="h-8 w-14" />
-                  ) : summary.status === "error" ? (
-                    "—"
-                  ) : (
-                    String(stats.todos.pending)
-                  )
-                }
-                basis={`${stats.todos.listCount} 个清单 · 共 ${stats.todos.total} 项`}
-                action={{
-                  label: summary.status === "error" ? "重试" : "处理待办",
-                  onClick: () =>
-                    summary.status === "error"
-                      ? summary.reload()
-                      : navigate("/todos"),
-                }}
-              >
-                {summary.status === "loading" ? (
-                  <Skeleton className="mt-auto h-14 w-full" />
-                ) : (
-                  <CompletionDonut
-                    done={todoDone}
-                    open={stats.todos.pending}
-                    openColor="var(--color-blue-500)"
-                    openLabel="待完成"
-                    doneLabel="已完成"
-                  />
-                )}
-              </StatCard>
+            <div
+              className={cn(
+                "grid grid-cols-1 gap-4",
+                todos && mail && assets
+                  ? "sm:grid-cols-3"
+                  : Number(todos) + Number(mail) + Number(assets) === 2 &&
+                      "sm:grid-cols-2"
+              )}
+            >
+              {todos && (
+                <StatCard
+                  icon={
+                    <ListTodoIcon
+                      aria-hidden="true"
+                      className={MODULE_ICON_TONE.todo}
+                    />
+                  }
+                  title="待完成事项"
+                  badge={
+                    taskStatus === "loading" ? (
+                      <Skeleton className="h-5 w-14" />
+                    ) : taskStatus === "error" ? null : (
+                      <Badge
+                        variant={
+                          stats.todos.pending === 0
+                            ? "success-light"
+                            : "outline"
+                        }
+                      >
+                        {stats.todos.pending === 0 ? "已清空" : "进行中"}
+                      </Badge>
+                    )
+                  }
+                  value={
+                    taskStatus === "loading" ? (
+                      <Skeleton className="h-8 w-14" />
+                    ) : taskStatus === "error" ? (
+                      "—"
+                    ) : (
+                      String(stats.todos.pending)
+                    )
+                  }
+                  basis={
+                    taskStatus === "error"
+                      ? "待办摘要不可用"
+                      : `${stats.todos.listCount} 个清单 · 共 ${stats.todos.total} 项`
+                  }
+                  action={{
+                    label: taskStatus === "error" ? "重试" : "处理待办",
+                    onClick: () =>
+                      taskStatus === "error"
+                        ? summary.reload()
+                        : navigate(tasks.href()),
+                  }}
+                >
+                  {taskStatus === "loading" ? (
+                    <Skeleton className="mt-auto h-14 w-full" />
+                  ) : taskStatus === "error" ? null : (
+                    <CompletionDonut
+                      done={todoDone}
+                      open={stats.todos.pending}
+                      openColor="var(--color-blue-500)"
+                      openLabel="待完成"
+                      doneLabel="已完成"
+                    />
+                  )}
+                </StatCard>
+              )}
 
-              <StatCard
-                icon={
-                  <MailIcon
-                    aria-hidden="true"
-                    className={MODULE_ICON_TONE.mail}
-                  />
-                }
-                title="未读邮件"
-                badge={
-                  summary.status === "loading" ? (
-                    <Skeleton className="h-5 w-14" />
-                  ) : summary.status === "error" ? null : (
-                    <Badge
-                      variant={unread === 0 ? "success-light" : "info-light"}
-                    >
-                      {unread === 0 ? "全部已读" : "需查阅"}
-                    </Badge>
-                  )
-                }
-                value={
-                  summary.status === "loading" ? (
-                    <Skeleton className="h-8 w-14" />
-                  ) : summary.status === "error" ? (
-                    "—"
+              {mail && (
+                <StatCard
+                  icon={
+                    <MailIcon
+                      aria-hidden="true"
+                      className={MODULE_ICON_TONE.mail}
+                    />
+                  }
+                  title="未读邮件"
+                  badge={
+                    summary.status === "loading" ? (
+                      <Skeleton className="h-5 w-14" />
+                    ) : summary.status === "error" ? null : (
+                      <Badge
+                        variant={unread === 0 ? "success-light" : "info-light"}
+                      >
+                        {unread === 0 ? "全部已读" : "需查阅"}
+                      </Badge>
+                    )
+                  }
+                  value={
+                    summary.status === "loading" ? (
+                      <Skeleton className="h-8 w-14" />
+                    ) : summary.status === "error" ? (
+                      "—"
+                    ) : (
+                      String(unread)
+                    )
+                  }
+                  basis={`${stats.mail.accountCount} 个账号 · 共 ${mailTotal} 封`}
+                  action={{
+                    label: summary.status === "error" ? "重试" : "打开收件箱",
+                    onClick: () =>
+                      summary.status === "error"
+                        ? summary.reload()
+                        : navigate(mail),
+                  }}
+                >
+                  {summary.status === "loading" ? (
+                    <Skeleton className="mt-auto h-14 w-full" />
                   ) : (
-                    String(unread)
-                  )
-                }
-                basis={`${stats.mail.accountCount} 个账号 · 共 ${mailTotal} 封`}
-                action={{
-                  label: summary.status === "error" ? "重试" : "打开收件箱",
-                  onClick: () =>
-                    summary.status === "error"
-                      ? summary.reload()
-                      : navigate("/mail"),
-                }}
-              >
-                {summary.status === "loading" ? (
-                  <Skeleton className="mt-auto h-14 w-full" />
-                ) : (
-                  <SparklineArea
-                    points={mailSparkline}
-                    color="var(--color-violet-500)"
-                    seriesLabel="收到邮件"
-                    summaryLabel={`近 7 天收到邮件走势，今日 ${mailSparkline[mailSparkline.length - 1]?.value ?? 0} 封`}
-                  />
-                )}
-              </StatCard>
+                    <SparklineArea
+                      points={mailSparkline}
+                      color="var(--color-violet-500)"
+                      seriesLabel="收到邮件"
+                      summaryLabel={`近 7 天收到邮件走势，今日 ${mailSparkline[mailSparkline.length - 1]?.value ?? 0} 封`}
+                    />
+                  )}
+                </StatCard>
+              )}
 
-              <StatCard
-                icon={
-                  <FilesIcon
-                    aria-hidden="true"
-                    className={MODULE_ICON_TONE.asset}
+              {assets && (
+                <StatCard
+                  icon={
+                    <FilesIcon
+                      aria-hidden="true"
+                      className={MODULE_ICON_TONE.asset}
+                    />
+                  }
+                  title="文件资产"
+                  badge={
+                    summary.status === "loading" ? (
+                      <Skeleton className="h-5 w-14" />
+                    ) : summary.status === "error" ? null : (
+                      <Badge variant="outline">
+                        {formatSize(stats.assets.size)}
+                      </Badge>
+                    )
+                  }
+                  value={
+                    summary.status === "loading" ? (
+                      <Skeleton className="h-8 w-14" />
+                    ) : summary.status === "error" ? (
+                      "—"
+                    ) : (
+                      String(stats.assets.total)
+                    )
+                  }
+                  basis={`${stats.storageCount} 个存储源 · S3 / MinIO`}
+                  action={{
+                    label: summary.status === "error" ? "重试" : "查看资产",
+                    onClick: () =>
+                      summary.status === "error"
+                        ? summary.reload()
+                        : navigate(assets),
+                  }}
+                >
+                  <SegmentBar
+                    label="文件分类"
+                    segments={[
+                      {
+                        key: "image",
+                        label: "图片",
+                        count: stats.assets.images,
+                        tone: ASSET_SEGMENT_TONE.image,
+                      },
+                      {
+                        key: "document",
+                        label: "文档",
+                        count: stats.assets.documents,
+                        tone: ASSET_SEGMENT_TONE.document,
+                      },
+                      {
+                        key: "other",
+                        label: "其他",
+                        count: assetOther,
+                        tone: ASSET_SEGMENT_TONE.other,
+                      },
+                    ]}
                   />
-                }
-                title="文件资产"
-                badge={
-                  summary.status === "loading" ? (
-                    <Skeleton className="h-5 w-14" />
-                  ) : summary.status === "error" ? null : (
-                    <Badge variant="outline">
-                      {formatSize(stats.assets.size)}
-                    </Badge>
-                  )
-                }
-                value={
-                  summary.status === "loading" ? (
-                    <Skeleton className="h-8 w-14" />
-                  ) : summary.status === "error" ? (
-                    "—"
-                  ) : (
-                    String(stats.assets.total)
-                  )
-                }
-                basis={`${stats.storageCount} 个存储源 · S3 / MinIO`}
-                action={{
-                  label: summary.status === "error" ? "重试" : "查看资产",
-                  onClick: () =>
-                    summary.status === "error"
-                      ? summary.reload()
-                      : navigate("/assets"),
-                }}
-              >
-                <SegmentBar
-                  label="文件分类"
-                  segments={[
-                    {
-                      key: "image",
-                      label: "图片",
-                      count: stats.assets.images,
-                      tone: ASSET_SEGMENT_TONE.image,
-                    },
-                    {
-                      key: "document",
-                      label: "文档",
-                      count: stats.assets.documents,
-                      tone: ASSET_SEGMENT_TONE.document,
-                    },
-                    {
-                      key: "other",
-                      label: "其他",
-                      count: assetOther,
-                      tone: ASSET_SEGMENT_TONE.other,
-                    },
-                  ]}
-                />
-              </StatCard>
+                </StatCard>
+              )}
             </div>
 
             <WorkbenchActivity
@@ -621,34 +593,37 @@ export function Dashboard() {
           </div>
 
           <div className="flex min-w-0 flex-col gap-4 xl:col-span-4">
-            <FocusTodosCard
-              pending={pending}
-              totalPending={stats.todos.pending}
-              todayDay={todayDay}
-              status={issueQuery.status}
-              busyIds={busyIds}
-              onRetry={issueQuery.reload}
-              onOpenTodos={() => navigate("/todos")}
-            />
-            <ConnectionsHealthCard
-              healthy={healthy}
-              total={stats.connectionTotal}
-              issues={issues}
-              status={
-                summary.status === "error" || issueQuery.status === "error"
-                  ? "error"
-                  : summary.status === "loading" ||
-                      issueQuery.status === "loading"
-                    ? "loading"
-                    : "ready"
-              }
-              busyIds={busyIds}
-              onRetryQuery={() => {
-                summary.reload()
-                issueQuery.reload()
-              }}
-              onOpenOverview={() => navigate("/workflows")}
-            />
+            {todos && (
+              <FocusTodosCard
+                pending={pending}
+                totalPending={stats.todos.pending}
+                todayDay={todayDay}
+                status={taskStatus}
+                tasks={tasks}
+                onRetry={summary.reload}
+                onOpenTodos={() => navigate(tasks.href())}
+              />
+            )}
+            {(mail || assets) && (
+              <ConnectionsHealthCard
+                healthy={healthy}
+                total={stats.connectionTotal}
+                issues={issues}
+                status={
+                  summary.status === "error" || issueQuery.status === "error"
+                    ? "error"
+                    : summary.status === "loading" ||
+                        issueQuery.status === "loading"
+                      ? "loading"
+                      : "ready"
+                }
+
+                onRetryQuery={() => {
+                  summary.reload()
+                  issueQuery.reload()
+                }}
+              />
+            )}
           </div>
         </div>
 
@@ -682,7 +657,7 @@ export function Dashboard() {
                 spacing={0}
                 aria-label="按记录类型筛选"
               >
-                {RECORD_KINDS.map((item) => (
+                {visibleKinds.map((item) => (
                   <ToggleGroupItem
                     key={item.value}
                     value={item.value}

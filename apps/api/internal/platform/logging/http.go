@@ -87,7 +87,7 @@ func MetadataOnly(c *gin.Context) { c.Set("logging.metadata_only", true); c.Next
 // SensitiveBody excludes both directions; arbitrary Markdown cannot be redacted by field names.
 func SensitiveBody(c *gin.Context) { c.Set("logging.sensitive_body", true); c.Next() }
 
-// HTTP only observes bytes consumed by handlers; Flush and download methods remain available.
+// HTTP captures only bytes consumed by handlers and excludes sensitive requests and session handshakes.
 func HTTP() gin.HandlerFunc {
 	return func(c *gin.Context) {
 		started := time.Now()
@@ -103,7 +103,13 @@ func HTTP() gin.HandlerFunc {
 		}
 		writer := &responseCapture{ResponseWriter: c.Writer}
 		c.Writer = writer
-		sensitiveRoute := c.Request.URL.Path == "/api/notes" || strings.HasPrefix(c.Request.URL.Path, "/api/notes/")
+		// Callback codes, passkey challenges and application proofs must stay out of logs.
+		path := c.Request.URL.Path
+		sensitiveRoute := path == "/__omw/callback" || path == "/api/sub-apps/authorize" ||
+			strings.HasPrefix(path, "/api/auth/sso/") ||
+			strings.HasPrefix(path, "/api/account/security/sso/") ||
+			strings.HasPrefix(path, "/api/account/security/passkeys/") ||
+			strings.HasPrefix(path, "/api/account/security/verify/")
 		var query any = map[string]any{"omitted": "size_limit"}
 		if sensitiveRoute {
 			query = map[string]any{"omitted": "sensitive_route"}

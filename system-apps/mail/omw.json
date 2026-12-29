@@ -1,0 +1,130 @@
+{
+  "schemaVersion": 1,
+  "id": "mail",
+  "name": "邮箱",
+  "icon": "lucide:mail",
+  "description": "管理邮箱账号、同步邮件、阅读附件和接收通知",
+  "navigation": {
+    "path": "/"
+  },
+  "build": {
+    "dockerfile": "Dockerfile",
+    "context": "."
+  },
+  "runtime": {
+    "port": 8080,
+    "healthCheckPath": "/ready"
+  },
+  "env": [
+    {
+      "key": "DATABASE_URL",
+      "required": true,
+      "secret": true,
+      "description": "邮箱专属 PostgreSQL 连接串"
+    },
+    {
+      "key": "MAIL_ENCRYPTION_KEY",
+      "required": true,
+      "secret": true,
+      "description": "凭据加密密钥，32 字节随机值的 Base64 编码"
+    },
+    {
+      "key": "TZ",
+      "required": true,
+      "description": "IANA 时区，例如 Asia/Shanghai"
+    },
+    {
+      "key": "DATABASE_CA",
+      "secret": true,
+      "description": "可选，私有数据库 CA 的单行 Base64 编码 PEM"
+    },
+    {
+      "key": "VAPID_PUBLIC_KEY",
+      "description": "浏览器推送公钥",
+      "secret": false
+    },
+    {
+      "key": "VAPID_PRIVATE_KEY",
+      "description": "浏览器推送私钥",
+      "secret": true
+    },
+    {
+      "key": "VAPID_SUBJECT",
+      "description": "推送联系地址 mailto: 或 HTTPS",
+      "secret": false
+    }
+  ],
+  "scopes": [
+    {
+      "name": "mail.activity",
+      "title": "工作台动态与通知"
+    },
+    {
+      "name": "mail.query",
+      "title": "搜索邮件"
+    },
+    {
+      "name": "mail.read",
+      "title": "读取邮件正文"
+    },
+    {
+      "name": "mail.update",
+      "title": "更新邮件状态"
+    },
+    {
+      "name": "mail.accounts",
+      "title": "查看邮箱账号"
+    },
+    {
+      "name": "mail.bulk",
+      "title": "批量更新邮件"
+    },
+    {
+      "name": "mail.sync",
+      "title": "同步邮件"
+    },
+    {
+      "name": "mail.sync_job",
+      "title": "查看同步进度"
+    },
+    {
+      "name": "mail.download",
+      "title": "下载邮件附件"
+    },
+    {
+      "name": "mail.update_account",
+      "title": "设置邮箱账号"
+    },
+    {
+      "name": "mail.notifications",
+      "title": "查看邮件通知"
+    },
+    {
+      "name": "mail.read_notifications",
+      "title": "标记邮件通知已读"
+    },
+    {
+      "name": "mail.preferences",
+      "title": "查看邮件通知设置"
+    },
+    {
+      "name": "mail.set_notifications",
+      "title": "设置邮件通知"
+    },
+    {
+      "name": "mail.configure",
+      "title": "配置邮箱账号"
+    },
+    {
+      "name": "mail.push",
+      "title": "管理浏览器推送"
+    }
+  ],
+  "uses": [
+    {
+      "appId": "todos",
+      "mode": "todo.create",
+      "reason": "用户选择将邮件标题和来源编号转换为待办"
+    }
+  ]
+}

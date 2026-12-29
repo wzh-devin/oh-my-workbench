@@ -1,3 +1,4 @@
+import { useViewMotion } from "@workbench/ui/use-view-motion"
 import { Fragment, useEffect, useMemo, useRef, useState } from "react"
 import {
   CopyIcon,
@@ -16,7 +17,7 @@ import {
   BreadcrumbSeparator,
 } from "@/components/ui/breadcrumb"
 import { Button } from "@/components/ui/button"
-import { MarkdownPreview } from "@/features/notes/components/editor/markdown-preview"
+import { MarkdownPreview } from "./markdown-preview"
 import {
   Artifact,
   ArtifactAction,
@@ -35,6 +36,7 @@ import { getAgentResources, getPreviewFiles } from "../../model/resources"
 import { parsePlanMarkdown } from "../chat/agent-plan-message"
 
 /** 文件预览与计划文档编辑；文件树、复制和下载均指向当前显示的快照。 */
+/** Show the selected agent file with its own editor or sanitized preview. */
 export function DocumentWorkspace({
   onClose,
   filesOpen: controlledFilesOpen,
@@ -88,10 +90,16 @@ export function DocumentWorkspace({
   }, [workspaceFiles, localFiles])
 
   const file = previewReference?.kind === "file" ? previewReference : null
-  useEffect(() => {
+  // Reset before rendering a different file so it cannot inherit the previous preview mode.
+  const [previewFile, setPreviewFile] = useState(file?.id)
+  if (previewFile !== file?.id) {
+    setPreviewFile(file?.id)
     setPreviewOnly(false)
-  }, [file?.id])
+  }
   const document = file ?? active?.document
+  const content = useViewMotion(
+    JSON.stringify([file?.id, previewOnly, mobile && filesOpen])
+  )
   if (!document || !active) return null
   const planMessageId = file?.id.startsWith("plan:") ? file.id.slice(5) : null
   const planMessage = planMessageId
@@ -279,7 +287,10 @@ export function DocumentWorkspace({
       <ArtifactContent>
         <div className="flex min-h-0 min-w-0 flex-1">
           {(!mobile || !filesOpen) && (
-            <div className="flex min-h-0 min-w-0 flex-1 flex-col overflow-auto">
+            <div
+              ref={content}
+              className="flex min-h-0 min-w-0 flex-1 flex-col overflow-auto"
+            >
               {preview}
             </div>
           )}

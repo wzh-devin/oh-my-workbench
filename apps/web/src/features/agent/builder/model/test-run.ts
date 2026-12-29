@@ -77,9 +77,7 @@ function outcomeOf(node: AgentNodeType): Outcome {
     return { ...recording }
   }
 
-  // Nothing recorded for this step yet (a step added since): the run passes
-  // through it as a simulation, the way the Workflow Editor's run does, and
-  // says so on the card.
+  // Steps added after the recording run as simulations and are marked on the card.
   return { status: "passed", facts: ["Simulated"], ms: SIMULATED_MS }
 }
 

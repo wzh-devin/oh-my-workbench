@@ -22,9 +22,16 @@ import (
 	"github.com/devin/oh-my-workbench/api/internal/shared/jsonconfig"
 )
 
+// modelSummary 在已有模型查询结果上投影列表字段，不向目录暴露完整配置。
 func modelSummary(provider repository.AgentModelProvider, record repository.AgentModel) agent_resp.ModelResponse {
 	result := mapping.Model(record)
 	result.Status = modelStatus(provider, record)
+	var config struct {
+		Capabilities *agent_resp.ModelCapabilities `json:"capabilities"`
+	}
+	if json.Unmarshal(record.Config, &config) == nil {
+		result.Capabilities = config.Capabilities
+	}
 	result.Reasoning = extractReasoningCapability(provider, record)
 	// 已保存的模型与服务商配置都经过校验；ContextLimit 对无法解析的配置同样视为窗口未知。
 	if config, err := agent_domain.InheritLimits(record.Config, provider.Config); err == nil {
@@ -373,6 +380,7 @@ func (s *Service) UpdateModel(ctx context.Context, input agent_req.UpdateModelRe
 	return result, nil
 }
 
+// DeleteModels 锁定所属服务商并复核版本后整批删除模型。
 func (s *Service) DeleteModels(ctx context.Context, input agent_req.DeleteBatchRequest) error {
 	items, err := input.SortedItems()
 	if err != nil {
@@ -406,11 +414,7 @@ func (s *Service) DeleteModels(ctx context.Context, input agent_req.DeleteBatchR
 				return err
 			}
 		}
-		ids := make([]int64, len(items))
-		for i, item := range items {
-			ids[i] = item.ID
-		}
-		return tx.SystemSetting.ClearAgentDefaultModel(ctx, ids)
+		return nil
 	})
 	return err
 }
@@ -427,7 +431,8 @@ type modelValidation struct {
 	Checks           map[string]modelCheck `json:"checks"`
 }
 
-func modelExecution(provider repository.AgentModelProvider, model repository.AgentModel) (json.RawMessage, string, error) {
+// modelExecutionFields 解析模型实际使用的协议与配置，供聊天和验证分别取用。
+func modelExecutionFields(provider repository.AgentModelProvider, model repository.AgentModel) (agent_domain.Config, string, error) {
 	raw, err := agent_domain.ModelExecutionConfig(model.Config)
 	if err != nil {
 		return nil, "", err
@@ -452,12 +457,35 @@ func modelExecution(provider repository.AgentModelProvider, model repository.Age
 	if err != nil {
 		return nil, "", err
 	}
-	raw, err = jsonconfig.Marshal(value)
-	// 此版本是保存/验票契约；实现适配器时两端统一，改变调用解释时升级。
-	return raw, protocol + ":1", err
+	return value, protocol + ":1", nil
 }
 
-// 此状态只表示基础文本生成；工具/流式场景需另外读取各自 checks。
+// modelExecution 提取探测与验票共用的配置，聊天能力开关不改变文本请求或验证版本。
+func modelExecution(provider repository.AgentModelProvider, model repository.AgentModel) (json.RawMessage, string, error) {
+	value, revision, err := modelExecutionFields(provider, model)
+	if err != nil {
+		return nil, "", err
+	}
+	if raw, ok := value["capabilities"]; ok {
+		caps, err := jsonconfig.Parse(raw)
+		if err != nil {
+			return nil, "", err
+		}
+		// 能力声明不参与基础文本探测，避免仅修改声明就触发计费请求。
+		for _, key := range agent_domain.ModelCapabilityFlags() {
+			delete(caps, key)
+		}
+		if len(caps) == 0 {
+			delete(value, "capabilities")
+		} else if value["capabilities"], err = jsonconfig.Marshal(caps); err != nil {
+			return nil, "", err
+		}
+	}
+	raw, err := jsonconfig.Marshal(value)
+	return raw, revision, err
+}
+
+// modelStatus 只表示基础文本生成的验证状态。
 func modelStatus(provider repository.AgentModelProvider, model repository.AgentModel) string {
 	if !provider.Enabled || !model.Enabled {
 		return "disabled"

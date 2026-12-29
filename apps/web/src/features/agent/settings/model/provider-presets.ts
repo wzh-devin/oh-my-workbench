@@ -4,16 +4,19 @@ import anthropic from "../assets/provider-icons/anthropic.svg"
 import gemini from "../assets/provider-icons/gemini.svg"
 import openrouter from "../assets/provider-icons/openrouter.svg"
 import ollama from "../assets/provider-icons/ollama.svg"
+import { PRESET_MODELS } from "./preset-models"
 
 /**
  * 官方 Base URL；图标来源见 docs/apps/web/src/features/agent-settings/provider-icons/README.md。
- * limits 是该厂商模型的默认 token 上限（2026-12-14 按官方文档核对），新建服务商时填入，用户可修改；
+ * limits 是该厂商模型的默认 token 上限（2026-12-14 按官方文档核对），新建官方连接时填入；
  * 模型窗口差异大的服务（Codex、OpenRouter、Ollama、自定义）不给默认值。
  */
 export const PROVIDER_PRESETS = [
   // https://developers.openai.com/api/reference/overview
   {
     id: "openai",
+    models: PRESET_MODELS.openai,
+    docs: "https://developers.openai.com/api/docs/models/gpt-5.4",
     name: "OpenAI",
     protocol: "openai",
     baseUrl: "https://api.openai.com/v1",
@@ -31,6 +34,8 @@ export const PROVIDER_PRESETS = [
   // https://api-docs.deepseek.com/
   {
     id: "deepseek",
+    models: PRESET_MODELS.deepseek,
+    docs: "https://api-docs.deepseek.com/quick_start/pricing/",
     name: "DeepSeek",
     protocol: "openai",
     baseUrl: "https://api.deepseek.com",
@@ -41,6 +46,8 @@ export const PROVIDER_PRESETS = [
   // https://platform.claude.com/docs/en/api/overview
   {
     id: "anthropic",
+    models: PRESET_MODELS.anthropic,
+    docs: "https://platform.claude.com/docs/en/models/overview",
     name: "Anthropic",
     protocol: "anthropic",
     baseUrl: "https://api.anthropic.com",
@@ -51,6 +58,8 @@ export const PROVIDER_PRESETS = [
   // https://ai.google.dev/gemini-api/docs/quickstart
   {
     id: "gemini",
+    models: PRESET_MODELS.gemini,
+    docs: "https://ai.google.dev/gemini-api/docs/models/gemini-2.5-flash",
     name: "Gemini",
     protocol: "gemini",
     baseUrl: "https://generativelanguage.googleapis.com/v1beta",
@@ -61,6 +70,7 @@ export const PROVIDER_PRESETS = [
   // https://openrouter.ai/docs/quickstart
   {
     id: "openrouter",
+    docs: "https://openrouter.ai/models",
     name: "OpenRouter",
     protocol: "openai",
     baseUrl: "https://openrouter.ai/api/v1",

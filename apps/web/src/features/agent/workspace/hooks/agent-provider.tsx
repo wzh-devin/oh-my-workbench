@@ -1,3 +1,4 @@
+import { useMarket } from "@/features/subapps/model/market"
 import {
   createContext,
   useContext,
@@ -11,11 +12,15 @@ import { toast } from "sonner"
 import { useAuth } from "@/features/auth/hooks/auth-context"
 import {
   agentReducer,
+  composerPreferencesKey,
+  composerPreferencesSchema,
   createSession,
+  DRAFT_SESSION_ID,
   initialWorkspace,
   isAgentMessageRunning,
   localSessionLimitReached,
   type AgentReference,
+  type ComposerPreferences,
 } from "../model/agent-state"
 import {
   initialPreview,
@@ -23,7 +28,10 @@ import {
   type AgentPreviewTab,
 } from "../model/preview-state"
 import type { AgentRepositoryChanges } from "../model/resources"
-import type { WorkspaceOption } from "../model/composer-options"
+import {
+  snapReasoningEffort,
+  type WorkspaceOption,
+} from "../model/composer-options"
 import {
   chatApi,
   type SessionSummary,
@@ -39,6 +47,17 @@ import { FolderIcon } from "lucide-react"
 
 const pendingKey = "workbench.agent.create-request"
 const pinnedKey = "workbench.agent.pinned-sessions"
+
+/** 只恢复通过校验的输入偏好，损坏的记录沿用新会话的默认权限。 */
+function loadComposerPreferences(key: string): ComposerPreferences {
+  try {
+    const raw = localStorage.getItem(key)
+    if (!raw) return {}
+    return composerPreferencesSchema.parse(JSON.parse(raw))
+  } catch {
+    return {}
+  }
+}
 
 function loadPinnedIds(): string[] {
   try {
@@ -70,13 +89,17 @@ const toWorkspaceOption = (item: WorkspaceSummary): WorkspaceOption => ({
   icon: FolderIcon,
 })
 
-/** Owns the current chat, workspace selection and preview state. */
+/** 管理当前会话、输入偏好、工作区选择和预览状态。 */
 const useWorkspaceState = () => {
   const { user } = useAuth()
-  const [state, dispatch] = useReducer(
-    agentReducer,
-    undefined,
-    initialWorkspace
+  const [state, dispatch] = useReducer(agentReducer, user?.id, (userId) =>
+    initialWorkspace(
+      userId
+        ? loadComposerPreferences(
+            composerPreferencesKey(userId, DRAFT_SESSION_ID)
+          )
+        : undefined
+    )
   )
   const [pinnedIds, setPinnedIds] = useState<string[]>(loadPinnedIds)
   const togglePinSession = (id: string) => {
@@ -99,11 +122,17 @@ const useWorkspaceState = () => {
   const [panelOpen, setPanelOpen] = useState(false)
   const [creating, setCreating] = useState(false)
   const [creatingWorkspace, setCreatingWorkspace] = useState(false)
-  const [apps, setApps] = useState<WorkbenchApp[]>([])
+  const { signature } = useMarket()
+  const [catalog, setApps] = useState<{
+    signature: string
+    apps: WorkbenchApp[]
+  }>()
   const [appsError, setAppsError] = useState(false)
   const [appsLoading, setAppsLoading] = useState(true)
   const [extensions, setExtensions] = useState<WorkbenchApp[]>([])
   const [appsRevision, reloadApps] = useReducer((v: number) => v + 1, 0)
+  // 服务端按生效部署返回工具，包括没有菜单入口的纯 API 应用。
+  const apps = catalog?.signature === signature ? catalog.apps : []
   const mentionApps = [...apps, ...extensions]
   useEffect(() => {
     if (!user) return
@@ -117,10 +146,18 @@ const useWorkspaceState = () => {
       .catch(() => {
         if (!controller.signal.aborted) setExtensions([])
       })
+    return () => controller.abort()
+  }, [user, appsRevision])
+  useEffect(() => {
+    if (!user) return
+    const controller = new AbortController()
     void chatApi
       .apps(controller.signal)
       .then((result) => {
-        if (!controller.signal.aborted) setApps(result)
+        if (!controller.signal.aborted) {
+          setApps({ signature, apps: result })
+          setAppsError(false)
+        }
       })
       .catch(() => {
         if (!controller.signal.aborted) setAppsError(true)
@@ -129,7 +166,7 @@ const useWorkspaceState = () => {
         if (!controller.signal.aborted) setAppsLoading(false)
       })
     return () => controller.abort()
-  }, [user, appsRevision])
+  }, [user, appsRevision, signature])
   /** 重新拉取目录，保留会话草稿和文件功能。 */
   const retryApps = () => {
     setAppsError(false)
@@ -309,15 +346,71 @@ const useWorkspaceState = () => {
   }, [active?.id, active?.saved, active?.title, live.sessionId, live.title])
   const activeRun = active?.messages.find(isAgentMessageRunning) ?? null
 
-  /** Opens a persisted chat using the workspace returned by the API. */
+  const selectedModel =
+    live.models.find((model) => model.id === active?.model) ?? live.models[0]
+  const composerPreferences: ComposerPreferences = {
+    model: selectedModel?.id ?? active?.model ?? "",
+    // 模型目录尚未就绪时保留原档位，就绪后只发送模型支持的档位。
+    reasoningEffort: selectedModel
+      ? snapReasoningEffort(selectedModel.reasoning, active?.reasoningEffort)
+      : active?.reasoningEffort,
+    approvalMode: active?.approvalMode ?? "ask",
+  }
+
+  /** 记住最近使用的三项偏好，创建或编辑会话时同时保存该会话的独立副本。 */
+  function rememberComposerPreferences(
+    value = composerPreferences,
+    id?: string
+  ) {
+    // 浏览器后退会复用空白页，已有内容的草稿保留自己的发送设置。
+    const draft = state.sessions.find((item) => item.id === DRAFT_SESSION_ID)
+    if (draft && draft.id !== id && !draft.draft && !draft.references.length) {
+      dispatch({ type: "preferences", id: draft.id, value })
+    }
+    if (!user) return
+    try {
+      const raw = JSON.stringify(value)
+      if (id && id !== DRAFT_SESSION_ID) {
+        localStorage.setItem(composerPreferencesKey(user.id, id), raw)
+      }
+      localStorage.setItem(
+        composerPreferencesKey(user.id, DRAFT_SESSION_ID),
+        raw
+      )
+    } catch {
+      toast.warning("无法保存会话偏好，刷新后可能丢失本次选择")
+    }
+  }
+
+  /** 合并当前会话的最新记录，避免切换模型时覆盖另一标签页刚撤回的权限。 */
+  function updateComposerPreferences(id: string, changes: ComposerPreferences) {
+    const saved =
+      user && id !== DRAFT_SESSION_ID
+        ? loadComposerPreferences(composerPreferencesKey(user.id, id))
+        : undefined
+    const value = { ...composerPreferences, ...saved, ...changes }
+    dispatch({ type: "preferences", id, value })
+    rememberComposerPreferences(value, id)
+  }
+
+  /** 新建时复制当前输入设置，打开历史会话时只读取它自己的记录。 */
   function openSession(
     record: SessionSummary,
     source: "created" | "opened" = "opened"
   ) {
+    let preferences: ComposerPreferences | undefined
+    if (source === "created") {
+      preferences = composerPreferences
+      rememberComposerPreferences(preferences, record.id)
+    } else if (user) {
+      preferences = loadComposerPreferences(
+        composerPreferencesKey(user.id, record.id)
+      )
+    }
     dispatch({
       type: "create",
       session: {
-        ...createSession(record.id),
+        ...createSession(record.id, preferences),
         title: record.title,
         saved: source,
         workspaceId: record.workspaceId,
@@ -410,6 +503,10 @@ const useWorkspaceState = () => {
     live,
     activeRun,
     dispatch,
+    selectedModel,
+    composerPreferences,
+    rememberComposerPreferences,
+    updateComposerPreferences,
     newSession,
     openSession,
     creating,

@@ -5,20 +5,37 @@ services:
       - "8080:8080"
     volumes:
       - ${LOGS_PATH:-app_logs}:/app/apps/api/logs
+      - ${SUB_APP_HOST_ROOT:?Set the sub-app directory on the Docker host}:/app/apps/api/data/sub-apps
+      - deployer_control:/run/omw-deployer:ro
+      - ${SYSTEM_APP_ROOT:-system_bundles}:/run/omw-system:ro
     environment:
       DATABASE_URL: "${DATABASE_URL:?Set external DATABASE_URL in the deployment env file}"
       REDIS_ADDR: "${REDIS_ADDR:?Set external REDIS_ADDR in the deployment env file}"
       REDIS_PASSWORD: "${REDIS_PASSWORD:-}"
       COOKIE_SECURE: "${COOKIE_SECURE:-true}"
+      SYSTEM_APP_ROOT: /run/omw-system
+      SUB_APP_CATALOG_URL: "${SUB_APP_CATALOG_URL:-}"
+      SUB_APP_CONTROL_HOST: omw-control
+      SUB_APP_TRAEFIK_HOST: omw-traefik
+      SUB_APP_ROUTE_DIR: /app/apps/api/data/sub-apps/traefik
+      DEPLOYER_SOCKET: /run/omw-deployer/deployer.sock
+      SANDBOX_ENABLED: "true"
+      SUB_APP_DOMAIN: "${SUB_APP_DOMAIN:-}"
+      WORKBENCH_ORIGIN: "${WORKBENCH_ORIGIN:-}"
+      SUB_APP_IMAGE_REPOSITORIES: "${SUB_APP_IMAGE_REPOSITORIES:-}"
       WORKSPACE_STORAGE_URL: http://workspace-storage:19080
       WORKSPACE_STORAGE_TOKEN: "${WORKSPACE_STORAGE_TOKEN:?Missing workspace storage token}"
-      SANDBOX_PROXY_URL: http://docker-socket-proxy:2375
-      SANDBOX_IMAGE: "${WORKBENCH_IMAGE:-ghcr.io/wzh-devin/oh-my-workbench:latest}-sandbox"
-      SANDBOX_NETWORK: "${OMW_SANDBOX_NETWORK:-omw-production-sandbox}"
-      OMW_HOME_HOST: "${OMW_HOME_HOST:?Set the agent home directory on the Docker host}"
       AGENT_HOME_TOKEN: "${AGENT_HOME_TOKEN:?Missing agent home token}"
-    depends_on: [workspace-storage, docker-socket-proxy]
-    networks: [default, agent-storage, agent-control, agent-sandbox]
+    depends_on:
+      workspace-storage: {condition: service_started}
+      deployer: {condition: service_healthy}
+      traefik: {condition: service_started}
+    networks:
+      default: {}
+      agent-storage: {}
+      agent-sandbox: {}
+      app-ingress:
+        aliases: [omw-control]
     read_only: true
     tmpfs:
       - /tmp:size=1g,mode=1777,noexec,nosuid
@@ -36,6 +53,28 @@ services:
         max-size: "10m"
         max-file: "3"
 
+  traefik:
+    image: traefik@sha256:31267173a15b4944e797a76ffd9c419707c8d8b32fe5b610f80cd0cfa05f372d
+    networks:
+      app-ingress:
+        aliases: [omw-traefik]
+      app-storage: {}
+      app-egress: {}
+    volumes:
+      - ./traefik.sh:/traefik.sh:ro
+      - ${SUB_APP_HOST_ROOT:?}/traefik:/routes:ro
+    environment:
+      SUB_APP_TCP_PORTS: "${SUB_APP_TCP_PORTS:-5432 443 993}"
+    entrypoint: ["/bin/sh", "/traefik.sh"]
+    user: "1001:1001"
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    mem_limit: 256m
+    cpus: 0.5
+    pids_limit: 64
+    restart: unless-stopped
+
   workspace-storage:
     image: "${WORKBENCH_IMAGE:-ghcr.io/wzh-devin/oh-my-workbench:latest}-storage"
     environment:
@@ -51,30 +90,48 @@ services:
     security_opt: [no-new-privileges:true]
     restart: unless-stopped
 
-  docker-socket-proxy:
-    image: tecnativa/docker-socket-proxy@sha256:2f1c79c16e1fb537eefaa200fb0a849a2c0356b73222f94cde252fa9de8dcfc4
+  deployer:
+    image: "${WORKBENCH_IMAGE:-ghcr.io/wzh-devin/oh-my-workbench:latest}"
+    user: "0:0"
+    network_mode: none
+    entrypoint: ["/bin/sh", "-ec", "chmod 700 /control /state && exec /usr/local/bin/deployer -root /state -listen /control/deployer.sock -api-uid 1001"]
     environment:
-      CONTAINERS: "1"
-      POST: "1"
-      ALLOW_START: "1"
-      ALLOW_STOP: "1"
-      ALLOW_RESTARTS: "0"
+      SANDBOX_IMAGE: "${WORKBENCH_IMAGE:-ghcr.io/wzh-devin/oh-my-workbench:latest}-sandbox-workspace"
+      SANDBOX_PRESET_IMAGES: >-
+        ${WORKBENCH_IMAGE:-ghcr.io/wzh-devin/oh-my-workbench:latest}-sandbox
+        ${WORKBENCH_IMAGE:-ghcr.io/wzh-devin/oh-my-workbench:latest}-sandbox-toolchain
+      SANDBOX_NETWORK: "${OMW_SANDBOX_NETWORK:-omw-production-sandbox}"
+      OMW_HOME_HOST: "${OMW_HOME_HOST:?Set the agent home directory on the Docker host}"
     volumes:
-      - /var/run/docker.sock:/var/run/docker.sock:ro
-    # Keep the Docker API unreachable from containers executing workspace commands.
-    networks: [agent-control]
+      - /var/run/docker.sock:/var/run/docker.sock
+      - deployer_control:/control
+      - ${DEPLOYER_ROOT:-deployer_state}:/state
+      - ${SUB_APP_HOST_ROOT:?}/releases:/state/releases:ro
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "--unix-socket", "/control/deployer.sock", "http://deployer/healthz"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
     read_only: true
-    tmpfs: [/run, /tmp]
+    cap_drop: [ALL]
+    cap_add: [CHOWN, DAC_OVERRIDE]
+    security_opt: [no-new-privileges:true]
     restart: unless-stopped
 
 volumes:
+  deployer_control:
+  deployer_state:
+  system_bundles:
   app_logs:
 
 networks:
+  app-ingress:
+    internal: true
   agent-storage:
     internal: true
-  agent-control:
+  app-storage:
     internal: true
+  app-egress: {}
   agent-sandbox:
     name: "${OMW_SANDBOX_NETWORK:-omw-production-sandbox}"
     internal: true

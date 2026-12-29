@@ -1,5 +1,6 @@
 import type { AgentMessage } from "@mariozechner/pi-agent-core"
 import type { AssistantMessage, Tool } from "@mariozechner/pi-ai"
+import { APP_TOOL } from "@workbench/agent-tools/enums"
 import { estimateTokens } from "./context.ts"
 
 /** Trace / Span 状态枚举；interrupted 只由 Go 在 Run 终结或遗留恢复时收敛写入。 */
@@ -114,25 +115,70 @@ export const noopTracer: RunTracer = {
 const MAX_TRACE_TEXT_CHARS = 64 * 1024
 
 /** 截断过长文本片段，保留首尾上下文供排查使用。 */
-export function truncateTraceText(text: string, limit = MAX_TRACE_TEXT_CHARS): string {
+export function truncateTraceText(
+  text: string,
+  limit = MAX_TRACE_TEXT_CHARS
+): string {
   if (text.length <= limit) return text
   const head = Math.floor(limit * 0.7)
   const tail = limit - head
   return `${text.slice(0, head)}\n... [truncated ${text.length - limit} chars] ...\n${text.slice(-tail)}`
 }
 
-/** 将 Pi 消息数组转换为可落盘的轻量结构：剥离 base64 图片正文，保留多模态元信息。 */
-export function sanitizeTraceMessages(messages: readonly AgentMessage[]): unknown[] {
+/** Keep log search terms and configuration values out of tool events and model traces. */
+export function traceToolArguments(
+  name: string,
+  args: Record<string, unknown>
+) {
+  if (name === APP_TOOL.PUBLISH) return { appId: args?.appId }
+  if (name === APP_TOOL.CREATE)
+    return { template: args?.template, slug: args?.slug }
+  if (name === APP_TOOL.MANAGE)
+    return { appId: args?.appId, operation: args?.operation }
+  if (name !== APP_TOOL.INSPECT) return args
+  return { appId: args?.appId, section: args?.section }
+}
+
+/** Keep image metadata and inspection receipts in traces, excluding image bodies and diagnostic records. */
+export function sanitizeTraceMessages(
+  messages: readonly AgentMessage[]
+): unknown[] {
   return messages.map((msg) => {
     if (!msg || typeof msg !== "object") return msg
     const role = "role" in msg ? msg.role : "unknown"
     const rawContent = "content" in msg ? msg.content : undefined
     let content: unknown
-    if (typeof rawContent === "string") {
+    if (
+      "toolName" in msg &&
+      (msg.toolName === APP_TOOL.INSPECT ||
+        msg.toolName === APP_TOOL.CREATE ||
+        msg.toolName === APP_TOOL.PUBLISH)
+    ) {
+      // Subsequent model calls see the diagnostic body, but their traces must keep the same receipt as the tool span.
+      const details = "details" in msg ? msg.details : undefined
+      content =
+        details && typeof details === "object" && "displayOutput" in details
+          ? details.displayOutput
+          : "[inspection result omitted]"
+    } else if (typeof rawContent === "string") {
       content = truncateTraceText(rawContent)
     } else if (Array.isArray(rawContent)) {
       content = rawContent.map((part) => {
         if (!part || typeof part !== "object") return part
+        if (
+          part.type === "toolCall" &&
+          (part.name === APP_TOOL.INSPECT ||
+            part.name === APP_TOOL.MANAGE ||
+            part.name === APP_TOOL.CREATE ||
+            part.name === APP_TOOL.PUBLISH)
+        ) {
+          return {
+            type: part.type,
+            id: part.id,
+            name: part.name,
+            arguments: traceToolArguments(part.name, part.arguments),
+          }
+        }
         if (part.type === "image") {
           const dataLen = typeof part.data === "string" ? part.data.length : 0
           return {
@@ -145,7 +191,10 @@ export function sanitizeTraceMessages(messages: readonly AgentMessage[]): unknow
           return { type: "text", text: truncateTraceText(part.text) }
         }
         if (part.type === "thinking" && typeof part.thinking === "string") {
-          return { type: "thinking", thinking: truncateTraceText(part.thinking) }
+          return {
+            type: "thinking",
+            thinking: truncateTraceText(part.thinking),
+          }
         }
         return part
       })
@@ -167,7 +216,9 @@ export function sanitizeTraceMessages(messages: readonly AgentMessage[]): unknow
 }
 
 /** 投影发给模型的工具定义列表，去掉执行函数等不可序列化字段。 */
-export function serializeTraceTools(tools: readonly Tool[] | undefined): unknown[] {
+export function serializeTraceTools(
+  tools: readonly Tool[] | undefined
+): unknown[] {
   if (!tools?.length) return []
   return tools.map((tool) => ({
     name: tool.name,

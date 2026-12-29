@@ -10,7 +10,19 @@ type ReasoningCapability struct {
 	DefaultLevel string   `json:"defaultLevel"`
 }
 
+// ModelCapabilities 仅公开列表所需的聊天配置，未声明的能力不作推断。
+type ModelCapabilities struct {
+	Streaming        *bool `json:"streaming,omitempty"`
+	Reasoning        *bool `json:"reasoning,omitempty"`
+	ParallelTools    *bool `json:"parallelTools,omitempty"`
+	StructuredOutput *bool `json:"structuredOutput,omitempty"`
+	PromptCache      *bool `json:"promptCache,omitempty"`
+	Tools            *bool `json:"tools,omitempty"`
+	Vision           *bool `json:"vision,omitempty"`
+}
+
 type ModelResponse struct {
+	Capabilities   *ModelCapabilities   `json:"capabilities,omitempty"`
 	ID             int64                `json:"id,string"`
 	ProviderID     int64                `json:"providerId,string"`
 	ModelID        string               `json:"modelId"`

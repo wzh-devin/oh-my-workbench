@@ -18,7 +18,7 @@ import (
 	"github.com/devin/oh-my-workbench/api/internal/shared/response"
 )
 
-// CurrentSessionKey 仅在 RequireSession 之后使用；业务租约不持久化原始凭证。
+// CurrentSessionKey 只计算会话摘要以关联请求，授权仍由登录态校验负责。
 func CurrentSessionKey(c *gin.Context) string {
 	digest := sha256.Sum256([]byte(requestToken(c)))
 	return hex.EncodeToString(digest[:])
@@ -39,13 +39,14 @@ func readCredentials(c *gin.Context) (auth_req.CredentialsRequest, bool) {
 	return req, true
 }
 
+// authError translates login and credential failures into the account API envelope.
 func authError(c *gin.Context, err error) {
 	switch {
 	case errors.Is(err, auth_domain.ErrCredentials), errors.Is(err, auth_domain.ErrUnauthorized):
 		response.Fail(c, http.StatusUnauthorized, err.Error())
-	case errors.Is(err, auth_domain.ErrCurrentPassword), errors.Is(err, auth_domain.ErrPasswordInput), errors.Is(err, auth_domain.ErrPasswordUnchanged):
+	case errors.Is(err, auth_domain.ErrSSOUnavailable), errors.Is(err, auth_domain.ErrInput), errors.Is(err, auth_domain.ErrPasskeyVerification), errors.Is(err, auth_domain.ErrPasskeyExpired), errors.Is(err, auth_domain.ErrPasskeyMissing), errors.Is(err, auth_domain.ErrCurrentPassword), errors.Is(err, auth_domain.ErrPasswordInput), errors.Is(err, auth_domain.ErrPasswordUnchanged):
 		response.Fail(c, http.StatusBadRequest, err.Error())
-	case errors.Is(err, auth_domain.ErrInitialized), errors.Is(err, auth_domain.ErrUsername), errors.Is(err, auth_domain.ErrPasswordConflict):
+	case errors.Is(err, auth_domain.ErrPasskeyChanged), errors.Is(err, auth_domain.ErrInitialized), errors.Is(err, auth_domain.ErrUsername), errors.Is(err, auth_domain.ErrPasswordConflict):
 		response.Fail(c, http.StatusConflict, err.Error())
 	case errors.Is(err, auth_domain.ErrRateLimited):
 		c.Header("Retry-After", "60")
@@ -58,9 +59,10 @@ func authError(c *gin.Context, err error) {
 	}
 }
 
+// setCookie confines the workbench session to the API on the current host.
 func (h Router) setCookie(c *gin.Context, value string, maxAge int) {
 	c.SetSameSite(http.SameSiteLaxMode)
-	c.SetCookie(cookieName, value, maxAge, "/api", "", config.Get().CookieSecure, true)
+	c.SetCookie(auth_domain.SessionCookie, value, maxAge, "/api", "", config.Get().CookieSecure, true)
 }
 
 func (h Router) Login(c *gin.Context) {
@@ -89,17 +91,19 @@ func (h Router) InitSystemAdmin(c *gin.Context) {
 	response.Success(c, nil)
 }
 
+// Status reports initialization and configured third-party sign-in methods.
 func (h Router) Status(c *gin.Context) {
 	initialized, err := h.service.Initialized(c.Request.Context())
 	if err != nil {
 		authError(c, err)
 		return
 	}
-	response.Success(c, auth_resp.InitializationStatusResponse{Initialized: initialized})
+	response.Success(c, auth_resp.InitializationStatusResponse{Initialized: initialized, Providers: h.service.EnabledProviders()})
 }
 
+// requestToken prefers the host session cookie over an explicit bearer token.
 func requestToken(c *gin.Context) string {
-	if value, err := c.Cookie(cookieName); err == nil && value != "" {
+	if value, err := c.Cookie(auth_domain.SessionCookie); err == nil && value != "" {
 		return value
 	}
 	header := strings.Fields(c.GetHeader("Authorization"))
@@ -120,7 +124,15 @@ func (h Router) RequireSession(c *gin.Context) {
 	c.Next()
 }
 
-func (h Router) Me(c *gin.Context) { response.Success(c, c.MustGet("auth.session")) }
+// Me returns the verified session independently of the application catalog.
+func (h Router) Me(c *gin.Context) {
+	session, err := h.service.Me(c.Request.Context(), c.MustGet("auth.session").(auth_resp.SessionResponse))
+	if err != nil {
+		authError(c, err)
+		return
+	}
+	response.Success(c, session)
+}
 
 func (h Router) Logout(c *gin.Context) {
 	if err := h.service.Logout(c.Request.Context(), requestToken(c)); err != nil {
@@ -129,4 +141,21 @@ func (h Router) Logout(c *gin.Context) {
 	}
 	h.setCookie(c, "", -1)
 	response.Success(c, nil)
+}
+
+// SaveProfile updates the signed-in user's profile and returns its normalized representation.
+func (h Router) SaveProfile(c *gin.Context) {
+	c.Request.Body = http.MaxBytesReader(c.Writer, c.Request.Body, 192<<10)
+	var input auth_req.ProfileRequest
+	if c.ShouldBindJSON(&input) != nil {
+		response.Fail(c, http.StatusBadRequest, "请检查个人资料和头像格式")
+		return
+	}
+	session := c.MustGet("auth.session").(auth_resp.SessionResponse)
+	user, err := h.service.SaveProfile(c.Request.Context(), session.User, input)
+	if err != nil {
+		authError(c, err)
+		return
+	}
+	response.Success(c, user)
 }

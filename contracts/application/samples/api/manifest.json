@@ -1,0 +1,5 @@
+{
+  "schemaVersion": 1,
+  "name": "报表服务",
+  "components": {"api": {"type": "container", "image": "registry.example.com/apps/report:1.0", "port": 8127, "healthCheckPath": "/ready"}}
+}

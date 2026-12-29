@@ -1,16 +1,9 @@
 import { z } from "zod"
 
-export const PROXY_SERVICES = [
-  { value: "qq", label: "QQ 邮箱" },
-  { value: "gmail", label: "Gmail" },
-  { value: "push", label: "系统通知" },
-  { value: "storage", label: "对象存储" },
-  { value: "converter", label: "文件转换" },
-  { value: "plugins", label: "插件市场" },
-] as const
+export const PROXY_SERVICES = [{ value: "plugins", label: "插件市场" }] as const
 
 const proxySettingSchema = z.object({
-  service: z.enum(["qq", "gmail", "push", "storage", "converter", "plugins"]),
+  service: z.literal("plugins"),
   configured: z.boolean(),
   address: z.string().max(2048),
   version: z.number().int().nonnegative(),

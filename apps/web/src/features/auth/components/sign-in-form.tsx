@@ -1,6 +1,6 @@
 "use client"
 
-import { useEffect } from "react"
+import { useEffect, useState } from "react"
 import { zodResolver } from "@hookform/resolvers/zod"
 import { useForm } from "react-hook-form"
 
@@ -16,7 +16,14 @@ import {
 import { Input } from "@/components/ui/input"
 import { Separator } from "@/components/ui/separator"
 import { useAuth } from "../hooks/auth-context"
-import { AUTH_PROVIDERS } from "../model/data"
+import { authApi } from "../api/auth-api"
+import {
+  AUTH_PROVIDERS,
+  type SSOProvider,
+  SSO_RESULT,
+  SSO_MESSAGE,
+  isSSOResult,
+} from "../model/data"
 import {
   signInDefaultValues,
   signInSchema,
@@ -25,9 +32,15 @@ import {
 
 /** 用户名密码认证失败时保留输入，成功后的导航由共享会话状态驱动。 */
 export function SignInForm({
+  from,
+  result,
+  providers,
   username = "",
   disabled = false,
 }: {
+  from: string
+  result: string | null
+  providers: SSOProvider[]
   username?: string
   disabled?: boolean
 }) {
@@ -37,7 +50,28 @@ export function SignInForm({
     defaultValues: signInDefaultValues,
   })
   const { errors, isSubmitting } = form.formState
-  const busy = disabled || isSubmitting
+  const [authorizing, setAuthorizing] = useState(false)
+  const busy = disabled || isSubmitting || authorizing
+  const [feedback, setFeedback] = useState(
+    isSSOResult(result) && result !== SSO_RESULT.BOUND
+      ? SSO_MESSAGE[result]
+      : ""
+  )
+
+  /** 只有服务端已配置的登录方式可以开始授权。 */
+  async function startSSO(provider: SSOProvider) {
+    setAuthorizing(true)
+    form.clearErrors("root")
+    setFeedback("")
+    try {
+      const { url } = await authApi.startSSO(provider, from)
+      window.location.assign(url)
+    } catch (error) {
+      setFeedback(error instanceof Error ? error.message : "授权失败，请重试")
+    } finally {
+      setAuthorizing(false)
+    }
+  }
   useEffect(() => {
     form.setValue("username", username)
     if (username) form.setFocus("password")
@@ -45,6 +79,7 @@ export function SignInForm({
 
   /** 会话确认前不离开表单，避免服务失败时丢失重试入口。 */
   const signIn = async (values: SignInValues) => {
+    setFeedback("")
     form.clearErrors("root")
     try {
       await auth.login(values)
@@ -116,9 +151,11 @@ export function SignInForm({
                 />
               )}
             </Field>
-            {errors.root && (
+            {!disabled && (errors.root || feedback) && (
               <Alert variant="destructive">
-                <AlertDescription>{errors.root.message}</AlertDescription>
+                <AlertDescription>
+                  {errors.root?.message || feedback}
+                </AlertDescription>
               </Alert>
             )}
             <Button type="submit" className="w-full" disabled={busy}>
@@ -138,8 +175,13 @@ export function SignInForm({
               type="button"
               variant="outline"
               className="w-full"
-              disabled
-              title="暂不可用"
+              disabled={busy || !providers.includes(provider.id)}
+              onClick={() => void startSSO(provider.id)}
+              title={
+                providers.includes(provider.id)
+                  ? undefined
+                  : "工作台尚未配置此登录方式"
+              }
             >
               {provider.logo}
               {provider.label}

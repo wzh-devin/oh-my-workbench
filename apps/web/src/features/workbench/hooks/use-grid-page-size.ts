@@ -1,7 +1,7 @@
 import { useLayoutEffect, useRef, type RefObject } from "react"
 import type { PaginationState } from "@tanstack/react-table"
 
-/** 按实际表头、行高和页脚测量可见行数；用户手选后停止自适应。 */
+/** 根据表格内容区与行高计算可见行数，手选后停止自适应。 */
 export function useGridPageSize(
   container: RefObject<HTMLDivElement | null>,
   onAutoSize: (size: number) => void,
@@ -16,6 +16,7 @@ export function useGridPageSize(
   useLayoutEffect(() => {
     const element = container.current
     if (!element) return
+    /** 只用真实数据行计算当前布局可容纳的条数。 */
     const measure = () => {
       // 骨架行高度不同，不能用它反推条数，否则会在两种行高间反复请求。
       if (manual.current || loading) return
@@ -31,14 +32,14 @@ export function useGridPageSize(
         return
       const rowCount = body.querySelectorAll("tr:has(td)").length
       const bodyRect = body.getBoundingClientRect()
-      const cardRect = element.getBoundingClientRect()
+      const gridRect = element.getBoundingClientRect()
       const parentRect = parent.getBoundingClientRect()
       const paddingBottom =
         Number.parseFloat(getComputedStyle(parent).paddingBottom) || 0
       const bottom =
         Math.min(window.innerHeight, parentRect.bottom) - paddingBottom
       // 直接扣除实测的表头、滚动条、间距和分页栏，避免固定预留高度少算一行。
-      const content = element.querySelector('[data-slot="card-content"]')
+      const content = element.querySelector("[data-grid-content]")
       const contentRect = content?.getBoundingClientRect()
       const scrollbar = element.querySelector(
         '[data-slot="data-grid-scrollbar"][data-orientation="horizontal"]'
@@ -46,15 +47,15 @@ export function useGridPageSize(
       // 撑满面板时排除内容区留白，只扣除工具栏、表头和滚动条。
       const chromeHeight =
         fillHeight && contentRect
-          ? cardRect.height -
+          ? gridRect.height -
             contentRect.height +
             bodyRect.top -
             contentRect.top +
             (scrollbar?.getBoundingClientRect().height ?? 0)
-          : cardRect.height - bodyRect.height
+          : gridRect.height - bodyRect.height
       // tbody 最后一行没有底边框，补回共享边框后再取平均，短尾页也保持同一行高。
       const rowHeight = rowCount > 0 ? (bodyRect.height + 1) / rowCount : 0
-      const available = bottom - cardRect.top - chromeHeight
+      const available = bottom - gridRect.top - chromeHeight
       // 折叠边框共享一条像素，不应因此少算最后一行。
       if (rowHeight > 0 && available > 0)
         update.current(

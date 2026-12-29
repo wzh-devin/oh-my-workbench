@@ -3,22 +3,16 @@ import { Outlet } from "react-router"
 
 import { TopProgressBar } from "@/components/navigation/top-progress-bar"
 import { ThemeProvider } from "@/components/theme/theme-provider"
-import { TodoSession } from "@/features/todos/hooks/session"
-import { MailSession } from "@/features/mail/hooks/session"
-import { AssetSession } from "@/features/assets/hooks/session"
-import { disableMailPush } from "@/features/mail/model/push"
 import { AuthProvider } from "@/features/auth/hooks/auth-context"
 import { Toaster } from "@/components/ui/sonner"
 
+/** 挂载平台级 Provider，并在认证后同步业务会话。 */
 export function AppProviders() {
   return (
     <ThemeProvider>
       <MotionConfig reducedMotion="user">
         <TopProgressBar />
-        <AuthProvider onBeforeLogout={disableMailPush}>
-          <TodoSession />
-          <MailSession />
-          <AssetSession />
+        <AuthProvider>
           <Outlet />
         </AuthProvider>
         <Toaster

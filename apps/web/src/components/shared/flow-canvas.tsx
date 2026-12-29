@@ -1,10 +1,8 @@
 "use client"
 
 /**
- * The React Flow canvas both editors draw on: the kit's tokens mapped onto the
- * engine's variables, one fit, and a flow that fades in once it is measured.
- * Shared by the Workflow Editor and the AI Agent Builder, so the two cannot
- * drift. The engine's stylesheet is imported once, in the root layout.
+ * The React Flow canvas maps theme tokens to the engine's variables and
+ * fades in after measurement. The root layout imports the engine stylesheet.
  */
 import { useEffect, useState } from "react"
 

@@ -1,7 +1,7 @@
 import type {
   FilterNode,
   FilterQuery,
-} from "@/components/reui/filters/filters-types"
+} from "@workbench/rules-react/types"
 
 export const EQUALITY_OPERATORS = [
   { value: "is", label: "是", inverse: "is_not" },

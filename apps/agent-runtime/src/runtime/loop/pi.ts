@@ -41,7 +41,11 @@ import {
   composeSystemPrompt,
   summaryBlock,
 } from "../../prompt/index.ts"
-import { Agent, type AgentMessage, type ThinkingLevel } from "@mariozechner/pi-agent-core"
+import {
+  Agent,
+  type AgentMessage,
+  type ThinkingLevel,
+} from "@mariozechner/pi-agent-core"
 import { APP_FAILURE, APP_RECEIPT_STATUS } from "@workbench/agent-tools/enums"
 import {
   APP_TOOL,
@@ -59,6 +63,7 @@ import {
 import {
   generationAttrs,
   sanitizeTraceMessages,
+  traceToolArguments,
   serializeTraceTools,
   SPAN_STATUS,
   TOOL_OUTCOME,
@@ -267,16 +272,21 @@ function resolvePiModel(input: RunInput) {
     !Array.isArray(config.modalities)
       ? (config.modalities as Record<string, unknown>)
       : {}
-  // 优先采用已通过「图片识别」能力测试的事实；未显式禁用视觉的模型保持默认放行原生多模态图片输入。
-  const visionVerified = snapshot.checks.includes("vision")
-  const explicitlyNoImage =
-    !visionVerified &&
-    (capabilities.vision === false ||
-      capabilities.image === false ||
-      (Array.isArray(modalities.input) &&
-        modalities.input.length > 0 &&
-        !modalities.input.includes("image")))
-  const supportsImage = visionVerified || !explicitlyNoImage
+  // 旧模型没有显式配置时，保留原先对原生图片输入、工作区图片工具和应用工具的不同默认值。
+  const vision =
+    typeof capabilities.vision === "boolean" ? capabilities.vision : undefined
+  const imageTools = vision ?? snapshot.checks.includes("vision")
+  const supportsImage =
+    vision ??
+    (imageTools ||
+      (capabilities.image !== false &&
+        (!Array.isArray(modalities.input) ||
+          !modalities.input.length ||
+          modalities.input.includes("image"))))
+  const supportsTools =
+    typeof capabilities.tools === "boolean"
+      ? capabilities.tools
+      : snapshot.checks.includes("tools")
 
   // 显式构造 Model 对象，不读取 Pi 底层自带的模型目录。
   const model: Model<Api> = {
@@ -308,11 +318,14 @@ function resolvePiModel(input: RunInput) {
     onPayload,
     thinkingLevel,
     supportsImage,
-    visionVerified,
+    imageTools,
+    supportsTools,
+    workspaceTools: capabilities.tools !== false,
+    streaming: capabilities.streaming !== false,
   }
 }
 
-/** 使用 Pi Agent 执行单次对话循环，将流式增量与用量映射为标准 RunPayload。 */
+/** 使用本轮应用目录、平台查询工具和会话权限执行 Pi 对话循环，输出标准 RunPayload。 */
 export const executePiLoop: RunLoopExecutor = async (input, signal, emit) => {
   const {
     model,
@@ -321,23 +334,25 @@ export const executePiLoop: RunLoopExecutor = async (input, signal, emit) => {
     onPayload,
     thinkingLevel,
     supportsImage,
-    visionVerified,
+    imageTools,
+    supportsTools,
+    workspaceTools,
+    streaming,
   } = resolvePiModel(input)
-  const tools = input.workspace
-    ? createWorkspaceTools(
-        {
-          ...input.workspace,
-          sessionId: input.sessionId,
-          runId: input.runId,
-          runSignal: signal,
-          // Workspace image tools are advertised only after this model passed its vision probe.
-          supportsImages: visionVerified,
-        },
-        input.planMode
-      )
-    : []
-  // A tools-capable conversation always has exactly the same two app schemas, even before its first mention.
-  const supportsTools = input.model.checks.includes("tools")
+  const tools =
+    input.workspace && workspaceTools
+      ? createWorkspaceTools(
+          {
+            ...input.workspace,
+            sessionId: input.sessionId,
+            runId: input.runId,
+            runSignal: signal,
+            supportsImages: imageTools,
+          },
+          input.planMode
+        )
+      : []
+  // Keep the two business tool schemas stable. Platform reads are bound separately for this run.
   const apps = supportsTools ? createAppTools(input.apps) : undefined
   // Skills and MCP servers have their own tools; each is offered only when something is installed or granted.
   const skills =
@@ -345,7 +360,53 @@ export const executePiLoop: RunLoopExecutor = async (input, signal, emit) => {
   const mcp = supportsTools && input.mcp ? createMcpTools(input.mcp) : undefined
   const approvedSteps = input.planMode ? [] : (input.planSteps ?? [])
   const workspaceNames = new Set(tools.map((tool) => tool.name))
-  if (approvedSteps.length > 0) {
+  let awaitingPublication = input.awaitAppPublication
+  // Platform tools are independent of workspace discovery. Plans can only inspect.
+  for (const [name, label, platform] of [
+    [APP_TOOL.INSPECT, "查询应用运行信息", input.appInspection],
+    [
+      APP_TOOL.CREATE,
+      "创建应用",
+      input.planMode || !workspaceNames.size ? undefined : input.appCreation,
+    ],
+    [
+      APP_TOOL.PUBLISH,
+      "发布工作区应用",
+      input.planMode || !workspaceNames.size ? undefined : input.appPublication,
+    ],
+    [
+      APP_TOOL.MANAGE,
+      "管理应用",
+      input.planMode ? undefined : input.appManagement,
+    ],
+    [WORKSPACE_TOOL_NAME.LOAD_SANDBOX, "查看沙箱环境", input.sandboxInventory],
+  ] as const) {
+    if (!supportsTools || !platform) continue
+    tools.push({
+      name,
+      label,
+      description: platform.description,
+      parameters: JSON.parse(platform.parametersJson),
+      executionMode: "sequential",
+      /** Return platform data to the model and only a short receipt to the timeline. */
+      async execute(id, args, signal) {
+        const { modelData, receipt } = await platform.invoke(
+          id,
+          platform.appMode,
+          JSON.stringify(args),
+          signal
+        )
+        // Scaffolding opens workspace tools. Only a committed publication grants app management.
+        if (name === APP_TOOL.CREATE) workspaceReady = true
+        if (name === APP_TOOL.PUBLISH) awaitingPublication = false
+        return {
+          content: [{ type: "text", text: modelData }],
+          details: { displayOutput: receipt },
+        }
+      },
+    })
+  }
+  if (workspaceTools && approvedSteps.length > 0) {
     tools.push(
       updatePlan(approvedSteps, async ({ step, status }) => {
         // update_plan has no tool span of its own, so each reported step hangs under the model turn that reported it.
@@ -378,9 +439,12 @@ export const executePiLoop: RunLoopExecutor = async (input, signal, emit) => {
     )
   }
   const promptModes = {
-    appTools: Boolean(apps),
+    appTools: Boolean(
+      apps || input.appCreation || input.appPublication || input.appInspection
+    ),
+    appDirectory: input.appDirectory,
     planMode: Boolean(input.planMode),
-    hasPlanProgressTool: approvedSteps.length > 0,
+    hasPlanProgressTool: workspaceTools && approvedSteps.length > 0,
     skills: skills
       ? (input.skills?.skills ?? []).map((skill) => ({
           id: skill.skillId,
@@ -499,7 +563,10 @@ export const executePiLoop: RunLoopExecutor = async (input, signal, emit) => {
               thresholdTokens: report.thresholdTokens,
               beforeTokens: report.beforeTokens,
               afterTokens: report.afterTokens,
-              savedTokens: Math.max(0, report.beforeTokens - report.afterTokens),
+              savedTokens: Math.max(
+                0,
+                report.beforeTokens - report.afterTokens
+              ),
               level: TRACE_LEVEL.DEFAULT,
             }
           : {
@@ -837,7 +904,8 @@ export const executePiLoop: RunLoopExecutor = async (input, signal, emit) => {
       checkpointSummarySeq: compactor.checkpoint.summarySeq,
       lastContextTokens: input.lastContextTokens ?? 0,
       historyTruncated: Boolean(input.historyTruncated),
-      estimatedPromptTokens: estimateTokens(systemPrompt) + estimateTokens(prompt),
+      estimatedPromptTokens:
+        estimateTokens(systemPrompt) + estimateTokens(prompt),
     },
     systemPrompt,
     toolSchemas: serializeTraceTools(tools),
@@ -930,6 +998,11 @@ export const executePiLoop: RunLoopExecutor = async (input, signal, emit) => {
       modelRequestIndex++
       apps?.beginRequest()
       const visible = context.tools?.filter(({ name }) => {
+        if (
+          awaitingPublication &&
+          (name === APP_TOOL.INSPECT || name === APP_TOOL.MANAGE)
+        )
+          return false
         if (name === WORKSPACE_TOOL_NAME.DISCOVER) return !workspaceReady
         return !workspaceNames.has(name) || workspaceReady
       })
@@ -1039,7 +1112,7 @@ export const executePiLoop: RunLoopExecutor = async (input, signal, emit) => {
       ) {
         activeLlmSpan.firstTokenAtUnixMs = Date.now()
       }
-      if (update.type === "text_delta" && update.delta) {
+      if (streaming && update.type === "text_delta" && update.delta) {
         await emit({
           type: RUN_EVENT_TYPE.TEXT_DELTA,
           partIndex: update.contentIndex,
@@ -1070,6 +1143,18 @@ export const executePiLoop: RunLoopExecutor = async (input, signal, emit) => {
     }
     if (event.type === "message_end" && event.message.role === "assistant") {
       final = event.message
+      // 上游仍按协议消费事件，关闭流式输出时每段文本仅在消息完成后发送一次。
+      if (!streaming) {
+        for (const [partIndex, block] of final.content.entries()) {
+          if (block.type === "text" && block.text) {
+            await emit({
+              type: RUN_EVENT_TYPE.TEXT_DELTA,
+              partIndex,
+              text: block.text,
+            })
+          }
+        }
+      }
       compactor.observe(final)
       if (activeLlmSpan) {
         const llm = activeLlmSpan
@@ -1098,7 +1183,7 @@ export const executePiLoop: RunLoopExecutor = async (input, signal, emit) => {
           .map((block) => ({
             id: block.id,
             name: block.name,
-            arguments: block.arguments,
+            arguments: traceToolArguments(block.name, block.arguments),
           }))
         const status =
           final.stopReason === "error"
@@ -1177,7 +1262,14 @@ export const executePiLoop: RunLoopExecutor = async (input, signal, emit) => {
       // Pi publishes start before validation. Only known identifiers may enter SSE, never raw business arguments.
       let toolName = event.toolName
       let argsJson: string
-      if (toolName === APP_TOOL.LOAD) {
+      if (
+        toolName === APP_TOOL.INSPECT ||
+        toolName === APP_TOOL.MANAGE ||
+        toolName === APP_TOOL.CREATE ||
+        toolName === APP_TOOL.PUBLISH
+      ) {
+        argsJson = JSON.stringify(traceToolArguments(toolName, event.args))
+      } else if (toolName === APP_TOOL.LOAD) {
         argsJson = JSON.stringify({
           appMode: APP_TOOL.LOAD_MODE,
           ...apps?.loadArgs(event.args),
@@ -1207,18 +1299,24 @@ export const executePiLoop: RunLoopExecutor = async (input, signal, emit) => {
       } else {
         argsJson = actionTool ? "{}" : JSON.stringify(event.args ?? {})
       }
-      const category = appTool
-        ? "app"
-        : skillTool
-          ? "skill"
-          : mcpTool
-            ? "mcp"
-            : event.toolName === WORKSPACE_TOOL_NAME.RUN_COMMAND
-              ? "sandbox"
-              : workspaceNames.has(event.toolName) ||
-                  event.toolName === WORKSPACE_TOOL_NAME.DISCOVER
-                ? "workspace"
-                : "tool"
+      const category =
+        appTool ||
+        event.toolName === APP_TOOL.INSPECT ||
+        event.toolName === APP_TOOL.CREATE ||
+        event.toolName === APP_TOOL.PUBLISH ||
+        event.toolName === APP_TOOL.MANAGE
+          ? "app"
+          : skillTool
+            ? "skill"
+            : mcpTool
+              ? "mcp"
+              : event.toolName === WORKSPACE_TOOL_NAME.RUN_COMMAND ||
+                  event.toolName === WORKSPACE_TOOL_NAME.LOAD_SANDBOX
+                ? "sandbox"
+                : workspaceNames.has(event.toolName) ||
+                    event.toolName === WORKSPACE_TOOL_NAME.DISCOVER
+                  ? "workspace"
+                  : "tool"
       const toolSpanId = `tool:${event.toolCallId}`
       const toolStartedAt = Date.now()
       const argsStartedAt = preparingWrites.get(event.toolCallId)
@@ -1229,7 +1327,9 @@ export const executePiLoop: RunLoopExecutor = async (input, signal, emit) => {
         toolName,
         category,
         argsJson,
-        ...(argsStartedAt ? { argsStreamMs: toolStartedAt - argsStartedAt } : {}),
+        ...(argsStartedAt
+          ? { argsStreamMs: toolStartedAt - argsStartedAt }
+          : {}),
       })
       emitTrace({
         spanId: toolSpanId,
@@ -1247,7 +1347,9 @@ export const executePiLoop: RunLoopExecutor = async (input, signal, emit) => {
           toolName,
           category,
           phase: "executing",
-          ...(argsStartedAt ? { argsStreamMs: toolStartedAt - argsStartedAt } : {}),
+          ...(argsStartedAt
+            ? { argsStreamMs: toolStartedAt - argsStartedAt }
+            : {}),
         },
       })
       await emit({
@@ -1309,7 +1411,12 @@ export const executePiLoop: RunLoopExecutor = async (input, signal, emit) => {
               hint: apps?.hints.get(event.toolCallId),
             })
           : (event.result?.details?.receipt ?? "")
-        : event.toolName === WORKSPACE_TOOL_NAME.RUN_COMMAND &&
+        : (event.toolName === APP_TOOL.INSPECT ||
+              event.toolName === APP_TOOL.CREATE ||
+              event.toolName === APP_TOOL.PUBLISH ||
+              event.toolName === APP_TOOL.MANAGE ||
+              event.toolName === WORKSPACE_TOOL_NAME.RUN_COMMAND ||
+              event.toolName === WORKSPACE_TOOL_NAME.LOAD_SANDBOX) &&
             typeof event.result?.details?.displayOutput === "string"
           ? event.result.details.displayOutput
           : textParts

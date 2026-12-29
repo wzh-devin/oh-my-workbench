@@ -6,10 +6,12 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
 
+	"github.com/devin/oh-my-workbench/api/internal/deployer/protocol"
 	"github.com/devin/oh-my-workbench/api/internal/platform/sandbox"
 	workbench_storage "github.com/devin/oh-my-workbench/api/internal/platform/workbench-storage"
 	"github.com/devin/oh-my-workbench/api/internal/repository"
@@ -39,26 +41,29 @@ type StorageClient interface {
 	ListTree(ctx context.Context, rootKey, relPath string) ([]workbench_storage.FileEntry, error)
 	ReadFile(ctx context.Context, rootKey, relPath string) (string, error)
 	ReadFileBytes(ctx context.Context, rootKey, relPath string) ([]byte, string, error)
+	CreateFiles(ctx context.Context, rootKey string, files map[string]string) error
 	WriteFile(ctx context.Context, rootKey, relPath, content string) error
 	WriteFileBytes(ctx context.Context, rootKey, relPath string, data []byte) error
 }
 
 // Options 定义工作区服务的外部依赖；Go API 不挂载本地卷，文件面全部走 Storage。
 type Options struct {
-	Store   *repository.Store
-	Storage StorageClient
-	Sandbox sandbox.Provider // 可选；配置后删除工作区时会自动销毁对应活跃沙箱
+	DeployerSocket string
+	Store          *repository.Store
+	Storage        StorageClient
+	Sandbox        sandbox.Provider // 可选；配置后删除工作区时会自动销毁对应活跃沙箱
 }
 
 // Service 编排工作区数据库元数据、独立文件面存储与沙箱释放。
 type Service struct {
+	socket  string
 	store   *repository.Store
 	storage StorageClient
 	sandbox sandbox.Provider
 }
 
 func New(opts Options) *Service {
-	return &Service{
+	return &Service{socket: opts.DeployerSocket,
 		store:   opts.Store,
 		storage: opts.Storage,
 		sandbox: opts.Sandbox,
@@ -118,7 +123,7 @@ func (s *Service) Create(ctx context.Context, name string) (repository.AgentWork
 		RootKey:   rootKey,
 		Status:    StatusReady,
 		Version:   1,
-		Config:    json.RawMessage(`{"schemaVersion":1,"image":"omw-sandbox:base","idleTtlSec":600}`),
+		Config:    json.RawMessage(`{"schemaVersion":1}`),
 		CreatedAt: now,
 		UpdatedAt: now,
 	}
@@ -222,7 +227,7 @@ func (s *Service) Restore(ctx context.Context, id int64, expectedVersion int) (r
 	return record, nil
 }
 
-// Delete 永久删除已归档的工作区：释放沙箱、解除会话绑定、删除数据库记录并清理远端工作区文件；未归档工作区禁止直接删除。
+// Delete permanently removes an archived workspace, its sandbox homes and project files.
 func (s *Service) Delete(ctx context.Context, id int64, expectedVersion int) error {
 	if s.storage == nil {
 		return ErrStorageNotSet
@@ -260,11 +265,16 @@ func (s *Service) Delete(ctx context.Context, id int64, expectedVersion int) err
 		return err
 	}
 
+	// Only a successful version-checked delete authorizes permanent removal of persisted homes.
+	var packageErr error
+	if s.sandbox != nil {
+		_, packageErr = protocol.NewClient[protocol.PackageSpec](s.socket, protocol.Workspace).Do(ctx, protocol.Command[protocol.PackageSpec]{Operation: protocol.PurgePackages, Ref: protocol.Ref{WorkspaceID: strconv.FormatInt(id, 10), RootKey: record.RootKey, Launch: "delete"}})
+	}
 	if err := s.storage.DeleteWorkspace(ctx, record.RootKey); err != nil {
 		slog.Warn("failed to delete workspace storage dir after db delete", "workspace_id", id, "root_key", record.RootKey, "error", err)
-		return err
+		return errors.Join(err, packageErr)
 	}
-	return nil
+	return packageErr
 }
 
 // ListTree 查询指定工作区相对路径下的目录树（全程不启动沙箱）。
@@ -346,3 +356,103 @@ func (s *Service) WriteFileBytes(ctx context.Context, id int64, relPath string, 
 	}
 	return err
 }
+
+// EnvironmentSettings keeps non-secret launch preferences separate from runtime credentials.
+type EnvironmentSettings struct {
+	Profiles    []repository.SandboxProfile `json:"profiles"`
+	Version     int                         `json:"version"`
+	Environment protocol.Environment        `json:"environment"`
+	sandbox.ImageCatalog
+	Active string `json:"active,omitempty"`
+}
+
+var ErrExecutorDisabled = errors.New("当前节点未启用工作区沙箱")
+
+// Environment returns the latest workspace settings without starting any process.
+func (s *Service) Environment(ctx context.Context, id int64) (EnvironmentSettings, error) {
+	var result EnvironmentSettings
+	if s.sandbox == nil {
+		return result, ErrExecutorDisabled
+	}
+	ws, err := s.store.AgentWorkspace.Get(ctx, id)
+	if err != nil {
+		return result, err
+	}
+	if ws.ArchivedAt != nil {
+		return result, ErrWorkspaceNotFound
+	}
+	result.Version = ws.Version
+	result.Environment, err = sandbox.WorkspaceEnvironment(ws.Config)
+	if err != nil {
+		return result, err
+	}
+	if active, ok := s.sandbox.Active(strconv.FormatInt(id, 10)); ok {
+		result.Active = active.ContainerID
+	}
+	result.Profiles, err = s.store.SandboxProfile.List(ctx, true)
+	if err != nil {
+		return result, err
+	}
+	result.ImageCatalog, err = s.sandbox.Images(ctx)
+	return result, err
+}
+
+// SaveEnvironment commits preferences with optimistic concurrency before any requested instance shutdown.
+func (s *Service) SaveEnvironment(ctx context.Context, id int64, version int, env protocol.Environment, stop string) error {
+	if s.sandbox == nil {
+		return ErrExecutorDisabled
+	}
+	if err := env.Validate(); err != nil {
+		return err
+	}
+	if env.Image != "" {
+		catalog, err := s.sandbox.Images(ctx)
+		if err != nil {
+			return err
+		}
+		if !slices.Contains(catalog.Images, env.Image) {
+			return protocol.ErrEnvironment
+		}
+	}
+	ws, err := s.store.AgentWorkspace.Get(ctx, id)
+	if err != nil {
+		return err
+	}
+	if ws.ArchivedAt != nil {
+		return ErrWorkspaceNotFound
+	}
+	fields := map[string]json.RawMessage{}
+	if err := json.Unmarshal(ws.Config, &fields); err != nil {
+		return err
+	}
+	if fields == nil {
+		return errors.New("invalid workspace configuration")
+	}
+	fields["environment"], err = json.Marshal(env)
+	if err != nil {
+		return err
+	}
+	ws.Config, err = json.Marshal(fields)
+	if err != nil {
+		return err
+	}
+	ws.UpdatedAt = time.Now().UTC()
+	ok, err := s.store.AgentWorkspace.Update(ctx, ws, version)
+	if err != nil {
+		return err
+	}
+	if !ok {
+		return ErrVersionConflict
+	}
+	if stop != "" {
+		cleanup, cancel := context.WithTimeout(context.WithoutCancel(ctx), 15*time.Second)
+		defer cancel()
+		if err := s.sandbox.ReleaseInstance(cleanup, strconv.FormatInt(id, 10), stop); err != nil {
+			slog.Error("workspace environment saved but instance retirement failed", "workspace", id, "error", err)
+			return ErrStopFailed
+		}
+	}
+	return nil
+}
+
+var ErrStopFailed = errors.New("配置已保存，原实例未能停止。请重新加载并检查实例状态")

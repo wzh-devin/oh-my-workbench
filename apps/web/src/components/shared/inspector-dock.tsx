@@ -2,8 +2,8 @@
 
 /**
  * The editors' inspector: a dock in the row beside the canvas, and a sheet
- * where that row is too narrow for both. Shared by the Workflow Editor and
- * the AI Agent Builder, so the two cannot drift.
+ * where that row is too narrow for both. Record views can opt into the
+ * resizable SidePanel.
  *
  * The dock is the mirror of the shell's secondary panel: the same width
  * transition opens and closes it, and the canvas gives up the room instead of
@@ -13,6 +13,7 @@ import {
   useCallback,
   useEffect,
   useLayoutEffect,
+  useRef,
   useState,
   useSyncExternalStore,
   type ReactNode,
@@ -26,6 +27,7 @@ import {
   SheetHeader,
   SheetTitle,
 } from "@/components/ui/sheet"
+import { SidePanel } from "./side-panel"
 
 // Below lg the panel rides an overlay sheet; at lg+ it is an in-flow dock.
 // A 340px panel beside a canvas needs about 1024px before both read well.
@@ -56,6 +58,7 @@ function useIsBelowLg() {
 // instead. Measured on the row, not on the canvas: the canvas narrows as the
 // dock opens, and a mode chosen from it would flip in the middle of opening.
 const DOCK_MIN_ROW = 768
+const DETAIL_MIN_WIDTH = 320
 
 /** How long the dock waits for a canvas that does not report ready. */
 const READY_TIMEOUT_MS = 600
@@ -143,11 +146,18 @@ type InspectorDockProps = {
    * it moves, so its transition does not share frames with that work.
    */
   ready?: boolean
+  /** Opt into a draggable divider on wide rows without changing the editor canvas layout. */
+  resizeLabel?: string
   /** The panel. It renders in the dock or in the sheet, never in both. */
   children: ReactNode
 }
 
-/** Render as the last child of the flex row that holds the canvas. */
+/** Start near one third of the row, keeping short details compact on very wide screens. */
+function initialDetailWidth(available: number) {
+  return Math.min(520, Math.max(340, Math.round(available / 3)))
+}
+
+/** Dock beside the main content when it fits and use the shared sheet on narrow rows. */
 export function InspectorDock({
   label,
   title,
@@ -155,9 +165,11 @@ export function InspectorDock({
   open,
   onClose,
   ready = true,
+  resizeLabel,
   children,
 }: InspectorDockProps) {
   const [rowRef, rowWidth] = useRowWidth()
+  const popup = useRef<HTMLDivElement>(null)
   // The row reports 0 until it is measured; that first render keeps the
   // dock, as the server rendered it.
   const asSheet = useIsBelowLg() || (rowWidth > 0 && rowWidth < DOCK_MIN_ROW)
@@ -172,7 +184,7 @@ export function InspectorDock({
   const [wide, setWide] = useState(docked)
 
   useEffect(() => {
-    if (wide === docked) return
+    if (resizeLabel || wide === docked) return
 
     if (!ready) {
       const timer = window.setTimeout(() => setWide(docked), READY_TIMEOUT_MS)
@@ -189,7 +201,7 @@ export function InspectorDock({
       window.cancelAnimationFrame(first)
       window.cancelAnimationFrame(second)
     }
-  }, [docked, ready, wide])
+  }, [docked, ready, resizeLabel, wide])
 
   // A closing panel is inert, but the browser only moves focus out of an
   // inert subtree at its next rendering update: until then a button in it
@@ -214,32 +226,63 @@ export function InspectorDock({
           the width class is where it is. The inner box keeps the full width
           and carries the border, so nothing in the panel reflows while the
           dock moves and a shut dock shows no edge. */}
-      <aside
-        ref={rowRef}
-        data-slot="inspector-dock"
-        data-docked={docked || undefined}
-        aria-label={label}
-        aria-hidden={!docked}
-        inert={!docked}
-        className={cn(
-          "shrink-0 overflow-hidden",
-          "transition-[width] duration-200 ease-linear motion-reduce:transition-none",
-          wide ? "w-(--inspector-width)" : "w-0"
-        )}
-      >
-        {asSheet ? null : (
-          <div
-            data-slot="inspector-panel"
-            className={cn("h-full w-(--inspector-width) border-s", PANEL_KEYS)}
-          >
-            {children}
-          </div>
-        )}
-      </aside>
+      {resizeLabel ? (
+        <SidePanel
+          ref={rowRef}
+          open={docked}
+          label={label}
+          resizeLabel={resizeLabel}
+          initialWidth={initialDetailWidth}
+          minWidth={DETAIL_MIN_WIDTH}
+          minMainWidth={DOCK_MIN_ROW - DETAIL_MIN_WIDTH}
+        >
+          {!asSheet && (
+            <div
+              data-slot="inspector-panel"
+              className="relative h-full min-h-0 border-s"
+            >
+              <span
+                aria-hidden="true"
+                className="pointer-events-none absolute start-0 top-1/2 h-7 w-0.5 -translate-y-1/2 rounded-full bg-muted-foreground/40"
+              />
+              {children}
+            </div>
+          )}
+        </SidePanel>
+      ) : (
+        <aside
+          ref={rowRef}
+          data-slot="inspector-dock"
+          data-docked={docked || undefined}
+          aria-label={label}
+          aria-hidden={!docked}
+          inert={!docked}
+          className={cn(
+            "shrink-0 overflow-hidden",
+            "transition-[width] duration-200 ease-linear motion-reduce:transition-none",
+            wide ? "w-(--inspector-width)" : "w-0"
+          )}
+        >
+          {asSheet ? null : (
+            <div
+              data-slot="inspector-panel"
+              className={cn(
+                "h-full w-(--inspector-width) border-s",
+                PANEL_KEYS
+              )}
+            >
+              {children}
+            </div>
+          )}
+        </aside>
+      )}
 
       {/* Mounted closed so the first open still plays the sheet transition. */}
       <Sheet open={asSheet && open} onOpenChange={(next) => !next && onClose()}>
         <SheetContent
+          // Keep focus off the record navigation tooltips so Escape closes the sheet directly.
+          ref={popup}
+          initialFocus={resizeLabel ? popup : undefined}
           side="right"
           showCloseButton={false}
           // The kit's side width (w-3/4) and cap (sm:max-w-sm) outrank plain

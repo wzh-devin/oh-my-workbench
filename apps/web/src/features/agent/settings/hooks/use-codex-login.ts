@@ -6,7 +6,7 @@ import {
 } from "../api/model-api"
 import { useSettingsAction } from "../model/settings-state"
 
-/** Wait between server-directed polls and stop as soon as the editor closes. */
+/** Wait between server-directed polls and stop as soon as the provider changes. */
 async function waitToPoll(milliseconds: number, signal: AbortSignal) {
   signal.throwIfAborted()
   await new Promise<void>((resolve, reject) => {
@@ -22,7 +22,7 @@ async function waitToPoll(milliseconds: number, signal: AbortSignal) {
   })
 }
 
-/** Keep device codes in the open editor and reuse its request cancellation. */
+/** 切换服务商时取消设备授权轮询并丢弃临时设备码。 */
 export function useCodexLogin() {
   const [device, setDevice] = useState<CodexDevice>()
   const [error, setError] = useState("")

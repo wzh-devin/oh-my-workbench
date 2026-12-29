@@ -1,4 +1,6 @@
 import { z } from "zod"
+import { SSO_PROVIDER, type SSOProvider } from "../model/data"
+import type { PersonalProfile } from "@/features/workbench/model/model"
 
 const userSchema = z.object({
   id: z.string().regex(/^[1-9]\d*$/),
@@ -6,6 +8,11 @@ const userSchema = z.object({
   email: z.string(),
   displayName: z.string(),
   isAdmin: z.boolean(),
+  profile: z
+    .object({
+      avatar: z.base64().max(180000).optional(),
+    })
+    .optional(),
 })
 export type AuthUser = z.infer<typeof userSchema>
 export type Credentials = { username: string; password: string }
@@ -24,7 +31,7 @@ export class AuthError extends Error {
 const request = async <T>(
   path: string,
   schema: z.ZodType<T>,
-  body?: Credentials | Record<string, never>,
+  body?: object,
   signal?: AbortSignal
 ): Promise<T> => {
   let response: Response
@@ -66,25 +73,47 @@ export const authApi = {
   status: (signal?: AbortSignal) =>
     request(
       "status",
-      z.object({ initialized: z.boolean() }),
+      z.object({
+        initialized: z.boolean(),
+        // Web 可先于 API 更新，旧版状态接口只提供密码登录。
+        providers: z.array(z.enum(SSO_PROVIDER)).default([]),
+      }),
       undefined,
       signal
     ),
+  /** 发起授权，返回地址由工作台登录页再次校验。 */
+  startSSO: (provider: SSOProvider, from: string) =>
+    request(
+      `sso/${provider}/start`,
+      z.object({ url: z.url({ protocol: /^https$/ }) }),
+      { from }
+    ),
+  /** 保存资料并读取服务端处理后的头像。 */
+  saveProfile: (profile: PersonalProfile, previousAvatar?: string) =>
+    request("profile", userSchema, {
+      ...profile,
+      avatar:
+        profile.avatar === (previousAvatar ?? "") ? undefined : profile.avatar,
+    }),
   initialize: (values: Credentials) =>
     request("initSystemAdmin", z.null(), values),
   login: (values: Credentials) =>
     request("login", z.object({ user: userSchema }), values),
+  /** 读取当前会话和服务端实际装配的业务入口。 */
   me: (signal?: AbortSignal) =>
     request(
       "me",
-      z.object({ user: userSchema, expiresAt: z.number().int().positive() }),
+      z.object({
+        user: userSchema,
+        expiresAt: z.number().int().positive(),
+      }),
       undefined,
       signal
     ),
   logout: () => request("logout", z.null(), {}),
 }
 
-/** 只恢复应用内路径，防止登录后的开放重定向和登录页循环。 */
+/** 登录后只恢复安全的站内路径，其他情况由根路由选择首页。 */
 export const loginDestination = (value: unknown) => {
   if (
     typeof value !== "string" ||
@@ -92,16 +121,17 @@ export const loginDestination = (value: unknown) => {
     value.startsWith("//") ||
     value.includes("\\")
   )
-    return "/dashboard"
+    return "/"
   try {
     const destination = new URL(value, window.location.origin)
     if (
       destination.origin !== window.location.origin ||
+      destination.pathname.startsWith("//") ||
       /^\/login(?:\/|$)/.test(destination.pathname)
     )
-      return "/dashboard"
+      return "/"
     return destination.pathname + destination.search + destination.hash
   } catch {
-    return "/dashboard"
+    return "/"
   }
 }

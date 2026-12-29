@@ -43,6 +43,13 @@ func (r *AgentWorkspaceRepository) Get(ctx context.Context, id int64) (AgentWork
 	return record, agentStorageError(err)
 }
 
+// ActiveByRoot resolves a trusted session storage key to its persistent workspace identity.
+func (r *AgentWorkspaceRepository) ActiveByRoot(ctx context.Context, key string) (AgentWorkspace, error) {
+	var record AgentWorkspace
+	err := r.db.WithContext(ctx).Where("root_key = ? AND archived_at IS NULL", key).Take(&record).Error
+	return record, agentStorageError(err)
+}
+
 // Lock 在事务内以 FOR UPDATE 锁定指定工作空间，用于串行化状态变更与删除。
 func (r *AgentWorkspaceRepository) Lock(ctx context.Context, id int64) (AgentWorkspace, error) {
 	var record AgentWorkspace

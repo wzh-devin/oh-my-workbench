@@ -1,5 +1,6 @@
-import { useLayoutEffect, useMemo, useRef } from "react"
-import { WORKSPACE_TOOL_NAME } from "@workbench/agent-tools/enums"
+import { useViewMotion } from "@workbench/ui/use-view-motion"
+import { useEffect, useLayoutEffect, useMemo, useRef } from "react"
+import { APP_TOOL, WORKSPACE_TOOL_NAME } from "@workbench/agent-tools/enums"
 import {
   FilePenLineIcon,
   FileSpreadsheetIcon,
@@ -58,20 +59,20 @@ const STARTERS = [
     title: "从邮件提取待办",
     icon: MailIcon,
     prompt: "整理邮箱中需要跟进的事项，提取为待办清单，并保留邮件来源。",
-    pages: ["mail", "todos"],
+    pages: ["mail"],
   },
   {
     title: "汇总笔记与资料",
     icon: NotebookPenIcon,
     prompt:
-      "结合记事本和资产中的相关资料，整理一份摘要，标明来源和待确认的问题。",
-    pages: ["notes", "assets"],
+      "结合提供的笔记和资产中的相关资料，整理一份摘要，标明来源和待确认的问题。",
+    pages: ["assets"],
   },
   {
     title: "梳理待办优先级",
     icon: ListTodoIcon,
     prompt: "梳理当前待办，按紧急程度和依赖关系给出处理顺序。",
-    pages: ["todos"],
+    pages: [],
   },
   {
     title: "检查或解释代码",
@@ -83,7 +84,7 @@ const STARTERS = [
     title: "起草文档与方案",
     icon: FileTextIcon,
     prompt: "帮我起草一份清晰的结构化方案文档，包含背景、目标和执行步骤：",
-    pages: ["notes"],
+    pages: [],
   },
   {
     title: "整理数据与表格",
@@ -129,8 +130,17 @@ export function AgentConversation({
   onOpenDocument: () => void
   compact?: boolean
 }) {
-  const { active, apps, mentionApps, dispatch, live, resolvedWorkspaceId } =
-    useAgentWorkspace()
+  const {
+    active,
+    apps,
+    appsLoading,
+    appsError,
+    retryApps,
+    mentionApps,
+    dispatch,
+    live,
+    resolvedWorkspaceId,
+  } = useAgentWorkspace()
   // 操作标识随工具回执持久化，显示名始终取当前应用目录（含已安装的技能与 MCP）。
   const appLabels = useMemo(() => {
     const labels = new Map<string, string>()
@@ -148,7 +158,6 @@ export function AgentConversation({
     : ""
   const reduced = Boolean(useReducedMotion())
   const input = useRef<HTMLTextAreaElement>(null)
-  const surface = useRef<HTMLDivElement>(null)
   const conversationRef = useRef<StickToBottomContext>(null)
   const isLiveSession = active?.saved && live.sessionId === active.id
   const messages = useMemo<
@@ -225,6 +234,30 @@ export function AgentConversation({
       filePaths: paths,
     }
   }, [active?.saved, messages, appLabels])
+  // Agent deployments can add operations while chat stays open. Retry once per reply to avoid polling a removed app.
+  const refreshedReply = useRef<string | undefined>(undefined)
+  const latestReply = messages.at(-1)?.id
+  const missingLabel =
+    latestReply &&
+    timelinesByMessageId
+      .get(latestReply)
+      ?.processItems.some(
+        (item) =>
+          item.kind === "tool" &&
+          item.tool.appMode?.startsWith(APP_TOOL.INSTALLED_PREFIX) &&
+          !appLabels.has(item.tool.appMode)
+      )
+  useEffect(() => {
+    if (
+      !missingLabel ||
+      appsLoading ||
+      appsError ||
+      refreshedReply.current === latestReply
+    )
+      return
+    refreshedReply.current = latestReply
+    retryApps()
+  }, [latestReply, missingLabel, appsLoading, appsError, retryApps])
   const activeRunId = isLiveSession ? live.activeRun?.id : undefined
   const executionIndex = activeRunId
     ? live.messages.findIndex(
@@ -286,22 +319,8 @@ export function AgentConversation({
           .slice(0, 120) || undefined
       : undefined)
   const started = count > 0
-  const previousPhase = useRef(started)
-
-  useLayoutEffect(() => {
-    if (previousPhase.current === started) return
-    previousPhase.current = started
-    const animation = surface.current?.animate(
-      [{ opacity: 0 }, { opacity: 1 }],
-      {
-        ...(window.matchMedia("(prefers-reduced-motion: reduce)").matches
-          ? { duration: 150 }
-          : { duration: 200 }),
-        easing: "cubic-bezier(0.22,1,0.36,1)",
-      }
-    )
-    return () => animation?.cancel()
-  }, [started])
+  // 只在会话或空白页状态切换时过渡，流式消息更新沿用当前画面。
+  const surface = useViewMotion(JSON.stringify([active?.id, started]))
 
   const previousSession = useRef(active?.id)
   useLayoutEffect(() => {
@@ -326,6 +345,7 @@ export function AgentConversation({
     }
     const missing = apps.filter(
       (page) =>
+        !page.catalogKey &&
         starter.pages.includes(page.id) &&
         !active.references.some(
           (reference) =>
@@ -684,17 +704,9 @@ export function AgentConversation({
           </div>
         )}
         {!count && !compact && (
-          <motion.h1
-            className="text-center text-2xl font-medium tracking-tight text-foreground sm:text-[28px]"
-            initial={reduced ? false : { opacity: 0, y: 8 }}
-            animate={{ opacity: 1, y: 0 }}
-            transition={{
-              duration: reduced ? 0 : motionTokens.duration.considered,
-              ease: [...motionTokens.ease.enter],
-            }}
-          >
+          <h1 className="text-center text-2xl font-medium tracking-tight text-foreground sm:text-[28px]">
             有什么需要处理？
-          </motion.h1>
+          </h1>
         )}
         <div className="flex min-h-0 min-w-0 flex-col gap-2">
           {isLiveSession &&
@@ -746,16 +758,9 @@ export function AgentConversation({
           </div>
         </div>
         {!count && !compact && (
-          <motion.div
+          <div
             className="flex flex-col items-center gap-1.5"
             aria-label="快捷任务"
-            initial={reduced ? false : { opacity: 0, y: 6 }}
-            animate={{ opacity: 1, y: 0 }}
-            transition={{
-              duration: reduced ? 0 : motionTokens.duration.considered,
-              ease: [...motionTokens.ease.enter],
-              delay: reduced ? 0 : 0.06,
-            }}
           >
             <div className={styles.starterRow}>
               {STARTERS.slice(0, 4).map((starter) => (
@@ -789,7 +794,7 @@ export function AgentConversation({
                 </button>
               ))}
             </div>
-          </motion.div>
+          </div>
         )}
       </div>
     </div>

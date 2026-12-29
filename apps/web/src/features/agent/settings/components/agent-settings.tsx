@@ -11,10 +11,9 @@ import { AGENT_SETTINGS_ITEMS } from "../model/settings-nav"
 import { ArchivedSessions } from "./archive/archived-sessions"
 import { ModelServices } from "./models/model-services"
 import { PluginMarketplace } from "./plugins/plugin-marketplace"
-import { StorageUsage } from "./storage/storage-usage"
 import "../styles/agent-settings.css"
 
-/** 左栏只承载设置导航，预览状态与会话 Runtime 隔离。 */
+/** 模型设置独占二级导航展示服务商，其余页面共用 Agent 设置导航。 */
 export function AgentSettings() {
   const { section } = useParams()
   const { setOpenMobile } = useSidebar()
@@ -35,45 +34,42 @@ export function AgentSettings() {
           返回会话
         </Link>
       </HeaderActions>
-      <InnerPanel>
-        <div className="min-h-0 flex-1 overflow-y-auto">
-          <InnerSidebarNav
-            sections={[
-              {
-                id: "settings",
-                title: "Agent 设置",
-                items: AGENT_SETTINGS_ITEMS,
-              },
-            ]}
-            activeItem={item.id}
-            onItemChange={() => {}}
-          />
-        </div>
-      </InnerPanel>
-      <section
-        data-agent-model-settings={section === "models" || undefined}
-        data-agent-settings
-        aria-label={item.label}
-        className={`mx-auto flex w-full flex-col py-4 ${
-          section === "plugins"
-            ? "max-w-5xl gap-5"
-            : section === "models"
-              ? "max-w-3xl gap-4"
-              : "max-w-3xl gap-6"
-        }`}
-      >
-        {section !== "models" && section !== "plugins" && (
-          <div className="flex flex-wrap items-center gap-2">
-            <h1 className="text-base font-semibold tracking-tight">
-              {item.label}
-            </h1>
-          </div>
-        )}
-        {section === "models" && <ModelServices />}
-        {section === "plugins" && <PluginMarketplace />}
-        {section === "storage" && <StorageUsage />}
-        {section === "archive" && <ArchivedSessions />}
-      </section>
+      {section === "models" ? (
+        <ModelServices />
+      ) : (
+        <>
+          <InnerPanel>
+            <div className="min-h-0 flex-1 overflow-y-auto">
+              <InnerSidebarNav
+                sections={[
+                  {
+                    id: "settings",
+                    title: "Agent 设置",
+                    items: AGENT_SETTINGS_ITEMS,
+                  },
+                ]}
+                activeItem={item.id}
+                onItemChange={() => {}}
+              />
+            </div>
+          </InnerPanel>
+          <section
+            data-agent-settings
+            aria-label={item.label}
+            className={`mx-auto flex w-full flex-col py-4 ${section === "plugins" ? "max-w-5xl gap-5" : "max-w-3xl gap-6"}`}
+          >
+            {section === "plugins" && <PluginMarketplace />}
+            {section === "archive" && (
+              <>
+                <h1 className="text-base font-semibold tracking-tight">
+                  {item.label}
+                </h1>
+                <ArchivedSessions />
+              </>
+            )}
+          </section>
+        </>
+      )}
     </>
   )
 }

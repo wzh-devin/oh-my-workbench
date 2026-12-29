@@ -1,6 +1,9 @@
 packages:
   - apps/*
   - packages/*
+  - packages/rules/core
+  - packages/rules/react
+  - packages/verification/web
 
 allowBuilds:
   '@google/genai': false

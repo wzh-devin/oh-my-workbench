@@ -13,11 +13,11 @@ import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { ScrollArea } from "@/components/ui/scroll-area"
 import { Separator } from "@/components/ui/separator"
-import { RuleFilters } from "@/components/shared/rule-filters"
+import { RuleFilters } from "@workbench/rules-react"
 import type {
   FilterField,
   FilterQuery,
-} from "@/components/reui/filters/filters-types"
+} from "@workbench/rules-react/types"
 import {
   TRACE_KIND,
   TRACE_LANE,

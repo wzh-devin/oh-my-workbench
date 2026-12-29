@@ -14,7 +14,6 @@ import {
   ArrowUpIcon,
   CornerDownRightIcon,
   FileTextIcon,
-  LinkIcon,
   ListChecksIcon,
   UploadIcon,
   XIcon,
@@ -42,23 +41,15 @@ import { AgentPlanConfirm } from "../chat/agent-plan-confirm"
 import { AgentSteerQueue } from "./agent-steer-queue"
 import {
   AgentMentionPopover,
+  MentionIcon,
   filterMentionPages,
   type MentionCandidate,
 } from "./agent-mention-popover"
 import { AgentModelPicker } from "./agent-model-picker"
 import { AgentContextUsage } from "../chat/agent-usage"
-import { snapReasoningEffort } from "../../model/composer-options"
-import {
-  AGENT_PAGE_ICONS,
-  MENTION_KIND_ICONS,
-} from "../../model/composer-options"
 import { useAgentWorkspace } from "../../hooks/agent-provider"
 import { workspaceApi } from "../../api/workspace-api"
-import {
-  MENTION_KIND,
-  mentionKind,
-  type ChatMessageAttachment,
-} from "../../api/chat-api"
+import { type ChatMessageAttachment } from "../../api/chat-api"
 import type { AgentReference, AgentSteerItem } from "../../model/agent-state"
 import styles from "../../styles/agent-composer.module.css"
 
@@ -140,17 +131,6 @@ function ComposerAttachmentChip({
   const isImage =
     reference.kind === "file" &&
     Boolean(reference.mediaType?.startsWith("image/") && reference.previewUrl)
-  const kind =
-    reference.kind === "page" && reference.appId
-      ? mentionKind(reference.appId)
-      : MENTION_KIND.APP
-  const PageIcon =
-    reference.kind !== "page"
-      ? FileTextIcon
-      : kind === MENTION_KIND.APP
-        ? (AGENT_PAGE_ICONS[reference.href] ?? LinkIcon)
-        : MENTION_KIND_ICONS[kind]
-
   return (
     <motion.li
       layout={reduced ? false : "position"}
@@ -171,7 +151,11 @@ function ComposerAttachmentChip({
       {reference.kind === "page" ? (
         <Link to={reference.href} className={styles.chipTrigger}>
           <span className={styles.chipGlyph} aria-hidden="true">
-            <PageIcon className="size-4" />
+            <MentionIcon
+              id={reference.appId}
+              href={reference.href}
+              className="size-4"
+            />
           </span>
           <span className={styles.chipText}>
             <span className={styles.chipName}>{reference.name}</span>
@@ -350,7 +334,7 @@ type SendOptions = {
   planRunId?: string
 }
 
-/** Arc 双层 AI 对话输入工作台：上层主卡片承载附件预览、输入、上传/@/审批/模型/发送，下层融合托盘承载工作区与快捷视图。 */
+/** 管理消息输入与发送，使用与新建会话一致的模型和审批偏好。 */
 export function AgentComposer({
   onPreview,
   inputRef,
@@ -372,6 +356,9 @@ export function AgentComposer({
     activeRun,
     creating,
     dispatch,
+    selectedModel,
+    composerPreferences,
+    rememberComposerPreferences,
     live,
     newSession,
     resolvedWorkspaceId,
@@ -422,7 +409,7 @@ export function AgentComposer({
       ? steeringState.itemId
       : null
 
-  /** 普通聊天、规划与确认共用发送入口，发送前自动去除首尾空白并随消息上传/附带当前引用附件。 */
+  /** 发送消息和附件，记录本次使用的模型、推理强度和审批权限。 */
   const sendMessageText = async (text: string, options?: SendOptions) => {
     const clearDraft = options?.clearDraft ?? true
     const attachedReferences = clearDraft ? (active?.references ?? []) : []
@@ -437,11 +424,9 @@ export function AgentComposer({
       toast.info("请先等待当前任务完成")
       return false
     }
-    const selectedModel =
-      live.models.find((model) => model.id === active.model) ?? live.models[0]
     const modelId = selectedModel?.id
     if (!modelId) {
-      toast.error("请先在 Agent 设置中配置并验证可用模型")
+      toast.error("请先在「模型设置」中启用模型")
       return false
     }
 
@@ -490,11 +475,7 @@ export function AgentComposer({
 
     const attachments = toMessageAttachments(resolvedReferences)
     const planMode = options?.planMode ?? Boolean(active.planMode)
-    const approvalMode = active.approvalMode ?? "ask"
-    const reasoningEffort = snapReasoningEffort(
-      selectedModel?.reasoning,
-      active.reasoningEffort
-    )
+    const { approvalMode, reasoningEffort } = composerPreferences
     const discardPlan =
       !planMode &&
       !options?.planRunId &&
@@ -518,6 +499,7 @@ export function AgentComposer({
       }
     }
     if (active.saved) {
+      rememberComposerPreferences()
       const accepted = await live.send(modelId, trimmed, undefined, runOptions)
       if (accepted)
         for (const reference of resolvedReferences)
@@ -548,11 +530,6 @@ export function AgentComposer({
         }
       }
       return false
-    }
-    dispatch({ type: "model", id: createdId, value: modelId })
-    dispatch({ type: "approvalMode", id: createdId, value: approvalMode })
-    if (reasoningEffort) {
-      dispatch({ type: "reasoning", id: createdId, value: reasoningEffort })
     }
     dispatch({ type: "planMode", id: createdId, value: planMode })
     if (location.pathname === "/agent") {

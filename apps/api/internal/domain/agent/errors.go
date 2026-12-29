@@ -9,9 +9,9 @@ var (
 	ErrProviderNameExists       = errors.New("服务商名称已存在，请使用其他名称")
 	ErrCodexDeviceExpired       = errors.New("Codex 设备授权已过期，请重新登录")
 	ErrCodexDeviceDisabled      = errors.New("请在 ChatGPT 安全设置中启用 Codex 设备码授权后重试")
-	ErrCodexReauth              = errors.New("Codex 授权已失效，请在模型服务设置中重新登录")
+	ErrCodexReauth              = errors.New("Codex 授权已失效，请在「模型设置」中重新登录")
 	ErrCodexUnavailable         = errors.New("暂时无法访问 Codex 授权服务，请重试")
-	ErrModelValidation          = errors.New("部分模型未通过文本生成验证，请展开模型详情测试后重试")
+	ErrModelValidation          = errors.New("部分模型未通过文本生成验证，请检查连接和模型访问权限后重试")
 	ErrNotImplemented           = errors.New("模型配置业务尚未实现")
 	ErrInvalid                  = errors.New("模型配置请求无效")
 	ErrNotFound                 = errors.New("模型配置不存在")
@@ -32,7 +32,8 @@ var (
 // ModelValidationError 只包含用户输入的模型标识，不透出上游错误或凭据。
 type ModelValidationError struct{ ModelID string }
 
+// Error 指明验证失败的模型，避免在错误提示中暴露上游请求内容。
 func (e ModelValidationError) Error() string {
-	return fmt.Sprintf("模型「%.80s」未通过文本生成验证，请展开详情测试后重试", e.ModelID)
+	return fmt.Sprintf("模型「%.80s」未通过文本生成验证，请检查连接和模型访问权限后重试", e.ModelID)
 }
 func (e ModelValidationError) Unwrap() error { return ErrModelValidation }

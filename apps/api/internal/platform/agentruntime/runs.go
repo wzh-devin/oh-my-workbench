@@ -9,7 +9,7 @@ import (
 	runtime_v1 "github.com/devin/oh-my-workbench/api/internal/platform/agentruntime/gen"
 )
 
-// ExecuteRun 复用 Run 双向流，按序转交业务事件并在当前流内响应控制帧。
+// ExecuteRun 分开发送监控快照、应用目录与可执行工具，在同一双向流内处理控制帧。
 func (c *Client) ExecuteRun(ctx context.Context, input agent_dto.RunInput, emit func(agent_dto.RunEvent) error) error {
 	contextMessages := make([]*runtime_v1.ContextMessage, len(input.Context))
 	for i, message := range input.Context {
@@ -34,6 +34,11 @@ func (c *Client) ExecuteRun(ctx context.Context, input agent_dto.RunInput, emit 
 			SandboxBaseUrl: input.Workspace.SandboxBaseURL,
 			SandboxToken:   input.Workspace.SandboxToken,
 		}
+		if inventory := input.Workspace.Inventory; inventory != nil {
+			workspace.SandboxInventory = &runtime_v1.AppTool{
+				AppMode: inventory.AppMode, Description: inventory.Description, ParametersJson: inventory.Schema, ReadOnly: true,
+			}
+		}
 	}
 	open := c.runRPC.ExecuteRun
 	if input.PlanMode {
@@ -49,7 +54,8 @@ func (c *Client) ExecuteRun(ctx context.Context, input agent_dto.RunInput, emit 
 		deadlineUnixMs = input.Deadline.UnixMilli()
 	}
 	startReq := &runtime_v1.ExecuteRunRequest{
-		RunId: input.RunID, SessionId: input.SessionID, UserMessageId: input.UserMessageID,
+		AppStatusJson: input.AppStatusJSON,
+		RunId:         input.RunID, SessionId: input.SessionID, UserMessageId: input.UserMessageID,
 		AssistantMessageId: input.AssistantMessageID, Model: &runtime_v1.ModelSnapshot{
 			Provider: provider(input.Model.Provider), ModelConfigId: input.Model.ModelConfigID,
 			ModelId: input.Model.ModelID, ConfigRevision: input.Model.ConfigRevision,
@@ -60,6 +66,28 @@ func (c *Client) ExecuteRun(ctx context.Context, input agent_dto.RunInput, emit 
 			SummarySeq: input.Checkpoint.SummarySeq, Summary: input.Checkpoint.Summary, MaskSeq: input.Checkpoint.MaskSeq,
 		},
 		LastContextTokens: input.LastContextTokens, HistoryTruncated: input.HistoryTruncated,
+	}
+	if inspection := input.AppInspection; inspection != nil {
+		startReq.AppInspection = &runtime_v1.AppTool{
+			AppMode: inspection.AppMode, Description: inspection.Description, ParametersJson: inspection.Schema, ReadOnly: true,
+		}
+	}
+	if creation := input.AppCreation; creation != nil {
+		startReq.AppCreation = &runtime_v1.AppTool{AppMode: creation.AppMode, Description: creation.Description, ParametersJson: creation.Schema}
+	}
+	if publication := input.AppPublication; publication != nil {
+		startReq.AppPublication = &runtime_v1.AppTool{AppMode: publication.AppMode, Description: publication.Description, ParametersJson: publication.Schema}
+		startReq.AwaitAppPublication = input.AwaitAppPublication
+	}
+	if management := input.AppManagement; management != nil {
+		startReq.AppManagement = &runtime_v1.AppTool{
+			AppMode: management.AppMode, Description: management.Description, ParametersJson: management.Schema,
+		}
+	}
+	for _, entry := range input.AppDirectory {
+		startReq.AppDirectory = append(startReq.AppDirectory, &runtime_v1.AppDirectoryEntry{
+			AppId: entry.AppID, Name: entry.Name, Operations: entry.Operations,
+		})
 	}
 	for _, app := range input.Apps {
 		manifest := &runtime_v1.AppManifest{AppId: app.AppID, Instructions: app.Instructions}

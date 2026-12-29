@@ -2,28 +2,29 @@ package repository
 
 import (
 	"context"
+	"errors"
 	"time"
 
 	"gorm.io/gorm"
 
 	auth_domain "github.com/devin/oh-my-workbench/api/internal/domain/auth"
+	auth_req "github.com/devin/oh-my-workbench/api/internal/domain/req/auth"
 	auth_resp "github.com/devin/oh-my-workbench/api/internal/domain/resp/auth"
 	"github.com/devin/oh-my-workbench/api/internal/shared/idgen"
 )
 
 type User struct {
-	ID                       int64  `gorm:"type:bigint;autoIncrement:false;index:idx_users_id"`
-	Username                 string `gorm:"type:varchar(64);index:idx_users_username"`
-	Email                    string `gorm:"type:varchar(256);index:idx_users_email"`
-	Password                 string `gorm:"column:password;type:text" json:"-"`
-	SessionVersion           int64  `gorm:"not null;default:0" json:"-"`
-	DisplayName              string `gorm:"type:varchar(64)"`
-	IsAdmin                  bool
-	MailNotificationsEnabled bool      `gorm:"default:true" json:"-"`
-	Status                   string    `gorm:"type:varchar(16)"`
-	LastLoginAt              time.Time `gorm:"type:timestamptz"`
-	CreatedAt                time.Time `gorm:"type:timestamptz"`
-	UpdatedAt                time.Time `gorm:"type:timestamptz"`
+	ID             int64  `gorm:"type:bigint;autoIncrement:false;index:idx_users_id"`
+	Username       string `gorm:"type:varchar(64);index:idx_users_username"`
+	Email          string `gorm:"type:varchar(256);index:idx_users_email"`
+	Password       string `gorm:"column:password;type:text" json:"-"`
+	SessionVersion int64  `gorm:"not null;default:0" json:"-"`
+	DisplayName    string `gorm:"type:varchar(100)"`
+	IsAdmin        bool
+	Status         string    `gorm:"type:varchar(16)"`
+	LastLoginAt    time.Time `gorm:"type:timestamptz"`
+	CreatedAt      time.Time `gorm:"type:timestamptz"`
+	UpdatedAt      time.Time `gorm:"type:timestamptz"`
 }
 
 func (User) TableName() string { return "omw_user" }
@@ -112,23 +113,34 @@ func (r *UserRepository) ChangePassword(ctx context.Context, user User, hash str
 	return nil
 }
 
-// NotificationsEnabled独立读取偏好，不附带邮件列表或统计。
-func (r *UserRepository) NotificationsEnabled(ctx context.Context, userID int64) (bool, error) {
-	var enabled bool
-	err := r.db.WithContext(ctx).Table("omw_user").Select("mail_notifications_enabled").Where("id=?", userID).Scan(&enabled).Error
-	return enabled, err
-}
-
-func (r *UserRepository) SetNotifications(ctx context.Context, userID int64, enabled bool) error {
-	return r.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
-		if err := tx.Table("omw_user").Where("id = ?", userID).Update("mail_notifications_enabled", enabled).Error; err != nil {
-			return err
-		}
-		if !enabled {
-			return tx.Model(&MailPushDelivery{}).Where("user_id = ? AND status IN ?", userID, []string{"queued", "running"}).Updates(map[string]any{"status": "canceled", "lease_token": nil, "lease_until": nil, "updated_at": time.Now().UTC()}).Error
-		}
-		return nil
-	})
-}
-
 type UserRepository struct{ *Store }
+
+// Profile loads the optional account details only when the browser requests its session.
+func (r *UserRepository) Profile(ctx context.Context, id int64) (*auth_resp.ProfileResponse, error) {
+	var profile auth_resp.ProfileResponse
+	result := r.db.WithContext(ctx).Table("omw_user_profile").Where("user_id = ?", id).Take(&profile)
+	if errors.Is(result.Error, gorm.ErrRecordNotFound) {
+		return nil, nil
+	}
+	return &profile, result.Error
+}
+
+// SaveProfile commits the account fields and optional avatar together.
+func (r *UserRepository) SaveProfile(ctx context.Context, id int64, profile auth_req.ProfileRequest) (*auth_resp.ProfileResponse, error) {
+	var saved auth_resp.ProfileResponse
+	err := r.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		result := tx.Model(&User{}).Where("id = ?", id).Updates(map[string]any{"display_name": profile.Name, "email": profile.Email})
+		if result.Error != nil {
+			return result.Error
+		}
+		if result.RowsAffected != 1 {
+			return auth_domain.ErrUnauthorized
+		}
+		// An omitted avatar keeps the stored JPEG. An explicit empty byte string clears it.
+		return tx.Raw(`INSERT INTO omw_user_profile (user_id, avatar)
+			VALUES (?, ?)
+			ON CONFLICT (user_id) DO UPDATE SET avatar = COALESCE(EXCLUDED.avatar, omw_user_profile.avatar)
+			RETURNING avatar`, id, profile.Avatar).Scan(&saved).Error
+	})
+	return &saved, err
+}

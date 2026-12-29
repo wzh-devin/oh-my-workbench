@@ -23,6 +23,15 @@ const codexLogin = z.union([
   z.object({ provider: providerDetail }),
   z.object({ pollAfterMs }),
 ])
+const capabilityFlags = {
+  streaming: z.boolean().nullish(),
+  tools: z.boolean().nullish(),
+  vision: z.boolean().nullish(),
+  reasoning: z.boolean().nullish(),
+  parallelTools: z.boolean().nullish(),
+  structuredOutput: z.boolean().nullish(),
+  promptCache: z.boolean().nullish(),
+}
 const model = z.object({
   id,
   providerId: id,
@@ -31,6 +40,8 @@ const model = z.object({
   enabled: z.boolean(),
   version: z.number().int().positive(),
   configRevision: z.number().int().positive(),
+  contextWindow: z.number().int().positive().optional(),
+  capabilities: z.object(capabilityFlags).optional(),
   status: z.enum([
     "ready",
     "disabled",
@@ -40,8 +51,37 @@ const model = z.object({
     "failed",
   ]),
 })
-const modelDetail = model.extend({ config, validation: config })
-const catalog = z.object({ modelId: z.string(), name: z.string(), config })
+// 保留目录的协议参数和扩展字段，避免编辑一项能力时丢失其他配置。
+const modelConfig = z.looseObject({
+  limits: z
+    .looseObject({
+      context: z.number().int().positive().nullish(),
+      output: z.number().int().positive().nullish(),
+    })
+    .nullish(),
+  capabilities: z
+    .looseObject({
+      ...capabilityFlags,
+      reasoningEfforts: z.array(z.string()).nullish(),
+    })
+    .nullish(),
+  modalities: z.looseObject({ input: z.array(z.string()).nullish() }).nullish(),
+})
+const modelDetail = model.extend({
+  config: modelConfig,
+  validation: config,
+  reasoning: z
+    .object({
+      levels: z.array(z.string()),
+      defaultLevel: z.string(),
+    })
+    .optional(),
+})
+const catalog = z.object({
+  modelId: z.string(),
+  name: z.string(),
+  config: modelConfig,
+})
 const testResult = z.object({
   adapterRevision: z.string(),
   verificationToken: z.string().optional(),
@@ -54,11 +94,6 @@ const testResult = z.object({
     })
   ),
 })
-const preferences = z.object({
-  defaultModelId: id.nullable(),
-  version: z.number().int().nonnegative(),
-})
-export type ModelPreferences = z.infer<typeof preferences>
 export type Provider = z.infer<typeof provider>
 export type ProviderDetail = z.infer<typeof providerDetail>
 export type CodexDevice = z.infer<typeof codexDevice>
@@ -92,7 +127,7 @@ export type WorkspaceProviderInput = ProviderInput & {
 export type WorkspaceModelInput = Omit<ModelInput, "providerId"> & {
   id?: string
   version?: number
-  config?: Config
+  config?: z.infer<typeof modelConfig>
   checks: string[]
   verify?: boolean
 }
@@ -147,8 +182,18 @@ export const modelApi = {
   ) => request("/providers/codex/start", codexDevice, signal, input),
   pollCodexLogin: (flowId: string, signal: AbortSignal) =>
     request("/providers/codex/poll", codexLogin, signal, { flowId }),
-  workspaceCatalog: (provider: WorkspaceProviderInput, signal: AbortSignal) =>
-    request("/providers/catalog", z.array(catalog), signal, provider),
+  /** 手动刷新跳过公开目录缓存，初次浏览复用缓存。 */
+  workspaceCatalog: (
+    provider: WorkspaceProviderInput,
+    signal: AbortSignal,
+    refresh = false
+  ) =>
+    request(
+      refresh ? "/providers/catalog?refresh=true" : "/providers/catalog",
+      z.array(catalog),
+      signal,
+      provider
+    ),
   testWorkspaceModel: (
     provider: WorkspaceProviderInput,
     model: WorkspaceModelInput,
@@ -167,17 +212,6 @@ export const modelApi = {
       signal,
       { provider, models, removed }
     ),
-  preferences: (signal: AbortSignal) =>
-    request("/preferences", preferences, signal),
-  savePreferences: (
-    defaultModelId: string,
-    version: number,
-    signal: AbortSignal
-  ) =>
-    request("/preferences/save", preferences, signal, {
-      defaultModelId,
-      version,
-    }),
   providers: async (signal: AbortSignal) => {
     const records = await request("/providers", z.array(provider), signal)
     // 列表摘要没有 URL/连接检查，读取已有详情接口以保留页面原有内容。

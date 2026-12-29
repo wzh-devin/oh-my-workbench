@@ -1,3 +1,4 @@
+import { useViewMotion } from "@workbench/ui/use-view-motion"
 import { useState } from "react"
 import {
   ArchiveIcon,
@@ -22,6 +23,8 @@ import { Input } from "@/components/ui/input"
 import { Skeleton } from "@/components/ui/skeleton"
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
 import { formatDateTime } from "@/lib/format-date-time"
+import { useAuth } from "@/features/auth/hooks/auth-context"
+import { composerPreferencesKey } from "@/features/agent/workspace/model/agent-state"
 import {
   chatApi,
   type SessionSummary,
@@ -31,23 +34,37 @@ import { ArchivedWorkspaces } from "./archived-workspaces"
 
 /** Agent 设置中的归档桶：统一管理已归档会话与已归档工作区，支持恢复或二次确认后永久删除。 */
 export function ArchivedSessions() {
+  const [tab, setTab] = useState("sessions")
+  const panel = useViewMotion(tab)
   return (
-    <Tabs defaultValue="sessions" className="gap-4">
+    <Tabs
+      value={tab}
+      onValueChange={(value) => setTab(String(value))}
+      className="gap-4"
+    >
       <TabsList>
         <TabsTrigger value="sessions">会话</TabsTrigger>
         <TabsTrigger value="workspaces">工作区</TabsTrigger>
       </TabsList>
-      <TabsContent value="sessions">
+      <TabsContent
+        ref={tab === "sessions" ? panel : undefined}
+        value="sessions"
+      >
         <ArchivedSessionsPanel />
       </TabsContent>
-      <TabsContent value="workspaces">
+      <TabsContent
+        ref={tab === "workspaces" ? panel : undefined}
+        value="workspaces"
+      >
         <ArchivedWorkspaces />
       </TabsContent>
     </Tabs>
   )
 }
 
+/** 管理已归档的会话及其本机偏好。 */
 function ArchivedSessionsPanel() {
+  const { user } = useAuth()
   const archived = useSessionHistory({ archived: true })
   const [search, setSearch] = useState("")
   const [restoringId, setRestoringId] = useState<string | null>(null)
@@ -76,12 +93,20 @@ function ArchivedSessionsPanel() {
     }
   }
 
+  /** 仅在永久删除成功后清理偏好，归档和恢复保留原选择。 */
   const handlePermanentDelete = async (session: SessionSummary) => {
     if (deleting) return
     setDeleting(true)
     const controller = new AbortController()
     try {
       await chatApi.remove(session.id, controller.signal)
+      if (user) {
+        try {
+          localStorage.removeItem(composerPreferencesKey(user.id, session.id))
+        } catch {
+          toast.warning("未能清理此会话的本机偏好")
+        }
+      }
       archived.removeLocal(session.id)
       toast.success(`已永久删除“${session.title}”`)
       setDeletingSession(null)

@@ -17,6 +17,7 @@ type ModelSnapshot struct {
 	ConfigRevision int32
 	Config         json.RawMessage
 	Checks         []string
+	ToolCalling    *bool // 聊天时显式配置优先，nil 保留旧模型的行为。
 }
 
 type CatalogModel struct {

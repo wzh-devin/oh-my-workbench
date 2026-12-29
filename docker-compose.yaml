@@ -11,6 +11,11 @@ services:
       REDIS_ADDR: "${REDIS_ADDR:-redis:6379}"
       REDIS_PASSWORD: "${REDIS_PASSWORD:-}"
       COOKIE_SECURE: "${COOKIE_SECURE:-false}"
+      WORKBENCH_ORIGIN: "${WORKBENCH_ORIGIN:-}"
+      GOOGLE_CLIENT_ID: "${GOOGLE_CLIENT_ID:-}"
+      GOOGLE_CLIENT_SECRET: "${GOOGLE_CLIENT_SECRET:-}"
+      GITHUB_CLIENT_ID: "${GITHUB_CLIENT_ID:-}"
+      GITHUB_CLIENT_SECRET: "${GITHUB_CLIENT_SECRET:-}"
     depends_on:
       postgres:
         condition: service_healthy
@@ -33,26 +38,6 @@ services:
         max-size: "10m"
         max-file: "3"
 
-  docker-socket-proxy:
-    image: tecnativa/docker-socket-proxy:latest
-    ports:
-      - "127.0.0.1:2375:2375"
-    read_only: true
-    tmpfs:
-      - /run
-      - /tmp
-    environment:
-      CONTAINERS: "1"
-      POST: "1"
-      ALLOW_START: "1"
-      ALLOW_STOP: "1"
-      ALLOW_RESTARTS: "0"
-      # 其余高危接口全部默认关闭（0）：EXEC / IMAGES / VOLUMES / NETWORKS / SYSTEM / SWARM
-    volumes:
-      - /var/run/docker.sock:/var/run/docker.sock:ro
-    networks:
-      - sandbox-net
-    restart: unless-stopped
 
   postgres:
     image: postgres:17-alpine
@@ -85,7 +70,3 @@ volumes:
   app_logs:
   postgres_data:
   redis_data:
-
-networks:
-  sandbox-net:
-    name: sandbox-net

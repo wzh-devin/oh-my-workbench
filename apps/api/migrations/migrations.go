@@ -13,6 +13,7 @@ import (
 //go:embed *.sql
 var files embed.FS
 
+// Up applies the complete schema under a single PostgreSQL session lock.
 func Up(ctx context.Context, db *sql.DB) error {
 	locker, err := lock.NewPostgresSessionLocker()
 	if err != nil {

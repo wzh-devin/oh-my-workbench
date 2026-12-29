@@ -1,0 +1,26 @@
+{
+  "name": "@workbench/ui",
+  "version": "0.1.0",
+  "type": "module",
+  "files": ["src"],
+  "exports": {
+    "./records-grid": "./src/records-grid.ts",
+    "./toggle": "./src/toggle.tsx",
+    "./toggle-group": "./src/toggle-group.tsx",
+    "./use-record-selection": "./src/use-record-selection.tsx",
+    "./use-view-motion": "./src/use-view-motion.ts",
+    "./view-mode-switch": "./src/view-mode-switch.tsx",
+    "./view-mode-transition": "./src/view-mode-transition.tsx"
+  },
+  "peerDependencies": {
+    "@base-ui/react": "^1.8.0",
+    "class-variance-authority": "^0.7.1",
+    "cn": "^0.4.0",
+    "motion": "^14.0.0",
+    "react": "^19.3.0",
+    "react-dom": "^19.3.0"
+  },
+  "devDependencies": {
+    "@types/react": "^19.3.0"
+  }
+}

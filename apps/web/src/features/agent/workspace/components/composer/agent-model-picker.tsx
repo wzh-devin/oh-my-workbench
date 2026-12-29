@@ -40,9 +40,9 @@ function saveFeaturedModels(ids: string[]) {
   }
 }
 
-/** 接入官方 Arc Pro ModelPicker：主菜单保持固定 4 槽位，仅从「更多模型」选入新模型时才替换槽位。 */
+/** 按会话选择模型和推理强度，主菜单的四个常用模型槽位由各会话共享。 */
 export function AgentModelPicker() {
-  const { active, dispatch, live } = useAgentWorkspace()
+  const { active, updateComposerPreferences, live } = useAgentWorkspace()
   const [savedSlots, setSavedSlots] = useState<string[]>(loadFeaturedModels)
   const isLive = Boolean(active?.saved)
 
@@ -70,6 +70,13 @@ export function AgentModelPicker() {
           id: model.id,
           name: model.name,
           providerId: group.providerId,
+          renderMark: (className?: string) => (
+            <ProviderIcon
+              presetId={group.presetId}
+              modelId={model.modelId}
+              className={className}
+            />
+          ),
         }))
       ),
     [groups]
@@ -165,6 +172,7 @@ export function AgentModelPicker() {
 
   if (!selectedId) return null
 
+  /** 将模型和适配后的推理强度一起保存。 */
   const handleSelectModel = (nextId: string) => {
     // 已经在主菜单 4 个槽位内：保持原位置不动，只移动对勾
     if (!featuredIds.includes(nextId)) {
@@ -175,14 +183,13 @@ export function AgentModelPicker() {
       setSavedSlots(nextSlots)
       saveFeaturedModels(nextSlots)
     }
-    dispatch({ type: "model", id: active.id, value: nextId })
-
     // 切换模型时若新模型支持推理但当前档位不在其允许范围内，自动收敛到最近档位
     const nextProfile = modelMetaById.get(nextId)?.reasoning
     const snapped = snapReasoningEffort(nextProfile, active.reasoningEffort)
-    if (snapped && snapped !== active.reasoningEffort) {
-      dispatch({ type: "reasoning", id: active.id, value: snapped })
-    }
+    updateComposerPreferences(active.id, {
+      model: nextId,
+      ...(snapped ? { reasoningEffort: snapped } : {}),
+    })
   }
 
   return (
@@ -196,7 +203,8 @@ export function AgentModelPicker() {
       effortOptions={effortOptions}
       onEffortChange={
         effortOptions
-          ? (value) => dispatch({ type: "reasoning", id: active.id, value })
+          ? (reasoningEffort) =>
+              updateComposerPreferences(active.id, { reasoningEffort })
           : undefined
       }
     />

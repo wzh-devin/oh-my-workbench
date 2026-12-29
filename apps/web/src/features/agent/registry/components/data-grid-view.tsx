@@ -1,5 +1,8 @@
 "use client"
 
+import { useViewMotion } from "@workbench/ui/use-view-motion"
+import { ViewModeSwitch } from "@workbench/ui/view-mode-switch"
+import { ViewModeTransition } from "@workbench/ui/view-mode-transition"
 import { useCallback, useMemo, useState, type ReactNode } from "react"
 import {
   useTable,
@@ -29,17 +32,17 @@ import {
 } from "@/components/reui/data-grid/data-grid"
 import { DataGridScrollArea } from "@/components/reui/data-grid/data-grid-scroll-area"
 import { DataGridTable } from "@/components/reui/data-grid/data-grid-table"
-import { RuleFilters } from "@/components/shared/rule-filters"
+import { RuleFilters } from "@workbench/rules-react"
 import {
   createFilterQuery,
   createFilterRule,
   flattenFilterConditions,
-} from "@/components/reui/filters/filters-query"
+} from "@workbench/rules-react/query"
 import type {
   FilterField,
   FilterOption,
   FilterQuery,
-} from "@/components/reui/filters/filters-types"
+} from "@workbench/rules-react/types"
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar"
 import { Button } from "@/components/ui/button"
 import {
@@ -74,7 +77,6 @@ import {
 import { Separator } from "@/components/ui/separator"
 import { Switch } from "@/components/ui/switch"
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs"
-import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group"
 
 import {
   applyAgentFilters,
@@ -105,7 +107,8 @@ import {
 import { AgentsEmptyState } from "./empty-state"
 
 type TableDensity = "compact" | "comfortable"
-type AgentViewMode = "table" | "card"
+const AGENT_VIEW_MODE = { TABLE: "table", CARD: "card" } as const
+type AgentViewMode = (typeof AGENT_VIEW_MODE)[keyof typeof AGENT_VIEW_MODE]
 
 const TABLE_DENSITY_OPTIONS: { value: TableDensity; label: string }[] = [
   { value: "compact", label: "Compact" },
@@ -558,10 +561,7 @@ function AgentsBottomToolbar({
   )
 }
 
-/**
- * The queue grid, listing the workspace's agents. Rows live in the page; this
- * view owns only how they are sliced and shown.
- */
+/** Keep the agent filters and pagination mounted while switching between cards and rows. */
 export function AgentsDataGridView({
   agents,
   onAction,
@@ -578,8 +578,9 @@ export function AgentsDataGridView({
     () => flattenFilterConditions(filterQuery),
     [filterQuery]
   )
-  const [viewMode, setViewMode] = useState<AgentViewMode>("table")
+  const [viewMode, setViewMode] = useState<AgentViewMode>(AGENT_VIEW_MODE.TABLE)
   const [tableDensity, setTableDensity] = useState<TableDensity>("compact")
+  const results = useViewMotion(JSON.stringify([activeTab, tableDensity]))
   const [stickyHeader, setStickyHeader] = useState(false)
   const [columnsResizable, setColumnsResizable] = useState(false)
   const [columnsMovable, setColumnsMovable] = useState(false)
@@ -770,13 +771,6 @@ export function AgentsDataGridView({
     resetPagination()
   }, [resetPagination])
 
-  const handleViewModeChange = useCallback((value: string[]) => {
-    const nextValue = value[0] as AgentViewMode | undefined
-    if (!nextValue) return
-
-    setViewMode(nextValue)
-  }, [])
-
   const toggleProperty = useCallback((property: AgentDisplayProperty) => {
     setVisibleProperties((current) => ({
       ...current,
@@ -842,34 +836,24 @@ export function AgentsDataGridView({
           </div>
 
           <div className="flex min-w-0 flex-wrap items-center gap-2 lg:ml-auto lg:flex-nowrap">
-            <ToggleGroup
-              multiple={false}
-              value={[viewMode]}
-              onValueChange={handleViewModeChange}
-              variant="outline"
-              size="default"
-              spacing={0}
+            <ViewModeSwitch<AgentViewMode>
               aria-label="Agents view"
               className="shrink-0"
-            >
-              {(["card", "table"] as AgentViewMode[]).map((mode) => (
-                <ToggleGroupItem
-                  key={mode}
-                  value={mode}
-                  className="px-2"
-                  aria-label={mode === "card" ? "Card view" : "List view"}
-                >
-                  {mode === "card" ? (
-                    <LayoutDashboardIcon
-                      className="size-4"
-                      aria-hidden="true"
-                    />
-                  ) : (
-                    <ListIcon className="size-4" aria-hidden="true" />
-                  )}
-                </ToggleGroupItem>
-              ))}
-            </ToggleGroup>
+              value={viewMode}
+              onValueChange={setViewMode}
+              options={[
+                {
+                  value: AGENT_VIEW_MODE.CARD,
+                  label: "Card view",
+                  icon: <LayoutDashboardIcon aria-hidden="true" />,
+                },
+                {
+                  value: AGENT_VIEW_MODE.TABLE,
+                  label: "List view",
+                  icon: <ListIcon aria-hidden="true" />,
+                },
+              ]}
+            />
 
             <Button
               type="button"
@@ -1063,37 +1047,41 @@ export function AgentsDataGridView({
           </>
         ) : null}
 
-        {showEmptyState ? (
-          <AgentsEmptyState
-            title={emptyStateCopy.title}
-            description={emptyStateCopy.description}
-            actionLabel={emptyStateCopy.actionLabel}
-            onAction={emptyStateAction}
-          />
-        ) : (
-          <>
-            {viewMode === "card" ? (
-              <AgentCardGrid
-                agents={pageRecords}
-                visibleProperties={visibleProperties}
-                onAction={onAction}
-              />
-            ) : (
-              <DataGridScrollArea>
-                <DataGridTable />
-              </DataGridScrollArea>
-            )}
+        <div ref={results} className="min-w-0">
+          {showEmptyState ? (
+            <AgentsEmptyState
+              title={emptyStateCopy.title}
+              description={emptyStateCopy.description}
+              actionLabel={emptyStateCopy.actionLabel}
+              onAction={emptyStateAction}
+            />
+          ) : (
+            <>
+              <ViewModeTransition value={viewMode}>
+                {viewMode === AGENT_VIEW_MODE.CARD ? (
+                  <AgentCardGrid
+                    agents={pageRecords}
+                    visibleProperties={visibleProperties}
+                    onAction={onAction}
+                  />
+                ) : (
+                  <DataGridScrollArea>
+                    <DataGridTable />
+                  </DataGridScrollArea>
+                )}
+              </ViewModeTransition>
 
-            <Separator />
+              <Separator />
 
-            <div className="px-4 py-3">
-              <AgentsBottomToolbar
-                table={table}
-                recordCount={filteredRecords.length}
-              />
-            </div>
-          </>
-        )}
+              <div className="px-4 py-3">
+                <AgentsBottomToolbar
+                  table={table}
+                  recordCount={filteredRecords.length}
+                />
+              </div>
+            </>
+          )}
+        </div>
       </Card>
     </DataGrid>
   )

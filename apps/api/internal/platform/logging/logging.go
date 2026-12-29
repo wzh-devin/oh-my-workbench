@@ -74,6 +74,7 @@ func (w fileWriter) Write(p []byte) (int, error) {
 	return n, err
 }
 
+// initLogger installs the component logger with credential filtering and returns its cleanup function.
 func initLogger(component string) (func(), error) {
 	if err := os.MkdirAll(Directory, 0750); err != nil {
 		return nil, err
@@ -89,7 +90,7 @@ func initLogger(component string) (func(), error) {
 	writer := rotation(path)
 	options := slog.HandlerOptions{
 		ReplaceAttr: func(_ []string, a slog.Attr) slog.Attr {
-			if sensitive(a.Key) {
+			if SensitiveKey(a.Key) {
 				return slog.String(a.Key, redacted)
 			}
 			switch a.Key {

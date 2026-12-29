@@ -162,7 +162,6 @@ function LibraryHeading() {
   const { isMobile } = useSidebar()
 
   return (
-    // The Workflow Editor's heading, word for word, so the two panels match.
     <div className="shrink-0 space-y-0.5 border-b border-border p-3">
       <h2 className="text-sm font-medium text-foreground">Step Library</h2>
       <p className="text-xs leading-snug text-muted-foreground">

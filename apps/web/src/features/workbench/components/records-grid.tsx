@@ -6,6 +6,10 @@ import {
   type OnChangeFn,
 } from "@tanstack/react-table"
 import { useEffect, useId, useRef, useState, type ReactNode } from "react"
+import {
+  getRecordsGridProps,
+  recordColumnHeaderVariants,
+} from "@workbench/ui/records-grid"
 import { CircleHelpIcon } from "lucide-react"
 import { cn } from "cn"
 import {
@@ -76,7 +80,7 @@ export function RecordHint({
   )
 }
 
-/** 共用标题、工具栏和分页；children 仅替换内容，fillHeight 由页面分配滚动空间。 */
+/** 默认使用卡片标题栏，平铺模式由页面提供工具栏并将分页固定在底部。 */
 export function RecordsGrid<T extends object>({
   records,
   columns,
@@ -85,22 +89,26 @@ export function RecordsGrid<T extends object>({
   title = "记录",
   icon,
   leadingContent,
+  bodyRowClassName,
   server,
   loading = false,
   children,
-  fillHeight = false,
+  flat = false,
+  fillHeight = flat,
   autoPageSize = true,
   continuous,
 }: {
   records: T[]
   columns: RecordColumn<T>[]
-  toolbar: ReactNode
+  toolbar?: ReactNode
   empty: ReactNode
   title?: string
   icon?: ReactNode
   leadingContent?: ReactNode
+  bodyRowClassName?: string
   loading?: boolean
   children?: ReactNode | ((scrollRef: HTMLDivElement | null) => ReactNode)
+  flat?: boolean
   fillHeight?: boolean
   autoPageSize?: boolean
   continuous?: {
@@ -220,12 +228,16 @@ export function RecordsGrid<T extends object>({
           <DataGridColumnHeader
             column={column}
             title={title}
-            className={cn(
-              "w-full text-sm font-medium text-foreground hover:bg-transparent data-[state=open]:bg-transparent dark:hover:bg-transparent",
-              centered
-                ? "justify-center text-center"
-                : "justify-start text-left"
-            )}
+            className={
+              flat
+                ? recordColumnHeaderVariants({ centered })
+                : cn(
+                    "w-full text-sm font-medium text-foreground hover:bg-transparent data-[state=open]:bg-transparent dark:hover:bg-transparent",
+                    centered
+                      ? "justify-center text-center"
+                      : "justify-start text-left"
+                  )
+            }
           />
         ),
       }
@@ -246,6 +258,10 @@ export function RecordsGrid<T extends object>({
       : {}),
     getRowId: (row, index) => ("id" in row ? String(row.id) : String(index)),
   })
+  const Grid = flat ? "div" : Card
+  const Content = flat ? "div" : CardContent
+  const Footer = flat ? "footer" : CardFooter
+  const { tableLayout, tableClassNames } = getRecordsGridProps({ loading })
   return (
     <TooltipProvider>
       <DataGrid
@@ -253,16 +269,19 @@ export function RecordsGrid<T extends object>({
         recordCount={server?.total ?? records.length}
         isLoading={loading}
         emptyMessage={empty}
-        tableLayout={{
-          dense: true,
-          rowBorder: !loading,
-          width: "fixed",
-          columnsResizable: true,
-        }}
-        tableClassNames={{
-          base: "min-w-[720px] text-sm font-normal",
-          edgeCell: "first:ps-4 last:pe-4",
-        }}
+        tableLayout={tableLayout}
+        tableClassNames={
+          flat
+            ? {
+                ...tableClassNames,
+                bodyRow: cn(tableClassNames.bodyRow, bodyRowClassName),
+              }
+            : {
+                base: "min-w-[720px] text-sm font-normal",
+                bodyRow: bodyRowClassName,
+                edgeCell: tableClassNames.edgeCell,
+              }
+        }
         i18n={{
           labels: {
             sortAscending: "升序",
@@ -279,27 +298,44 @@ export function RecordsGrid<T extends object>({
           },
         }}
       >
-        <Card
+        <Grid
           ref={container}
           aria-busy={loading}
-          size="sm"
-          className={cn("w-full min-w-0", fillHeight && "min-h-0 flex-1")}
+          size={flat ? undefined : "sm"}
+          className={cn(
+            "w-full min-w-0",
+            flat && "flex flex-col",
+            fillHeight && "min-h-0 flex-1"
+          )}
         >
-          <CardHeader className="flex shrink-0 flex-col gap-3 lg:flex-row lg:items-center lg:gap-4">
-            <div className="flex min-w-0 items-center gap-2 text-muted-foreground">
-              {icon}
-              <h2
-                className="min-w-0 truncate text-sm font-medium text-foreground"
-                title={title}
-              >
-                {title}
-              </h2>
-            </div>
-            <div className="flex min-w-0 flex-wrap items-center gap-2 lg:ml-auto">
-              {toolbar}
-            </div>
-          </CardHeader>
-          <CardContent
+          {!flat && (
+            <CardHeader className="flex shrink-0 flex-col gap-3 lg:flex-row lg:items-center lg:gap-4">
+              <div className="flex min-w-0 items-center gap-2 text-muted-foreground">
+                {icon}
+                <h2
+                  className="min-w-0 truncate text-sm font-medium text-foreground"
+                  title={title}
+                >
+                  {title}
+                </h2>
+              </div>
+              <div className="flex min-w-0 flex-wrap items-center gap-2 lg:ml-auto">
+                {toolbar}
+              </div>
+            </CardHeader>
+          )}
+          {flat && loading && (
+            <span className="sr-only" role="status">
+              正在加载列表
+            </span>
+          )}
+          <Content
+            key={
+              flat
+                ? pagination.pageIndex + ":" + pagination.pageSize
+                : undefined
+            }
+            data-grid-content=""
             ref={setScrollElement}
             className={cn(
               "flex min-w-0 flex-col gap-3",
@@ -337,8 +373,12 @@ export function RecordsGrid<T extends object>({
                 className="h-px shrink-0"
               />
             )}
-          </CardContent>
-          <CardFooter className="shrink-0">
+          </Content>
+          <Footer
+            className={
+              flat ? "shrink-0 border-t px-3 py-2 sm:px-4" : "shrink-0"
+            }
+          >
             {continuous ? (
               <div className="flex w-full items-center justify-between gap-2 text-xs text-muted-foreground">
                 <span className="tabular-nums" aria-live="polite">
@@ -364,11 +404,12 @@ export function RecordsGrid<T extends object>({
               <DataGridPagination
                 table={table}
                 recordCount={server?.total ?? records.length}
-                recordLabel="条记录"
+                compact={flat}
+                recordLabel={flat ? "项" : "条记录"}
               />
             )}
-          </CardFooter>
-        </Card>
+          </Footer>
+        </Grid>
       </DataGrid>
     </TooltipProvider>
   )

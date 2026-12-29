@@ -1,4 +1,5 @@
 import type {
+  ActionInvoker,
   AppToolConnection,
   McpToolConnection,
   SkillToolConnection,
@@ -127,6 +128,21 @@ export type ContextCheckpoint = {
   maskSeq: number
 }
 
+/** Granted operations for discovery, independent of the conversation's executable tools. */
+export type AppDirectoryEntry = {
+  appId: string
+  name: string
+  operations: string[]
+}
+
+/** A platform tool whose implementation and target scope stay in Go. */
+type PlatformTool = {
+  appMode: string
+  description: string
+  parametersJson: string
+  invoke: ActionInvoker
+}
+
 export type RunInput = {
   runId: string
   sessionId: string
@@ -139,7 +155,17 @@ export type RunInput = {
   planSteps?: string[]
   deadlineUnixMs: number
   workspace?: WorkspaceToolsConfig
-  /** 会话引用过的内置应用。 */
+  appDirectory?: AppDirectoryEntry[]
+  /** Read-only inventory of the bound workspace, independent of the command lease. */
+  sandboxInventory?: PlatformTool
+  /** App Center diagnostics are available even when business operations are offline. */
+  appInspection?: PlatformTool
+  /** Management is bound separately from diagnostics and never offered in plan mode. */
+  appManagement?: PlatformTool
+  appCreation?: PlatformTool
+  appPublication?: PlatformTool
+  awaitAppPublication?: boolean
+  /** 会话引用过且本轮可执行的应用。 */
   apps?: AppToolConnection
   /** 全部已安装的技能，模型可自行加载。 */
   skills?: SkillToolConnection

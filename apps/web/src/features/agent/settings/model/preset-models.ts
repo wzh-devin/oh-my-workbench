@@ -1,19 +1,72 @@
 import type { CatalogModel } from "../api/model-api"
 
-/** 项目维护的起始目录（2026-11-16 核对模型 ID）；仅供选入草稿，保存前仍须实际验证。token 上限继承服务商默认值。 */
-const models: Record<string, string[]> = {
-  // https://api-docs.deepseek.com/quick_start/pricing
-  deepseek: ["deepseek-flash", "deepseek-v4-pro"],
+// 仅维护项目目录中的模型，能力依据对应服务商文档，未知项留空。实际启用仍需通过服务端调用验证。
+export const PRESET_MODELS: Record<string, CatalogModel[]> = {
+  // https://api-docs.deepseek.com/quick_start/pricing/ 和 https://api-docs.deepseek.com/guides/kv_cache/
+  deepseek: [
+    {
+      modelId: "deepseek-flash",
+      name: "DeepSeek V4.1 Flash",
+      config: {
+        capabilities: {
+          tools: true,
+          vision: true,
+          reasoning: true,
+          structuredOutput: true,
+          promptCache: true,
+        },
+      },
+    },
+    {
+      modelId: "deepseek-v4-pro",
+      name: "DeepSeek V4 Pro",
+      config: {
+        capabilities: {
+          tools: true,
+          vision: false,
+          reasoning: true,
+          structuredOutput: true,
+          promptCache: true,
+        },
+      },
+    },
+  ],
   // https://developers.openai.com/api/docs/models/gpt-5.4
-  openai: ["gpt-5.4"],
+  openai: [
+    {
+      modelId: "gpt-5.4",
+      name: "GPT-5.4",
+      config: {
+        capabilities: {
+          tools: true,
+          vision: true,
+          reasoning: true,
+          structuredOutput: true,
+          promptCache: true,
+        },
+      },
+    },
+  ],
   // https://platform.claude.com/docs/en/models/overview
-  anthropic: ["claude-sonnet-5-5", "claude-opus-5-5", "claude-haiku-5-5"],
-  // https://ai.google.dev/gemini-api/docs/models
-  gemini: ["gemini-2.5-flash"],
+  anthropic: [
+    { modelId: "claude-sonnet-5-5", name: "Claude Sonnet 5.5", config: {} },
+    { modelId: "claude-opus-5-5", name: "Claude Opus 5.5", config: {} },
+    { modelId: "claude-haiku-5-5", name: "Claude Haiku 5.5", config: {} },
+  ],
+  // https://ai.google.dev/gemini-api/docs/models/gemini-2.5-flash
+  gemini: [
+    {
+      modelId: "gemini-2.5-flash",
+      name: "Gemini 2.5 Flash",
+      config: {
+        capabilities: {
+          tools: true,
+          vision: true,
+          reasoning: true,
+          structuredOutput: true,
+          promptCache: true,
+        },
+      },
+    },
+  ],
 }
-export const presetModels = (presetId: string): CatalogModel[] =>
-  (models[presetId] ?? []).map((modelId) => ({
-    modelId,
-    name: modelId,
-    config: {},
-  }))

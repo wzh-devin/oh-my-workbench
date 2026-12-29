@@ -1,0 +1,65 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Workbench project v1",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schemaVersion", "id", "name"],
+  "oneOf": [
+    {"required": ["runtime"], "not": {"required": ["template"]}},
+    {
+      "required": ["template"],
+      "propertyNames": {"enum": ["schemaVersion", "id", "name", "description", "icon", "navigation", "template"]},
+      "properties": {"navigation": {"properties": {"path": {"const": "/"}}}}
+    }
+  ],
+  "properties": {
+    "schemaVersion": {"const": 1},
+    "template": {"const": "static"},
+    "id": {
+      "type": "string",
+      "pattern": "^(?!.*--)[a-z][a-z0-9-]{1,30}[a-z0-9]$",
+      "not": {"enum": ["www", "api", "app", "apps", "admin", "static", "omw"]}
+    },
+    "name": {"type": "string", "minLength": 1, "maxLength": 60},
+    "icon": {
+      "oneOf": [
+        {"$ref": "manifest.schema.json#/$defs/lucideIcon"},
+        {"type": "string", "pattern": "^(?:\\./)?(?!(?:\\.{1,2})/)(?!.*//)(?!.*?/\\.{1,2}/)[^/%?#:\\\\][^%?#:\\\\]*\\.png$"}
+      ]
+    },
+    "description": {"type": "string", "maxLength": 200},
+    "navigation": {"$ref": "manifest.schema.json#/properties/navigation"},
+    "build": {
+      "type": "object", "additionalProperties": false,
+      "properties": {
+        "dockerfile": {"type": "string", "minLength": 1, "default": "Dockerfile"},
+        "context": {"type": "string", "minLength": 1, "default": "."}
+      }
+    },
+    "runtime": {
+      "type": "object", "additionalProperties": false,
+      "required": ["port", "healthCheckPath"],
+      "properties": {
+        "port": {"type": "integer", "minimum": 1, "maximum": 65535},
+        "healthCheckPath": {"$ref": "manifest.schema.json#/$defs/path", "minLength": 2}
+      }
+    },
+    "scopes": {"$ref": "manifest.schema.json#/properties/scopes"},
+    "actions": {"$ref": "manifest.schema.json#/properties/actions"},
+    "uses": {"$ref": "manifest.schema.json#/properties/uses"},
+    "env": {
+      "type": "array", "maxItems": 200,
+      "items": {
+        "type": "object", "additionalProperties": false, "required": ["key"],
+        "properties": {
+          "key": {"type": "string", "pattern": "^(?!OMW_|PORT$)[A-Z][A-Z0-9_]{0,63}$"},
+          "secret": {"type": "boolean", "default": false},
+          "required": {"type": "boolean", "default": false},
+          "description": {"type": "string"}
+        },
+        "if": {"properties": {"key": {"const": "DATABASE_URL"}}},
+        "then": {"required": ["secret"], "properties": {"secret": {"const": true}}}
+      }
+    }
+  }
+}

@@ -1,6 +1,6 @@
 // ── Team ──
 // The Flowly workspace's people, one list for every page: the signed-in user
-// in the account menu, the owners in Workflows and Agents, the Dashboard's
+// in the account menu, the owners in Agents, the Dashboard's
 // presence stack. A name or role changed here changes everywhere.
 
 export type TeamMemberId = "nick" | "ines" | "tomas" | "hanna" | "omar" | "lena"
@@ -66,7 +66,7 @@ export const TEAM: Record<TeamMemberId, TeamMember> = {
 
 export const TEAM_MEMBERS: TeamMember[] = Object.values(TEAM)
 
-/** The signed-in user; new workflows and agents default to them. */
+/** The signed-in user; new agents default to them. */
 export const CURRENT_USER = { ...TEAM.nick, email: "nick@reui.io" } as const
 
 export function findTeamMember(nameOrId: string): TeamMember | undefined {

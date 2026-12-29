@@ -1,11 +1,11 @@
 import {
   flattenFilterConditions,
   type FilterCondition,
-} from "@/components/reui/filters/filters-query"
+} from "@workbench/rules-react/query"
 import type {
   FilterNode,
   FilterQuery,
-} from "@/components/reui/filters/filters-types"
+} from "@workbench/rules-react/types"
 
 /** 按原树计算组合关系；旧平面调用仍按 AND，未完成条件不约束结果。 */
 export const matchesFilterQuery = (

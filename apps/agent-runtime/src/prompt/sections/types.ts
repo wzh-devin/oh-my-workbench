@@ -1,4 +1,5 @@
 import type { McpMode } from "@workbench/agent-tools/enums"
+import type { AppDirectoryEntry } from "../../runtime/types.ts"
 
 /** What the current request enables; sections decide from it whether they apply. */
 export type PromptContext = {
@@ -7,6 +8,7 @@ export type PromptContext = {
   hasPlanProgressTool: boolean
   /** The model supports tools, so load_app and call_app are offered. */
   appTools: boolean
+  appDirectory?: readonly AppDirectoryEntry[]
   /** Installed skills load_skill can disclose, in the order the API sent them. */
   skills: readonly { id: string; name: string; description: string }[]
   /** How MCP tools are offered; absent when no server has granted tools. */

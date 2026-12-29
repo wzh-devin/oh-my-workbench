@@ -22,6 +22,8 @@ import {
   TooltipContent,
   TooltipTrigger,
 } from "@/components/ui/tooltip"
+import { AppIcon } from "@/features/subapps/components/app-icon"
+import { useMarket } from "@/features/subapps/model/market"
 import { cn } from "@/lib/utils"
 import {
   MENTION_KIND,
@@ -31,10 +33,7 @@ import {
 } from "../../api/chat-api"
 import { useAgentWorkspace } from "../../hooks/agent-provider"
 import { type AgentReference } from "../../model/agent-state"
-import {
-  AGENT_PAGE_ICONS,
-  MENTION_KIND_ICONS,
-} from "../../model/composer-options"
+import { MENTION_KIND_ICONS } from "../../model/composer-options"
 import styles from "../../styles/agent-composer.module.css"
 
 const HIGHLIGHT_SPRING = {
@@ -51,6 +50,32 @@ const MENTION_GROUPS: Record<MentionKind, { label: string; order: number }> = {
   [MENTION_KIND.APP]: { label: "应用", order: 0 },
   [MENTION_KIND.SKILL]: { label: "技能", order: 1 },
   [MENTION_KIND.MCP]: { label: "MCP", order: 2 },
+}
+
+/** 引用按安装编号使用当前清单图标，历史链接仍可显示通用图标。 */
+export function MentionIcon({
+  id,
+  href,
+  className,
+}: {
+  id?: string
+  href: string
+  className: string
+}) {
+  const { entries } = useMarket()
+  const kind = id ? mentionKind(id) : MENTION_KIND.APP
+  if (kind !== MENTION_KIND.APP) {
+    const Icon = MENTION_KIND_ICONS[kind]
+    return <Icon aria-hidden="true" className={className} />
+  }
+  const app = entries.find(
+    (entry) => entry.installation && href === `/apps/${entry.installation}`
+  )
+  return app ? (
+    <AppIcon app={app} className={className} />
+  ) : (
+    <LinkIcon aria-hidden="true" className={className} />
+  )
 }
 
 /** 快捷入口与 @ 选择共用目录加载、重试和空态。 */
@@ -283,10 +308,6 @@ export function AgentMentionPopover({
                 ) : candidates.length > 0 ? (
                   candidates.map((page, index) => {
                     const kind = mentionKind(page.id)
-                    const PageIcon =
-                      kind === MENTION_KIND.APP
-                        ? (AGENT_PAGE_ICONS[page.href] ?? LinkIcon)
-                        : MENTION_KIND_ICONS[kind]
                     const attached = attachedHrefs.has(page.href)
                     const highlighted = highlightedKey === page.href
                     // 候选已按类型排序，类型变化处即新分组的起点。
@@ -330,7 +351,11 @@ export function AgentMentionPopover({
                                 : "text-muted-foreground"
                             )}
                           >
-                            <PageIcon className="size-3.5" strokeWidth={1.75} />
+                            <MentionIcon
+                              id={page.id}
+                              href={page.href}
+                              className="size-3.5"
+                            />
                           </span>
                           <span className="relative z-10 flex min-w-0 flex-1 flex-col gap-0.5">
                             <span className="truncate text-xs leading-snug font-medium text-foreground">

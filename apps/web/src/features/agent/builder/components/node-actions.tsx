@@ -1,5 +1,6 @@
 "use client"
 
+import { useViewMotion } from "@workbench/ui/use-view-motion"
 import {
   createContext,
   useContext,
@@ -1114,6 +1115,7 @@ function StepDetails() {
   )
 }
 
+/** 切换节点的编辑、状态与日志面板时保留工具栏和表单上下文。 */
 function NodePanel() {
   const {
     appendAfter,
@@ -1129,6 +1131,7 @@ function NodePanel() {
     target,
   } = useAgentActions()
   const mode = target?.mode ?? "view"
+  const panel = useViewMotion(JSON.stringify([target?.nodeId, mode, tab]))
   const creating = mode === "create"
   const editing = mode === "edit" || creating
   const isRoot = target?.nodeId === ROOT_ID
@@ -1217,6 +1220,7 @@ function NodePanel() {
           </TabsList>
         </div>
         <TabsContent
+          ref={tab === "build" ? panel : undefined}
           value="build"
           className="flex min-h-0 flex-1 flex-col data-hidden:hidden"
         >
@@ -1274,6 +1278,7 @@ function NodePanel() {
           </footer>
         </TabsContent>
         <TabsContent
+          ref={tab === "status" ? panel : undefined}
           value="status"
           className="flex min-h-0 flex-1 flex-col data-hidden:hidden"
         >
@@ -1284,6 +1289,7 @@ function NodePanel() {
           </ScrollArea>
         </TabsContent>
         <TabsContent
+          ref={tab === "logs" ? panel : undefined}
           value="logs"
           className="flex min-h-0 flex-1 flex-col data-hidden:hidden"
         >

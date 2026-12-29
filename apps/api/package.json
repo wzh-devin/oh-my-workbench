@@ -2,6 +2,6 @@
   "name": "@workbench/api",
   "private": true,
   "scripts": {
-    "dev": "go run ./cmd/server"
+    "dev": "node ../../scripts/dev-api.mjs"
   }
 }

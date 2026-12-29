@@ -15,8 +15,6 @@ func main() {
 	if len(os.Args) > 1 {
 		var err error
 		switch os.Args[1] {
-		case "notes-key-check":
-			err = app.PrepareNotesKeys()
 		case "agent-runtime-check":
 			err = checkRuntime()
 		default:

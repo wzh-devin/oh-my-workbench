@@ -5,13 +5,12 @@ import { cn } from "cn"
 
 import { Button, buttonVariants } from "@/components/ui/button"
 import { Separator } from "@/components/ui/separator"
+import { useSidebar } from "@/components/ui/sidebar"
 
 import { type InnerNavItem, type InnerNavSection } from "./data"
 
 // ── Inner Nav Button ──
-// Also the row of a panel a page fills itself (the Workflow Editor's step
-// library), so that panel reads as the shell's own: `children` trail the
-// label, and any other Button prop passes through.
+// Page-owned panels can use the same row and append controls after its label.
 
 type InnerNavButtonProps = {
   item: Pick<InnerNavItem, "label" | "icon" | "badge">
@@ -83,6 +82,7 @@ export function InnerNavButton({
 // The same row for an item with a route of its own. A real link, styled as
 // the button: Base UI's Button must not render an <a>.
 
+/** Reveal the selected route after a tap in the mobile navigation drawer. */
 function InnerNavLink({
   item,
   href,
@@ -92,9 +92,13 @@ function InnerNavLink({
   href: string
   isActive: boolean
 }) {
+  const { isMobile, setOpenMobile } = useSidebar()
   return (
     <Link
       to={href}
+      onClick={() => {
+        if (isMobile) setOpenMobile(false)
+      }}
       aria-current={isActive ? "page" : undefined}
       className={cn(
         buttonVariants({ variant: "ghost", size: "sm" }),

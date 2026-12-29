@@ -1,13 +1,16 @@
 import {
+  useImperativeHandle,
   useLayoutEffect,
   useRef,
   useState,
   type PointerEvent,
   type ReactNode,
+  type Ref,
 } from "react"
 import { cn } from "cn"
 
 type SidePanelProps = {
+  ref?: Ref<HTMLElement>
   label: string
   open: boolean
   initialWidth: (available: number) => number
@@ -21,6 +24,7 @@ type SidePanelProps = {
 
 /** 拖动与尺寸观察只更新CSS/ARIA，避免连续重渲染聊天和文件内容。 */
 export function SidePanel({
+  ref,
   label,
   open,
   initialWidth,
@@ -32,6 +36,8 @@ export function SidePanel({
   children,
 }: SidePanelProps) {
   const panel = useRef<HTMLElement>(null)
+  // 让使用方观察外层分栏的可用宽度，拖动仍由面板自身处理。
+  useImperativeHandle(ref, () => panel.current!, [])
   const handle = useRef<HTMLDivElement>(null)
   const requested = useRef<number | null>(null)
   const bounds = useRef({ width: minWidth, maximum: minWidth })
@@ -113,6 +119,7 @@ export function SidePanel({
           role="separator"
           tabIndex={0}
           aria-label={resizeLabel}
+          title={resizeLabel}
           aria-orientation="vertical"
           aria-valuemin={minWidth}
           className="absolute inset-y-0 -left-1 z-40 w-2 cursor-col-resize touch-none outline-none after:absolute after:inset-y-0 after:left-1/2 after:w-px after:transition-colors hover:after:bg-ring focus-visible:after:bg-ring"

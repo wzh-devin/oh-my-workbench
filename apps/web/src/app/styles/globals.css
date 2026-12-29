@@ -2,6 +2,8 @@
 @import "tw-animate-css";
 @import "shadcn/tailwind.css";
 @import "katex/dist/katex.min.css";
+@source "../../../node_modules/@workbench/rules-react/src";
+@source "../../../node_modules/@workbench/ui/src";
 @source "../../../node_modules/streamdown/dist/*.js";
 @source "../../../node_modules/@streamdown/code/dist/*.js";
 @source "../../../node_modules/@streamdown/mermaid/dist/*.js";
@@ -83,6 +85,28 @@
   --color-success-foreground: var(--success-foreground);
   --color-success: var(--success);
   --color-destructive-foreground: var(--destructive-foreground);
+
+  /* Arc roles that do not already have a shadcn or ReUI utility. */
+  --color-surface: var(--surface);
+  --color-surface-raised: var(--surface-raised);
+  --color-surface-muted: var(--surface-muted);
+  --color-fg-secondary: var(--text-secondary);
+  --color-fg-muted: var(--text-muted);
+  --color-border-subtle: var(--border-subtle);
+  --color-border-strong: var(--border-strong);
+  --color-accent-strong: var(--accent-strong);
+  --color-accent-subtle: var(--accent-subtle);
+  --color-danger: var(--danger);
+}
+
+/* Arc reads these variables directly, even without a matching utility class. */
+@theme static {
+  --radius-control: var(--radius-lg);
+  --radius-panel: var(--radius-lg);
+  --radius-surface: var(--radius-xl);
+  --font-display: var(--font-heading);
+  --font-body: var(--font-sans);
+  --shadow-floating: var(--shadow-md);
 }
 
 /* `--radius` is deliberately NOT declared inside `@theme inline`. Declared
@@ -125,7 +149,7 @@
      and in the mobile drawer alike. It lives here rather than on the shell's
      wrapper because the drawer renders in a portal outside it. */
   --sidebar-width-inner: 200px;
-  /* The editors' inspector (Workflow Editor and AI Agent Builder): the dock
+  /* The AI Agent Builder inspector uses the dock
      beside the canvas and the cap of the sheet that replaces it on narrow
      screens. */
   --inspector-width: 340px;
@@ -210,6 +234,31 @@
 
   --selection: var(--color-neutral-200);
   --selection-foreground: var(--color-neutral-900);
+}
+
+/* Resolve Arc roles on the same element as the active workbench theme. */
+:root,
+.dark {
+  --surface: var(--card);
+  --surface-raised: var(--popover);
+  --surface-muted: var(--muted);
+  --text-secondary: color-mix(
+    in oklab,
+    var(--foreground) 70%,
+    var(--background)
+  );
+  --text-muted: var(--muted-foreground);
+  --border-subtle: color-mix(in oklab, var(--border) 60%, transparent);
+  --border-strong: color-mix(in oklab, var(--foreground) 20%, var(--border));
+  --accent-strong: var(--foreground);
+  --accent-subtle: var(--accent);
+  --danger: var(--destructive);
+}
+
+/* Arc uses accent for emphasis. Keep the shadcn hover surface outside Arc. */
+[data-arc] {
+  --accent: var(--primary);
+  --accent-foreground: var(--primary-foreground);
 }
 
 @layer base {

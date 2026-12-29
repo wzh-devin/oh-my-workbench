@@ -1,11 +1,11 @@
 import {
   createFilterQuery,
   createFilterRule,
-} from "@/components/reui/filters/filters-query"
+} from "@workbench/rules-react/query"
 import type {
   FilterField,
   FilterQuery,
-} from "@/components/reui/filters/filters-types"
+} from "@workbench/rules-react/types"
 import {
   EQUALITY_OPERATORS,
   matchesQuery,

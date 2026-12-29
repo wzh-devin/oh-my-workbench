@@ -29,7 +29,6 @@ import { Skeleton } from "@/components/ui/skeleton"
 import { useSidebar } from "@/components/ui/sidebar"
 import { useNotifications } from "@/features/workbench/hooks/use-notifications"
 import { updateWorkbench } from "@/features/workbench/model/store"
-import { readMailNotifications } from "@/features/mail/model/store"
 
 const ICONS = {
   todos: ListTodoIcon,
@@ -47,18 +46,13 @@ export function NotificationsPopover() {
     setOpen(false)
     if (isMobile) setOpenMobile(false)
   }
+  /** Store per-installation read receipts without granting writes in the source application. */
   const markRead = async (ids: string[], all = false) => {
-    const remote = ids
-      .filter((id) => id.startsWith("mail-notice:"))
-      .map((id) => id.slice("mail-notice:".length))
     if (all) return feed.readAll()
-    if (remote.length && !(await readMailNotifications(remote))) return false
-    const localIds = ids.filter((id) => !id.startsWith("mail-notice:"))
-    if (!localIds.length) return true
     return updateWorkbench((current) => ({
       ...current,
       notificationReadIds: [
-        ...new Set([...current.notificationReadIds, ...localIds]),
+        ...new Set([...current.notificationReadIds, ...ids]),
       ],
     }))
   }

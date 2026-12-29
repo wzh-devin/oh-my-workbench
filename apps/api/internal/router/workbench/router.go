@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"strconv"
 
+	"github.com/devin/oh-my-workbench/api/internal/domain/appaction"
 	"github.com/gin-gonic/gin"
 
 	workbench_req "github.com/devin/oh-my-workbench/api/internal/domain/req/workbench"
@@ -34,8 +35,10 @@ func finish(c *gin.Context, v any, e error) {
 	response.Fail(c, 503, "工作台数据暂不可用，请重试")
 }
 
+// RegisterRoutes attaches dashboard queries and explicit user commands to the authenticated group.
 func (h *Router) RegisterRoutes(r *gin.RouterGroup) {
 	r.GET("/statistics", h.statistics)
+	r.POST("/tasks", h.taskCommand)
 	r.GET("/issues", h.issues)
 	r.GET("/records/page", h.records)
 	r.POST("/notifications/page", h.notifications)
@@ -86,4 +89,25 @@ func (h *Router) readAll(c *gin.Context) {
 		return
 	}
 	finish(c, nil, h.service.ReadAll(c.Request.Context(), auth_router.CurrentUserID(c), input))
+}
+
+// taskCommand requires a fresh installation pin and unique request ID for each user gesture.
+func (h *Router) taskCommand(c *gin.Context) {
+	var in workbench_req.TaskCommandRequest
+	c.Request.Body = http.MaxBytesReader(c.Writer, c.Request.Body, 68<<10)
+	if c.ContentType() != gin.MIMEJSON || c.ShouldBindJSON(&in) != nil {
+		response.Fail(c, 400, "操作参数无效")
+		return
+	}
+	result, err := h.service.TaskCommand(c.Request.Context(), auth_router.CurrentUserID(c), in)
+	switch {
+	case errors.Is(err, appaction.ErrConflict), errors.Is(err, appaction.ErrReplay):
+		response.Fail(c, 409, "操作已处理或授权已变化，请刷新后核对")
+	case errors.Is(err, appaction.ErrArguments):
+		response.Fail(c, 400, "待办参数无效")
+	case err != nil && !errors.Is(err, workbench_domain.ErrInvalid):
+		response.Fail(c, 502, "无法确认操作结果，请到应用中核对")
+	default:
+		finish(c, result, err)
+	}
 }

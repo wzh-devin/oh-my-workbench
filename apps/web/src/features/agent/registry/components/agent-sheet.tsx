@@ -6,6 +6,7 @@
  * Create opens the same drawer on the Settings form alone. The list record
  * lives in the workspace store; tools, sessions and the API key live here.
  */
+import { useViewMotion } from "@workbench/ui/use-view-motion"
 import { zodResolver } from "@hookform/resolvers/zod"
 import { useEffect, useMemo, useRef, useState } from "react"
 import { useForm } from "react-hook-form"
@@ -181,6 +182,7 @@ function AgentIdChip({ id }: { id: string }) {
   )
 }
 
+/** 切换 Agent 详情页签时保留表单和当前操作状态。 */
 function AgentSheetView({
   agent,
   details,
@@ -202,6 +204,7 @@ function AgentSheetView({
   onStep: (direction: 1 | -1) => void
   actions: SheetActions
 }) {
+  const panel = useViewMotion(tab)
   const source = toSheetFormValues(agent, details)
   const schema = useMemo(
     () => agentFormSchema(agents, agent.id),
@@ -436,7 +439,7 @@ function AgentSheetView({
         </div>
 
         <ScrollArea className={SHEET_BODY}>
-          <div className="flex flex-col gap-4 px-5 py-4">
+          <div ref={panel} className="flex flex-col gap-4 px-5 py-4">
             <TabsContent value="overview" className="flex flex-col gap-4">
               <AgentOverviewTab
                 agent={agent}

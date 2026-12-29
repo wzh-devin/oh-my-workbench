@@ -22,27 +22,25 @@ import {
   ItemTitle,
 } from "@/components/ui/item"
 import { Spinner } from "@/components/ui/spinner"
-import type { useProviderEditor } from "../../hooks/use-provider-editor"
+import type { useCodexLogin } from "../../hooks/use-codex-login"
 
 const COPIED_RESET_MS = 2000
 
 /** 以结构化卡片承载设备码授权流程：一键复制、后台轮询状态与已授权操作。 */
 export function CodexLoginField({
-  state,
+  login,
+  connected,
+  onConnect,
+  busy,
   id,
 }: {
-  state: Pick<
-    ReturnType<typeof useProviderEditor>,
-    | "codexLogin"
-    | "connectCodex"
-    | "formAction"
-    | "providerDraft"
-    | "testCurrent"
-  >
+  login: ReturnType<typeof useCodexLogin>
+  connected: boolean
+  onConnect: () => void
+  busy: boolean
   id: string
 }) {
-  const { device, error, pending, cancel } = state.codexLogin
-  const connected = state.providerDraft.credentialConfigured
+  const { device, error, pending, cancel } = login
   const reducedMotion = useReducedMotion()
   const [copied, setCopied] = useState(false)
   const resetTimer = useRef<number | null>(null)
@@ -53,6 +51,7 @@ export function CodexLoginField({
     }
   }, [])
 
+  /** 复制设备码，短暂显示确认状态。 */
   const copyCode = (code: string) => {
     if (typeof navigator === "undefined" || !navigator.clipboard) {
       toast.error("复制失败，请手动复制设备码")
@@ -187,24 +186,9 @@ export function CodexLoginField({
                   <Button
                     type="button"
                     size="sm"
-                    variant="outline"
-                    disabled={state.formAction.pending}
-                    onClick={() => void state.testCurrent()}
-                  >
-                    {state.formAction.pending && (
-                      <Spinner aria-label="正在测试" />
-                    )}
-                    测试连接
-                  </Button>
-                  <Button
-                    type="button"
-                    size="sm"
                     variant="ghost"
-                    disabled={
-                      !state.providerDraft.name.trim() ||
-                      state.formAction.pending
-                    }
-                    onClick={state.connectCodex}
+                    disabled={busy}
+                    onClick={onConnect}
                   >
                     重新登录
                   </Button>
@@ -220,19 +204,14 @@ export function CodexLoginField({
                 </ItemMedia>
                 <ItemContent>
                   <ItemTitle>ChatGPT 设备授权</ItemTitle>
-                  <ItemDescription>
-                    授权完成后自动保存服务商，再添加并测试模型
-                  </ItemDescription>
+                  <ItemDescription>授权后即可获取模型列表</ItemDescription>
                 </ItemContent>
                 <ItemActions>
                   <Button
                     type="button"
                     size="sm"
-                    disabled={
-                      !state.providerDraft.name.trim() ||
-                      state.formAction.pending
-                    }
-                    onClick={state.connectCodex}
+                    disabled={busy}
+                    onClick={onConnect}
                   >
                     使用 ChatGPT 登录
                   </Button>

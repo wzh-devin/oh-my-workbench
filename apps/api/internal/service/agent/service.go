@@ -15,6 +15,7 @@ import (
 	agent_req "github.com/devin/oh-my-workbench/api/internal/domain/req/agent"
 	"github.com/devin/oh-my-workbench/api/internal/repository"
 	"github.com/devin/oh-my-workbench/api/internal/shared/credentialkey"
+	"github.com/devin/oh-my-workbench/api/internal/shared/jsonconfig"
 	"golang.org/x/sync/singleflight"
 )
 
@@ -26,12 +27,13 @@ type Runtime interface {
 }
 
 type Service struct {
-	repository    *repository.Store
-	runtime       Runtime
-	credentialKey []byte
-	cipher        cipher.AEAD
-	codexLogins   codexLoginFlows
-	codexRefresh  singleflight.Group
+	repository     *repository.Store
+	runtime        Runtime
+	credentialKey  []byte
+	cipher         cipher.AEAD
+	codexLogins    codexLoginFlows
+	codexRefresh   singleflight.Group
+	catalogRefresh singleflight.Group
 }
 
 type Options struct {
@@ -168,7 +170,17 @@ func (s *Service) ResolveChatModel(ctx context.Context, modelID int64) (agent_dt
 	if modelStatus(provider, model) != agent_domain.ModelStatusReady {
 		return agent_dto.ModelSnapshot{}, agent_domain.ErrChatModelUnavailable
 	}
-	config, _, err := modelExecution(provider, model)
+	fields, _, err := modelExecutionFields(provider, model)
+	if err != nil {
+		return agent_dto.ModelSnapshot{}, agent_domain.ErrChatModelUnavailable
+	}
+	var capabilities struct {
+		Tools *bool `json:"tools"`
+	}
+	if raw, ok := fields["capabilities"]; ok && json.Unmarshal(raw, &capabilities) != nil {
+		return agent_dto.ModelSnapshot{}, agent_domain.ErrChatModelUnavailable
+	}
+	config, err := jsonconfig.Marshal(fields)
 	if err != nil {
 		return agent_dto.ModelSnapshot{}, agent_domain.ErrChatModelUnavailable
 	}
@@ -196,5 +208,6 @@ func (s *Service) ResolveChatModel(ctx context.Context, modelID int64) (agent_dt
 		ConfigRevision: int32(model.ConfigRevision),
 		Config:         config,
 		Checks:         passedChecks,
+		ToolCalling:    capabilities.Tools,
 	}, nil
 }

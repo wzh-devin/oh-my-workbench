@@ -30,21 +30,53 @@ const parameterMap = {
   reasoningEffort: "reasoning_effort",
 } as const
 
-/** 从兼容目录（如 OpenRouter）的 supported_parameters 中提取推理能力声明。 */
-function extractOpenAIReasoningConfig(
+/** 只读取兼容目录明确返回的参数、输入类型与上下文，不推断推理档位。 */
+function extractCatalogConfig(
   entry: Record<string, unknown>
-): Record<string, unknown> | undefined {
-  if (!Array.isArray(entry.supported_parameters)) return undefined
-  const supportsReasoning = entry.supported_parameters.some(
-    (item) => item === "reasoning" || item === "include_reasoning"
-  )
-  if (!supportsReasoning) return undefined
+): Record<string, unknown> {
+  const capabilities: Record<string, boolean> = {}
+  const parameters = entry.supported_parameters
+  if (
+    Array.isArray(parameters) &&
+    parameters.every((item) => typeof item === "string")
+  ) {
+    if (parameters.includes("tools")) capabilities.tools = true
+    if (parameters.includes("parallel_tool_calls"))
+      capabilities.parallelTools = true
+    if (
+      parameters.includes("structured_outputs") ||
+      parameters.includes("response_format")
+    )
+      capabilities.structuredOutput = true
+    if (parameters.includes("prompt_cache_key")) capabilities.promptCache = true
+    if (
+      parameters.includes("reasoning") ||
+      parameters.includes("include_reasoning")
+    )
+      capabilities.reasoning = true
+  }
+  const architecture = entry.architecture
+  if (
+    architecture &&
+    typeof architecture === "object" &&
+    "input_modalities" in architecture
+  ) {
+    const inputs = architecture.input_modalities
+    if (
+      Array.isArray(inputs) &&
+      inputs.length &&
+      inputs.every((item) => typeof item === "string")
+    )
+      capabilities.vision = inputs.includes("image")
+  }
+  const context = entry.context_length
   return {
-    capabilities: {
-      reasoning: true,
-      reasoningEfforts: ["off", "low", "medium", "high"],
-    },
-    defaults: { reasoningEffort: "medium" },
+    ...(Object.keys(capabilities).length ? { capabilities } : {}),
+    ...(typeof context === "number" &&
+    Number.isSafeInteger(context) &&
+    context > 0
+      ? { limits: { context } }
+      : {}),
   }
 }
 
@@ -59,6 +91,7 @@ export const openaiAdapter: ProviderAdapter = {
     }
   },
 
+  /** 读取服务商提供的模型名称和原始 ID。 */
   async listModels(connection, signal) {
     const url = endpoint(connection.baseUrl, "models")
     return readCatalog(
@@ -68,7 +101,8 @@ export const openaiAdapter: ProviderAdapter = {
         field: "data",
         id: "id",
         protocol: "openai",
-        extractConfig: extractOpenAIReasoningConfig,
+        name: "name",
+        extractConfig: extractCatalogConfig,
       },
       signal
     )

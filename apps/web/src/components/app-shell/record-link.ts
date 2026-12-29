@@ -4,17 +4,12 @@
 // with a crumb back to the list. The name travels with the id because records
 // created in the browser exist only in that page's state.
 
-export type RecordKind = "workflow" | "agent"
+export type RecordKind = "agent"
 
 export const RECORD_LISTS: Record<
   RecordKind,
   { editor: string; list: string; label: string }
 > = {
-  workflow: {
-    editor: "/workflow-editor",
-    list: "/workflows",
-    label: "Workflows",
-  },
   agent: { editor: "/agent-builder", list: "/agents", label: "Agents" },
 }
 

@@ -6,6 +6,7 @@ import { Button } from "@/components/ui/button"
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
 import { Skeleton } from "@/components/ui/skeleton"
 import { authApi, loginDestination } from "../api/auth-api"
+import type { SSOProvider } from "../model/data"
 import { useAuth } from "../hooks/auth-context"
 import { InitializeAdminDialog } from "./initialize-admin-dialog"
 import { SignInForm } from "./sign-in-form"
@@ -14,14 +15,21 @@ import { SignInForm } from "./sign-in-form"
 export function Auth() {
   const auth = useAuth()
   const location = useLocation()
+  const query = new URLSearchParams(location.search)
+  const from = loginDestination(location.state?.from ?? query.get("from"))
+  const [providers, setProviders] = useState<SSOProvider[]>([])
   const [initialized, setInitialized] = useState<boolean | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [username, setUsername] = useState("")
+  /** 同步读取初始化状态和已启用的登录方式。 */
   const loadStatus = useCallback(
     (signal?: AbortSignal) =>
       authApi.status(signal).then(
         (result) => {
-          if (!signal?.aborted) setInitialized(result.initialized)
+          if (!signal?.aborted) {
+            setInitialized(result.initialized)
+            setProviders(result.providers)
+          }
         },
         (error: unknown) => {
           if (!signal?.aborted)
@@ -32,7 +40,7 @@ export function Auth() {
             )
         }
       ),
-    []
+    [setInitialized, setProviders]
   )
   useEffect(() => {
     const controller = new AbortController()
@@ -40,8 +48,7 @@ export function Auth() {
     return () => controller.abort()
   }, [loadStatus])
 
-  if (auth.status === "authenticated")
-    return <Navigate to={loginDestination(location.state?.from)} replace />
+  if (auth.status === "authenticated") return <Navigate to={from} replace />
   return (
     <main className="flex min-h-svh w-full items-center justify-center p-4">
       {initialized === null ? (
@@ -82,6 +89,9 @@ export function Auth() {
         </Card>
       ) : (
         <SignInForm
+          from={from}
+          result={query.get("sso")}
+          providers={providers}
           username={username}
           disabled={!initialized || auth.status === "loading"}
         />

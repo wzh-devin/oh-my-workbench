@@ -1,0 +1,14 @@
+*
+!api/
+!api/**
+!web/
+!web/**
+!sdk/
+!sdk/**
+**/node_modules
+**/test
+**/dist
+**/.env*
+**/*.key
+**/*.pem
+**/.DS_Store

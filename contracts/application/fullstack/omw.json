@@ -1,0 +1,9 @@
+{
+  "schemaVersion": 1,
+  "id": "hello",
+  "name": "你好，工作台",
+  "description": "输入名字，向同源服务请求一句问候。",
+  "navigation": { "path": "/" },
+  "build": { "dockerfile": "service/Dockerfile", "context": "." },
+  "runtime": { "port": 8080, "healthCheckPath": "/health" }
+}

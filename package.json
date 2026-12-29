@@ -8,9 +8,11 @@
     "node": "^22.22.3 || ^24.16.0 || >=26.3.0"
   },
   "scripts": {
+    "app:build:local": "node scripts/build-system-app.mjs",
+    "app:build": "go build -C apps/api -o bin/app-build ./cmd/app-build && apps/api/bin/app-build",
     "dev": "pnpm --parallel --filter \"./apps/*\" dev",
-    "build": "pnpm --filter @workbench/web build && cd apps/api && go build -o bin/server ./cmd/server",
-    "start": "cd apps/api && ./bin/server",
+    "build": "pnpm --filter @workbench/web build && cd apps/api && go build -o bin/ ./cmd/server ./cmd/deployer ./cmd/app-build",
+    "start": "node scripts/dev-api.mjs --prebuilt",
     "lint": "eslint .",
     "typecheck": "pnpm --filter @workbench/web typecheck && pnpm --filter @workbench/agent-runtime typecheck && cd apps/api && go vet ./...",
     "format": "prettier --write \"apps/**/*.{ts,tsx,css}\"",

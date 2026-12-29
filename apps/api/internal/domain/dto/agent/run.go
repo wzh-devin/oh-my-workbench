@@ -3,6 +3,8 @@ package agent
 import (
 	"context"
 	"time"
+
+	"github.com/devin/oh-my-workbench/api/internal/domain/appaction"
 )
 
 // ContextFile retains the original attachment metadata in the API, never a path supplied by a tool.
@@ -41,8 +43,9 @@ type ContextCheckpoint struct {
 	MaskSeq    int64  `json:"maskSeq"`
 }
 
-// WorkspaceBinding 携带单次 Run 绑定的工作区文件面与可选直连沙箱信息。
+// WorkspaceBinding 携带单次 Run 绑定的工作区文件面、可选沙箱清单和执行端点。
 type WorkspaceBinding struct {
+	Inventory      *appaction.Action
 	WorkspaceID    string
 	RootKey        string
 	StorageBaseURL string
@@ -57,7 +60,13 @@ type AppTool struct {
 	OnLoad, Preload, ReadOnly                  bool
 }
 
-// AppManifest groups the instructions and actions of one built-in app the conversation referenced.
+// AppDirectoryEntry describes granted operations without exposing callable definitions.
+type AppDirectoryEntry struct {
+	AppID, Name string
+	Operations  []string
+}
+
+// AppManifest groups the instructions and actions of one app the conversation referenced.
 type AppManifest struct {
 	AppID, Instructions string
 	Tools               []AppTool
@@ -85,10 +94,17 @@ type MCPServerManifest struct {
 }
 
 type RunInput struct {
-	Apps       []AppManifest
-	Skills     []SkillManifest
-	MCPServers []MCPServerManifest
-	// InvokeApp executes one action of an app, skill or MCP server under the run's policy, keyed by its mode.
+	AppStatusJSON       string
+	AppInspection       *appaction.Action
+	AppManagement       *appaction.Action
+	AppCreation         *appaction.Action
+	AppPublication      *appaction.Action
+	AwaitAppPublication bool
+	AppDirectory        []AppDirectoryEntry
+	Apps                []AppManifest
+	Skills              []SkillManifest
+	MCPServers          []MCPServerManifest
+	// InvokeApp dispatches app, skill, MCP and sandbox inventory requests under the run policy.
 	InvokeApp          func(ctx context.Context, callID, appMode, args string) (modelData, receipt string, err error)
 	RunID              string
 	SessionID          string

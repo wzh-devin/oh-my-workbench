@@ -2,10 +2,10 @@ import { useEffect, useId, useRef, useState, type FormEvent } from "react"
 import { Link } from "react-router"
 import {
   ArchiveIcon,
+  BrainCircuitIcon,
   ClockIcon,
   FolderIcon,
   FolderOpenIcon,
-  LayoutGridIcon,
   MoreHorizontalIcon,
   PinIcon,
   PinOffIcon,
@@ -44,6 +44,7 @@ import { Badge } from "@/components/reui/badge"
 import { motionTokens } from "@/components/arc/lib/motion-tokens"
 import { useAgentWorkspace } from "../hooks/agent-provider"
 import { isAgentMessageRunning, type AgentSession } from "../model/agent-state"
+import { WorkspaceEnvironmentDialog } from "./workspace-environment-dialog"
 import styles from "../styles/agent-sidebar.module.css"
 
 export type SidebarSessionItem = {
@@ -161,7 +162,7 @@ export type AgentSidebarProps = {
   onLoadMoreHistory: () => void
 }
 
-/** Groups conversations by persisted workspace and keeps detached conversations searchable. */
+/** 按工作区组织会话，底部分别进入模型配置和其他 Agent 设置。 */
 export function AgentSidebar({
   sessions,
   activeId,
@@ -199,6 +200,10 @@ export function AgentSidebar({
   const [workspacesGroupOpen, setWorkspacesGroupOpen] = useState(true)
   const [openFolders, setOpenFolders] = useState<Record<string, boolean>>({})
   const [createDialogOpen, setCreateDialogOpen] = useState(false)
+  const [environmentTarget, setEnvironmentTarget] = useState<{
+    id: string
+    name: string
+  } | null>(null)
   const [workspaceName, setWorkspaceName] = useState("")
 
   // 支持 ⌘K / Ctrl+K 快捷聚焦会话搜索框
@@ -394,17 +399,6 @@ export function AgentSidebar({
           <ClockIcon aria-hidden="true" className="opacity-70" />
           <span className="truncate">定时任务</span>
         </Button>
-
-        <Button
-          type="button"
-          variant="ghost"
-          size="sm"
-          className={innerNavRowClassName(false)}
-          onClick={() => toast.info("应用功能规划中")}
-        >
-          <LayoutGridIcon aria-hidden="true" className="opacity-70" />
-          <span className="truncate">应用</span>
-        </Button>
       </div>
 
       <Separator className="my-1" />
@@ -580,6 +574,12 @@ export function AgentSidebar({
                             sideOffset={4}
                           >
                             <DropdownMenuGroup>
+                              <DropdownMenuItem
+                                onClick={() => setEnvironmentTarget(workspace)}
+                              >
+                                <SettingsIcon aria-hidden="true" />
+                                沙箱环境
+                              </DropdownMenuItem>
                               {!workspace.isDefault && (
                                 <DropdownMenuItem
                                   onClick={() =>
@@ -694,19 +694,36 @@ export function AgentSidebar({
       </nav>
 
       <div className={styles.footer}>
-        <Link
-          to="/agent/settings/models"
-          onClick={onNavigateSettings}
-          className={cn(
-            buttonVariants({ variant: "ghost", size: "sm" }),
-            innerNavRowClassName(false)
-          )}
-        >
-          <SettingsIcon aria-hidden="true" className="opacity-70" />
-          <span>Agent 设置</span>
-        </Link>
+        {[
+          {
+            href: "/agent/settings/models",
+            label: "模型设置",
+            icon: BrainCircuitIcon,
+          },
+          { href: "/agent/settings", label: "Agent 设置", icon: SettingsIcon },
+        ].map(({ href, label, icon: Icon }) => (
+          <Link
+            key={href}
+            to={href}
+            onClick={onNavigateSettings}
+            className={cn(
+              buttonVariants({ variant: "ghost", size: "sm" }),
+              innerNavRowClassName(false)
+            )}
+          >
+            <Icon aria-hidden="true" className="opacity-70" />
+            <span>{label}</span>
+          </Link>
+        ))}
       </div>
 
+      {environmentTarget && (
+        <WorkspaceEnvironmentDialog
+          workspace={environmentTarget}
+          onClose={() => setEnvironmentTarget(null)}
+          onSaved={retryWorkspaces}
+        />
+      )}
       <Dialog open={createDialogOpen} onOpenChange={setCreateDialogOpen}>
         <DialogContent>
           <DialogHeader>

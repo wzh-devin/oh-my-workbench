@@ -1,7 +1,8 @@
 import { z } from "zod"
 import { useEffect, useState } from "react"
 import { toast } from "sonner"
-import { useTodos, refreshTodoSession } from "@/features/todos/model/store"
+import { useAuth } from "@/features/auth/hooks/auth-context"
+import { useMarket } from "@/features/subapps/model/market"
 import {
   onResourceChange,
   onListRefresh,
@@ -12,6 +13,25 @@ import { onPageResume } from "@/lib/requests/page-resume"
 const days = z.record(z.string(), z.number())
 export const dashboardStatisticsSchema = z.object({
   todos: z.object({
+    available: z.boolean(),
+    lists: z.array(
+      z.object({
+        id: z.string(),
+        name: z.string(),
+        pending: z.number(),
+        total: z.number(),
+      })
+    ),
+    tasks: z.array(
+      z.object({
+        id: z.string(),
+        version: z.number(),
+        title: z.string(),
+        listId: z.string().nullable(),
+        dueDate: z.string().nullable(),
+        listName: z.string(),
+      })
+    ),
     total: z.number(),
     pending: z.number(),
     listCount: z.number(),
@@ -62,16 +82,6 @@ export const dashboardIssuesSchema = z.object({
       kind: z.enum(["mail", "storage"]),
     })
   ),
-  pending: z.array(
-    z.object({
-      id: z.string(),
-      version: z.number(),
-      title: z.string(),
-      listId: z.string().nullable(),
-      dueDate: z.string().nullable(),
-      listName: z.string(),
-    })
-  ),
 })
 export const notificationSchema = z.object({
   id: z.string(),
@@ -90,6 +100,7 @@ export const workbenchRequest = async <T>(
   path: string,
   schema: z.ZodType<T>,
   signal: AbortSignal,
+  refresh: () => Promise<void>,
   body?: unknown
 ): Promise<T> => {
   const response = await fetch(`/api/workbench${path}`, {
@@ -106,7 +117,7 @@ export const workbenchRequest = async <T>(
   })
   const payload: unknown = await response.json().catch(() => null)
   if (!response.ok) {
-    if (response.status === 401) void refreshTodoSession()
+    if (response.status === 401) void refresh()
     const parsed = z.object({ message: z.string() }).safeParse(payload)
     throw new Error(parsed.success ? parsed.data.message : "读取工作台数据失败")
   }
@@ -121,10 +132,12 @@ export const useWorkbenchQuery = <T>(
   module = "dashboard",
   enabled = true
 ) => {
-  const { userId } = useTodos(),
+  const { user, refresh } = useAuth()
+  const { signature } = useMarket()
+  const userId = user?.id,
     bodyKey = JSON.stringify(body),
     [attempt, setAttempt] = useState(0),
-    key = JSON.stringify([path, bodyKey])
+    key = JSON.stringify([path, bodyKey, signature])
   const [result, setResult] = useState({
     key: "",
     userId: null as string | null,
@@ -140,6 +153,7 @@ export const useWorkbenchQuery = <T>(
           path,
           schema,
           controller.signal,
+          refresh,
           bodyKey === undefined ? undefined : JSON.parse(bodyKey)
         )
           .then((data) => {
@@ -165,7 +179,7 @@ export const useWorkbenchQuery = <T>(
       clearTimeout(timer)
       controller.abort()
     }
-  }, [path, schema, key, userId, bodyKey, attempt, initial, enabled])
+  }, [path, schema, key, userId, bodyKey, attempt, initial, enabled, refresh])
   useEffect(() => {
     if (!enabled) return
     return onResourceChange(
@@ -189,7 +203,15 @@ export const useWorkbenchQuery = <T>(
   }
 }
 export const emptyStatistics: z.infer<typeof dashboardStatisticsSchema> = {
-  todos: { total: 0, pending: 0, listCount: 1, daily: {} },
+  todos: {
+    available: false,
+    lists: [],
+    tasks: [],
+    total: 0,
+    pending: 0,
+    listCount: 1,
+    daily: {},
+  },
   mail: { total: 0, unread: 0, accountCount: 0, daily: {} },
   assets: {
     total: 0,
@@ -209,7 +231,6 @@ export const emptyDashboardPage: z.infer<typeof dashboardPageSchema> = {
 }
 export const emptyIssues: z.infer<typeof dashboardIssuesSchema> = {
   connections: [],
-  pending: [],
 }
 export const emptyNotifications: z.infer<typeof notificationPageSchema> = {
   records: [],

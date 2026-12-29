@@ -8,6 +8,7 @@ import NotFound from "@/pages/not-found"
 import { AppLayout } from "../layouts/app-layout"
 import { AppProviders } from "../providers/app-providers"
 
+/** Show a skeleton while a route is loading. */
 function PageLoading() {
   return (
     <main
@@ -27,7 +28,15 @@ export const routes: RouteObject[] = [
     ErrorBoundary: ErrorPage,
     HydrateFallback: PageLoading,
     children: [
-      { index: true, element: <Navigate to="/dashboard" replace /> },
+      { index: true, element: <Navigate to="/agent" replace /> },
+      // 旧书签在挂载工作台布局前跳转，避免登录后再回到已下线的页面。
+      { path: "dashboard", element: <Navigate to="/agent" replace /> },
+      {
+        path: "apps/verify",
+        lazy: async () => ({
+          Component: (await import("@/pages/verify")).default,
+        }),
+      },
       {
         path: "login",
         lazy: async () => ({
@@ -37,6 +46,13 @@ export const routes: RouteObject[] = [
       {
         Component: AppLayout,
         children: [
+          {
+            path: "sandboxes/:view?",
+            lazy: async () => ({
+              Component: (await import("@/features/sandboxes/sandbox-page"))
+                .SandboxPage,
+            }),
+          },
           {
             path: "agent",
             lazy: async () => ({
@@ -51,7 +67,7 @@ export const routes: RouteObject[] = [
           },
           {
             path: "agent/settings",
-            element: <Navigate to="/agent/settings/models" replace />,
+            element: <Navigate to="/agent/settings/plugins" replace />,
           },
           {
             path: "agent/settings/:section",
@@ -72,46 +88,59 @@ export const routes: RouteObject[] = [
             }),
           },
           {
-            path: "notes",
+            path: "apps",
             lazy: async () => ({
-              Component: (await import("@/pages/notes")).default,
+              Component: (await import("@/pages/apps")).default,
             }),
           },
           {
-            path: "todos",
+            path: "apps/run/:installation",
             lazy: async () => ({
-              Component: (await import("@/pages/todos")).default,
+              Component: (await import("@/features/subapps")).EmbeddedAppPage,
             }),
           },
           {
-            path: "mail",
+            path: "apps/open",
             lazy: async () => ({
-              Component: (await import("@/pages/mail")).default,
+              Component: (await import("@/features/subapps")).OpenAppPage,
             }),
           },
           {
-            path: "assets",
+            path: "apps/:appId",
             lazy: async () => ({
-              Component: (await import("@/pages/assets")).default,
+              Component: (await import("@/features/subapps")).AppDetailLayout,
             }),
-          },
-          {
-            path: "dashboard",
-            lazy: async () => ({
-              Component: (await import("@/pages/dashboard")).default,
-            }),
-          },
-          {
-            path: "workflows",
-            lazy: async () => ({
-              Component: (await import("@/pages/workflows")).default,
-            }),
-          },
-          {
-            path: "workflow-editor",
-            lazy: async () => ({
-              Component: (await import("@/pages/workflow-editor")).default,
-            }),
+            children: [
+              {
+                index: true,
+                lazy: async () => ({
+                  Component: (await import("@/features/subapps")).AppOverview,
+                }),
+              },
+              {
+                // Keep old bookmarks usable after moving development into the workspace.
+                path: "development",
+                element: <Navigate to=".." replace />,
+              },
+              {
+                path: "versions",
+                lazy: async () => ({
+                  Component: (await import("@/features/subapps")).AppVersions,
+                }),
+              },
+              {
+                path: "events",
+                lazy: async () => ({
+                  Component: (await import("@/features/subapps")).AppEvents,
+                }),
+              },
+              {
+                path: "configure/:releaseId",
+                lazy: async () => ({
+                  Component: (await import("@/features/subapps")).DeployWizard,
+                }),
+              },
+            ],
           },
           {
             path: "agents",

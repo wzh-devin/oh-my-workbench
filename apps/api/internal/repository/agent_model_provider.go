@@ -9,9 +9,11 @@ import (
 	"gorm.io/gorm/clause"
 
 	"github.com/jackc/pgx/v5/pgconn"
+	"github.com/redis/go-redis/v9"
 	"gorm.io/gorm"
 
 	agent_domain "github.com/devin/oh-my-workbench/api/internal/domain/agent"
+	agent_dto "github.com/devin/oh-my-workbench/api/internal/domain/dto/agent"
 	"github.com/devin/oh-my-workbench/api/internal/shared/idgen"
 )
 
@@ -31,6 +33,51 @@ type AgentModelProvider struct {
 
 type AgentModelProviderRepository struct {
 	*Store
+}
+
+// CachedCatalog 按目录范围读取已校验的模型元数据，未命中时返回 nil。
+func (r *AgentModelProviderRepository) CachedCatalog(ctx context.Context, key string) ([]agent_dto.CatalogModel, error) {
+	if r.rdb == nil {
+		return nil, nil
+	}
+	ctx, cancel := context.WithTimeout(ctx, 250*time.Millisecond)
+	defer cancel()
+	data, err := r.rdb.Get(ctx, key).Bytes()
+	if errors.Is(err, redis.Nil) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	var models []agent_dto.CatalogModel
+	if err := json.Unmarshal(data, &models); err != nil {
+		return nil, err
+	}
+	return models, nil
+}
+
+// CacheCatalog 只保存上游模型元数据，连接凭据与工作区开关不进入缓存。
+func (r *AgentModelProviderRepository) CacheCatalog(ctx context.Context, key string, models []agent_dto.CatalogModel) error {
+	if r.rdb == nil {
+		return nil
+	}
+	data, err := json.Marshal(models)
+	if err != nil {
+		return err
+	}
+	ctx, cancel := context.WithTimeout(ctx, 250*time.Millisecond)
+	defer cancel()
+	return r.rdb.Set(ctx, key, data, time.Hour).Err()
+}
+
+// AdoptCatalog 将草稿目录及剩余有效期复制到已提交连接，不覆盖并发获取的新目录。
+func (r *AgentModelProviderRepository) AdoptCatalog(ctx context.Context, draftKey, savedKey string) error {
+	if r.rdb == nil {
+		return nil
+	}
+	ctx, cancel := context.WithTimeout(ctx, 250*time.Millisecond)
+	defer cancel()
+	return r.rdb.Copy(ctx, draftKey, savedKey, r.rdb.Options().DB, false).Err()
 }
 
 func (AgentModelProvider) TableName() string { return "omw_agent_model_provider" }

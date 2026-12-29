@@ -1,3 +1,4 @@
+import { ViewModeTransition } from "@workbench/ui/view-mode-transition"
 import {
   useCallback,
   useEffect,
@@ -33,8 +34,8 @@ import {
 } from "@/components/ui/sheet"
 import { Skeleton } from "@/components/ui/skeleton"
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group"
-import { createFilterQuery } from "@/components/reui/filters/filters-query"
-import type { FilterQuery } from "@/components/reui/filters/filters-types"
+import { createFilterQuery } from "@workbench/rules-react/query"
+import type { FilterQuery } from "@workbench/rules-react/types"
 import { traceApi } from "../api/trace-api"
 import {
   TRACE_KIND,
@@ -98,12 +99,7 @@ function pickDefaultSpanId(spans: readonly TraceSpan[]): string | null {
   return firstLlm?.id ?? spans[spans.length - 1]?.id ?? null
 }
 
-/**
- * 单会话 Agent Trace 工作台：
- * - 顶部全宽三泳道宏观时间条 + 紧凑筛选栏
- * - 主区采用左紧凑执行列表 + 右结构化详情面板双栏；关闭右侧面板时列表自动铺满
- * - 拓扑模式支持自由拖动节点排布
- */
+/** 在会话轨迹与拓扑间切换，保留时间条、筛选条件和所选节点详情。 */
 export function TraceWorkbench({
   sessionId,
   embedded = false,
@@ -680,11 +676,7 @@ export function TraceWorkbench({
           </Empty>
         ) : (
           <>
-            {/* Keyed by view so switching 轨迹 / 拓扑 replays the shared fade. */}
-            <div
-              key={viewMode}
-              className="min-h-0 min-w-0 flex-1 animate-in overflow-hidden duration-200 ease-[cubic-bezier(0.22,1,0.36,1)] fade-in-0 motion-reduce:animate-none"
-            >
+            <ViewModeTransition value={viewMode} className="overflow-hidden">
               {viewMode === "trace" ? (
                 <TraceFlowList
                   spans={filteredSpans}
@@ -717,7 +709,7 @@ export function TraceWorkbench({
                   onHoverSpan={handleHoverSpan}
                 />
               )}
-            </div>
+            </ViewModeTransition>
 
             {/* 桌面端（>= lg）：右侧常驻可调宽详情栏，点击关闭后左侧自动铺满 */}
             {!isNarrow && selectedSpan && (

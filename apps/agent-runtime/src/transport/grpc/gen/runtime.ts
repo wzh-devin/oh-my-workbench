@@ -1,6 +1,7 @@
 import type * as grpc from '@grpc/grpc-js';
 import type { MessageTypeDefinition } from '@grpc/proto-loader';
 
+import type { AppDirectoryEntry as _workbench_agent_v1_AppDirectoryEntry, AppDirectoryEntry__Output as _workbench_agent_v1_AppDirectoryEntry__Output } from './workbench/agent/v1/AppDirectoryEntry.ts';
 import type { AppManifest as _workbench_agent_v1_AppManifest, AppManifest__Output as _workbench_agent_v1_AppManifest__Output } from './workbench/agent/v1/AppManifest.ts';
 import type { AppTool as _workbench_agent_v1_AppTool, AppTool__Output as _workbench_agent_v1_AppTool__Output } from './workbench/agent/v1/AppTool.ts';
 import type { AppToolRequest as _workbench_agent_v1_AppToolRequest, AppToolRequest__Output as _workbench_agent_v1_AppToolRequest__Output } from './workbench/agent/v1/AppToolRequest.ts';
@@ -52,6 +53,7 @@ export interface ProtoGrpcType {
   workbench: {
     agent: {
       v1: {
+        AppDirectoryEntry: MessageTypeDefinition<_workbench_agent_v1_AppDirectoryEntry, _workbench_agent_v1_AppDirectoryEntry__Output>
         AppManifest: MessageTypeDefinition<_workbench_agent_v1_AppManifest, _workbench_agent_v1_AppManifest__Output>
         AppTool: MessageTypeDefinition<_workbench_agent_v1_AppTool, _workbench_agent_v1_AppTool__Output>
         AppToolRequest: MessageTypeDefinition<_workbench_agent_v1_AppToolRequest, _workbench_agent_v1_AppToolRequest__Output>

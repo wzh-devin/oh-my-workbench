@@ -8,8 +8,8 @@ import (
 	"gorm.io/gorm"
 	"gorm.io/gorm/clause"
 
+	agent_domain "github.com/devin/oh-my-workbench/api/internal/domain/agent"
 	settings_domain "github.com/devin/oh-my-workbench/api/internal/domain/settings"
-	"github.com/devin/oh-my-workbench/api/internal/platform/outbound"
 	"github.com/devin/oh-my-workbench/api/internal/shared/idgen"
 )
 
@@ -37,29 +37,9 @@ func (r *SystemSettingRepository) ProxyGet(ctx context.Context, userID int64, se
 	return New(r.db, nil).SystemSetting.Get(ctx, userID, settings_domain.ProxyKeyPrefix+service)
 }
 
-// Publish the setting and fence the old mailbox listeners in the same transaction.
+// ProxySave persists the encrypted proxy configuration under the owner lock.
 func (r *SystemSettingRepository) ProxySave(ctx context.Context, userID int64, service string, ciphertext []byte, version int) (SystemSetting, error) {
-	var record SystemSetting
-	err := r.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
-		var err error
-		record, err = New(tx, nil).SystemSetting.Save(ctx, userID, settings_domain.ProxyKeyPrefix+service, ciphertext, version)
-		if err != nil {
-			return err
-		}
-		provider := ""
-		if service == outbound.QQ {
-			provider = "QQ"
-		}
-		if service == outbound.Gmail {
-			provider = "Gmail"
-		}
-		if provider != "" {
-			return tx.Table("omw_mail_account").Where("user_id = ? AND provider = ?", userID, provider).
-				Updates(map[string]any{"lease_token": nil, "lease_until": nil, "updated_at": time.Now().UTC()}).Error
-		}
-		return nil
-	})
-	return record, err
+	return r.Save(ctx, userID, settings_domain.ProxyKeyPrefix+service, ciphertext, version)
 }
 
 // user_id=0 是系统作用域；初始化发生在管理员创建前，不依赖用户行锁。
@@ -75,19 +55,6 @@ func (r *SystemSettingRepository) InitializeSystem(ctx context.Context, key stri
 	return r.Get(ctx, 0, key)
 }
 
-func (r *SystemSettingRepository) SaveSystem(ctx context.Context, value []byte, version int) (SystemSetting, error) {
-	result := r.db.WithContext(ctx).Model(&SystemSetting{}).
-		Where("user_id = 0 AND key = ? AND version = ?", settings_domain.SystemKey, version).
-		Updates(map[string]any{"value": value, "version": version + 1, "updated_at": time.Now().UTC()})
-	if result.Error != nil {
-		return SystemSetting{}, result.Error
-	}
-	if result.RowsAffected != 1 {
-		return SystemSetting{}, settings_domain.ErrConflict
-	}
-	return r.Get(ctx, 0, settings_domain.SystemKey)
-}
-
 func (r *SystemSettingRepository) List(ctx context.Context, userID int64, keys []string) ([]SystemSetting, error) {
 	var records []SystemSetting
 	err := r.db.WithContext(ctx).Where("user_id = ? AND key IN ?", userID, keys).Find(&records).Error
@@ -98,6 +65,25 @@ func (r *SystemSettingRepository) Get(ctx context.Context, userID int64, key str
 	var record SystemSetting
 	err := r.db.WithContext(ctx).Where("user_id = ? AND key = ?", userID, key).Find(&record).Error
 	return record, err
+}
+
+// SaveSystemValue 按版本写入系统级 Agent 设置，版本为零时创建。
+func (r *SystemSettingRepository) SaveSystemValue(ctx context.Context, key string, value []byte, version int) (SystemSetting, error) {
+	now := time.Now().UTC()
+	if version == 0 {
+		record := SystemSetting{ID: idgen.Next(), UserID: 0, Key: key, Value: value, Version: 1, CreatedAt: now, UpdatedAt: now}
+		return record, agentStorageError(r.db.WithContext(ctx).Create(&record).Error)
+	}
+	result := r.db.WithContext(ctx).Model(&SystemSetting{}).
+		Where("user_id = 0 AND key = ? AND version = ?", key, version).
+		Updates(map[string]any{"value": value, "version": version + 1, "updated_at": now})
+	if result.Error != nil {
+		return SystemSetting{}, result.Error
+	}
+	if result.RowsAffected != 1 {
+		return SystemSetting{}, agent_domain.ErrConflict
+	}
+	return r.Get(ctx, 0, key)
 }
 
 // The owner lock serializes edits, including concurrent first saves with version zero.

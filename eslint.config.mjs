@@ -17,6 +17,10 @@ export default defineConfig([
     "apps/web/src/components/reui/**",
     "apps/web/src/components/blocks/**",
     "apps/web/src/components/examples/**",
+    // Check shared SDKs at their source in packages/ and treat installed UI like the host web app.
+    "system-apps/*/sdk/**",
+    "system-apps/*/web/src/components/ui/**",
+    "system-apps/*/web/src/components/reui/**",
     ".agents/**",
     ".claude/**",
   ]),
