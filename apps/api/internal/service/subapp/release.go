@@ -11,6 +11,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/devin/oh-my-workbench/api/internal/domain/appaction"
 	subapp_req "github.com/devin/oh-my-workbench/api/internal/domain/req/subapp"
 	subapp_resp "github.com/devin/oh-my-workbench/api/internal/domain/resp/subapp"
 	subapp_domain "github.com/devin/oh-my-workbench/api/internal/domain/subapp"
@@ -53,13 +54,16 @@ func (s *Service) Upload(ctx context.Context, userID, appID int64, data []byte, 
 
 // registration keeps the display version separate from the immutable artifact identity.
 type registration struct {
+	// First publication registers the app, release and session grant in one transaction.
+	agentBuild *repository.SubAppBuild
+	onCreate   func(context.Context, *repository.Store, string, int64) error
 	item       *catalogItem
 	source     string
 	provenance json.RawMessage
 	version    string
 }
 
-// register records the installation and immutable release in one transaction after artifact admission.
+// register commits the installation, immutable release and any synchronous Agent build together.
 func (s *Service) register(ctx context.Context, userID int64, app repository.SubApp, data []byte, in registration) (subapp_resp.ReleaseResponse, error) {
 	item, source, provenance := in.item, in.source, in.provenance
 	appID := app.ID
@@ -74,6 +78,9 @@ func (s *Service) register(ctx context.Context, userID int64, app repository.Sub
 	}
 	var pin subapp_domain.ImagePin
 	c := unpacked.manifest.Components
+	if source == subapp_domain.SourceBuild && c.API != nil && (provenance == nil || !strings.HasPrefix(c.API.Image, subapp_domain.WorkspaceRepository+"@sha256:")) {
+		return subapp_resp.ReleaseResponse{}, subapp_domain.ErrManifestInvalid
+	}
 	// A source build cannot change a trusted system application's identity or remove its entry.
 	systemName := ""
 	if item != nil && item.system {
@@ -115,9 +122,17 @@ func (s *Service) register(ctx context.Context, userID int64, app repository.Sub
 		Manifest: manifest, WebDigest: unpacked.webDigest, ImagePin: pin, Source: source, CreatedBy: userID, CreatedAt: time.Now(),
 	}
 	err = s.repo.SubApp.Write(ctx, func(tx *repository.Store) error {
-		if item != nil && app.CatalogReleaseID == nil {
+		if in.onCreate != nil || item != nil && app.CatalogReleaseID == nil {
 			if err := tx.SubApp.CreateApp(ctx, &app); err != nil {
+				if in.onCreate != nil && errors.Is(err, subapp_domain.ErrConflict) {
+					return subapp_domain.ErrSlugTaken
+				}
 				return err
+			}
+			if in.onCreate != nil {
+				if err := in.onCreate(ctx, tx, appaction.InstalledPrefix+app.Slug, app.ID); err != nil {
+					return err
+				}
 			}
 		} else {
 			locked, err := tx.SubApp.LockApp(ctx, appID)
@@ -168,6 +183,22 @@ func (s *Service) register(ctx context.Context, userID int64, app repository.Sub
 				return err
 			}
 			if err := tx.SubApp.CreateRelease(ctx, &record); err != nil {
+				return err
+			}
+		}
+		if job := in.agentBuild; job != nil {
+			// An earlier workspace release can acquire its binding on explicit republication.
+			if len(app.BuildSource) == 0 {
+				app.BuildSource = job.Source
+				app.UpdatedAt = time.Now()
+				if err := tx.SubApp.UpdateApp(ctx, &app); err != nil {
+					return err
+				}
+			}
+			finished := time.Now()
+			job.FinishedAt, job.ReleaseID, job.Phase = &finished, &record.ID, subapp_domain.BuildReady
+			job.Message = record.Version + " 已就绪，当前部署保持不变"
+			if err := tx.SubAppBuild.CreateBuild(ctx, job); err != nil {
 				return err
 			}
 		}

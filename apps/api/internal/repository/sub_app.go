@@ -15,12 +15,26 @@ import (
 	subapp_domain "github.com/devin/oh-my-workbench/api/internal/domain/subapp"
 )
 
+// LegacyProject reads only the original workbench project identity, never saved environment settings.
+type LegacyProject struct {
+	WorkspaceID int64  `json:"workspaceId,string"`
+	Root        string `json:"root"`
+	Output      string `json:"output"`
+	Template    string `json:"template"`
+	Command     string `json:"command"`
+}
+
 // SubApp is one app served by the gateway.
 type SubApp struct {
-	ReleaseDescription  string          `gorm:"->;-:migration"`
-	Icon                string          `gorm:"->;-:migration"`
-	BuildSource         json.RawMessage `gorm:"type:jsonb"`
-	Project             json.RawMessage `gorm:"type:jsonb"`
+	LegacyProject      *LegacyProject  `gorm:"column:project;serializer:json;->;-:migration"`
+	DisplaySource      string          `gorm:"->;-:migration"`
+	DisplayReleaseID   int64           `gorm:"->;-:migration"`
+	DisplayVersion     string          `gorm:"->;-:migration"`
+	DisplayDigest      string          `gorm:"->;-:migration"`
+	ReleaseDescription string          `gorm:"->;-:migration"`
+	Icon               string          `gorm:"->;-:migration"`
+	BuildSource        json.RawMessage `gorm:"type:jsonb"`
+
 	CatalogVersion      string
 	CatalogDigest       string
 	CatalogReleaseID    *int64
@@ -204,11 +218,11 @@ func (r *SubAppRepository) Write(ctx context.Context, fn func(*Store) error) err
 	}))
 }
 
-// appDisplay reads the current release even when stopped. Before first publication,
+// appDisplay includes the release source to identify workspace builds predating saved bindings. Before first publication,
 // use the installed package or the latest upload without exposing a pending upgrade.
 func (r *SubAppRepository) appDisplay(ctx context.Context) *gorm.DB {
 	return r.db.WithContext(ctx).Table("omw_sub_app a").
-		Select("a.*, r.manifest->>'icon' AS icon, r.manifest->>'description' AS release_description").
+		Select("a.*, r.source AS display_source, r.id AS display_release_id, r.version AS display_version, r.digest AS display_digest, r.manifest->>'icon' AS icon, r.manifest->>'description' AS release_description").
 		Joins("LEFT JOIN omw_sub_app_deployment d ON d.id = a.current_deployment_id").
 		Joins(`LEFT JOIN omw_sub_app_release r ON r.id = COALESCE(d.release_id, a.catalog_release_id,
    (SELECT id FROM omw_sub_app_release WHERE app_id = a.id ORDER BY number DESC LIMIT 1))`)

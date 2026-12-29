@@ -8,9 +8,11 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"path"
 	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 
@@ -20,6 +22,8 @@ import (
 	agent_dto "github.com/devin/oh-my-workbench/api/internal/domain/dto/agent"
 	plugin_domain "github.com/devin/oh-my-workbench/api/internal/domain/plugin"
 	agent_req "github.com/devin/oh-my-workbench/api/internal/domain/req/agent"
+	subapp_resp "github.com/devin/oh-my-workbench/api/internal/domain/resp/subapp"
+	subapp_domain "github.com/devin/oh-my-workbench/api/internal/domain/subapp"
 	workbench_domain "github.com/devin/oh-my-workbench/api/internal/domain/workbench"
 	"github.com/devin/oh-my-workbench/api/internal/repository"
 	action_service "github.com/devin/oh-my-workbench/api/internal/service/action"
@@ -31,9 +35,9 @@ func (s *Service) RegisterApps(apps ...appaction.App) error {
 	valid := regexp.MustCompile("^[a-z][a-z0-9_]*$")
 	validHref := regexp.MustCompile(`^/[a-z][a-z0-9_/-]*$`)
 	validMode := regexp.MustCompile(`^[a-z][a-z0-9]*\.[a-z][a-z0-9_]*$`)
-	seen := map[string]bool{appaction.LoadMode: true}
+	seen := map[string]bool{appaction.LoadMode: true, appaction.SandboxInventoryMode: true, appaction.AppInspectionMode: true, appaction.AppManagementMode: true, appaction.AppCreationMode: true, appaction.AppPublicationMode: true}
 	for _, app := range apps {
-		if app.Lifetime == nil || plugin_domain.IsExtensionID(app.ID) || strings.HasPrefix(app.ID, appaction.InstalledPrefix) || !valid.MatchString(app.ID) || app.Name == "" || app.Summary == "" || app.Instructions == "" || !validHref.MatchString(app.Href) || len(app.Actions) == 0 || seen[app.ID] || seen[app.Href] {
+		if app.Lifetime == nil || plugin_domain.IsExtensionID(app.ID) || app.InstallationID != 0 || !valid.MatchString(app.ID) || app.Name == "" || app.Summary == "" || app.Instructions == "" || !validHref.MatchString(app.Href) || len(app.Actions) == 0 || seen[app.ID] || seen[app.Href] {
 			return fmt.Errorf("invalid workbench app %q", app.ID)
 		}
 		seen[app.ID], seen[app.Href] = true, true
@@ -74,8 +78,66 @@ func (s *Service) Apps() []appaction.App {
 	return visible
 }
 
-// resolveApps 只信任服务端的应用名称和用途，并兼容旧版精确站内链接。外部技能与 MCP 只能按当前可用的 ID 引用。
-func (s *Service) resolveApps(ctx context.Context, attachments []agent_req.MessageAttachmentRequest) error {
+// managementError keeps builder and database errors out of model input and prevents blind retries.
+func managementError(err error) error {
+	switch {
+	case errors.Is(err, subapp_domain.ErrWorkspaceDraft):
+		return errors.New("A project with this slug already exists in this workspace. Find its omw.json under apps/ and continue there. Do not create another starter.")
+	case errors.Is(err, subapp_domain.ErrWorkspaceBuilder):
+		return errors.New("Enable the workspace builder socket and approve omw.local/workspace/apps on the API, builder and deployer. No release was built.")
+	case errors.Is(err, subapp_domain.ErrWorkspaceSource):
+		return errors.New("Check omw.json, public/index.html and public/app.js. Fullstack projects also require server/api.mjs and the Dockerfile.")
+	case errors.Is(err, subapp_domain.ErrWorkspaceBuild):
+		return errors.New("Container build failed. Check builder availability and repository approval, omw.json, Dockerfile and dependencies.")
+	case errors.Is(err, subapp_domain.ErrSlugTaken), errors.Is(err, subapp_domain.ErrSlugReserved):
+		return errors.New("App slug unavailable. For updates use inspect_app overview with the referenced appId and edit projectRoot in place. If missing, request an @ reference or check the workspace binding. For a new project choose another slug.")
+	case errors.Is(err, appaction.ErrArguments), errors.Is(err, subapp_domain.ErrInvalid):
+		return appaction.ErrArguments
+	case errors.Is(err, subapp_domain.ErrConflict), errors.Is(err, subapp_domain.ErrVersionTaken):
+		return errors.New("App state or version conflict. Inspect the current overview and configuration before a new review.")
+	case errors.Is(err, subapp_domain.ErrNotFound), errors.Is(err, subapp_domain.ErrNotDeployed):
+		return errors.New("App or requested deployment artifact unavailable. Check the referenced app and its IDs.")
+	case errors.Is(err, subapp_domain.ErrDraining):
+		return errors.New("An app operation is in progress. Inspect its status before proceeding.")
+	case errors.Is(err, subapp_domain.ErrConfigIncomplete):
+		return errors.New("Configuration incomplete. Check required variables and configure secrets in App Center.")
+	default:
+		return errors.New("App management could not be confirmed. Check deployment, build and health records before any retry.")
+	}
+}
+
+// MentionApps includes installed apps even when stopped or without business actions. It grants no execution rights.
+func (s *Service) MentionApps(ctx context.Context) ([]appaction.App, error) {
+	apps := s.Apps()
+	if s.ManageApps == nil {
+		return apps, nil
+	}
+	// A monitoring outage must not prevent references or recovery operations.
+	list, err := s.repository.SubApp.Apps(ctx)
+	if err != nil {
+		return nil, err
+	}
+	seen := make(map[string]bool, len(apps))
+	for _, app := range apps {
+		seen[app.ID] = true
+	}
+	for _, item := range list {
+		key := strconv.FormatInt(item.ID, 10)
+		id := appaction.InstalledPrefix + item.Slug
+		if !seen[id] {
+			mention := appaction.App{ID: id, InstallationID: item.ID, Name: item.Name, Keywords: item.Slug, Summary: item.Summary, Href: "/apps/" + key, Actions: []appaction.Action{}}
+			if item.CatalogReleaseID != nil {
+				mention.CatalogKey = item.Slug
+			}
+			apps = append(apps, mention)
+		}
+	}
+	return apps, nil
+}
+
+// resolveApps resolves structured references against the current catalog and pins the server-side installation ID.
+func (s *Service) resolveApps(ctx context.Context, attachments []agent_req.MessageAttachmentRequest, installations map[string]int64) error {
+	var mentions []appaction.App
 	for idx := range attachments {
 		ref := &attachments[idx]
 		if ref.Kind != agent_domain.AttachmentKindApp && ref.Kind != agent_domain.AttachmentKindPage {
@@ -95,10 +157,20 @@ func (s *Service) resolveApps(ctx context.Context, attachments []agent_req.Messa
 			ref.Name, ref.Href = name, "/agent/settings/plugins?ext="+ref.AppID
 			continue
 		}
+		if mentions == nil {
+			var err error
+			mentions, err = s.MentionApps(ctx)
+			if err != nil {
+				return err
+			}
+		}
 		found := false
-		for _, app := range s.Apps() {
+		for _, app := range mentions {
 			if (ref.Kind == agent_domain.AttachmentKindApp && ref.AppID == app.ID) || (ref.Kind == agent_domain.AttachmentKindPage && ref.Href == app.Href) {
 				ref.AppID, ref.Name, ref.Href = app.ID, app.Name, app.Href
+				if app.InstallationID != 0 {
+					installations[app.ID] = app.InstallationID
+				}
 				found = true
 				break
 			}
@@ -110,38 +182,59 @@ func (s *Service) resolveApps(ctx context.Context, attachments []agent_req.Messa
 	return nil
 }
 
-// rememberApps persists only structured, server-resolved user references, including those from older chats.
-func rememberApps(session *repository.AgentSession, messages []agent_dto.ContextMessage) (map[string]bool, error) {
+// rememberApps merges trusted installation bindings from this turn with the saved session references.
+func rememberApps(session *repository.AgentSession, messages []agent_dto.ContextMessage, installations map[string]int64) (map[string]bool, error) {
 	config, err := jsonconfig.Parse(session.Config)
 	if err != nil {
 		return nil, err
 	}
-	const appIDsKey = "appIds"
-	var ids []string
+	const appIDsKey, bindingsKey = "appIds", "appInstallations"
+	var pinned map[string]int64
+	if raw, exists := config[bindingsKey]; exists {
+		if err := json.Unmarshal(raw, &pinned); err != nil {
+			return nil, err
+		}
+	}
+	// A slug can be reused after uninstall. Only a fresh reference or publication may replace its binding.
+	for key, id := range pinned {
+		if _, exists := installations[key]; !exists {
+			installations[key] = id
+		}
+	}
+	ids := []string{}
 	if raw, exists := config[appIDsKey]; exists {
 		if err := json.Unmarshal(raw, &ids); err != nil {
 			return nil, err
 		}
 		// Once backfilled, only the new message can add an app. History trimming never removes one.
-		messages = messages[len(messages)-1:]
+		if len(messages) > 0 {
+			messages = messages[len(messages)-1:]
+		}
 	}
 	selected := make(map[string]bool, len(ids))
 	for _, id := range ids {
 		selected[id] = true
 	}
 	previous := len(ids)
+	for key := range installations {
+		selected[key] = true
+	}
 	for _, message := range messages {
 		if message.Role != agent_domain.MessageRoleUser {
 			continue
 		}
 		for _, part := range message.Parts {
-			if part.AppID != "" && !selected[part.AppID] {
+			if part.AppID != "" && !selected[part.AppID] && !strings.HasPrefix(part.AppID, appaction.InstalledPrefix) {
 				selected[part.AppID] = true
 				ids = append(ids, part.AppID)
 			}
 		}
 	}
-	if len(ids) > previous {
+	if len(ids) > previous || !maps.Equal(pinned, installations) {
+		config[bindingsKey], err = json.Marshal(installations)
+		if err != nil {
+			return nil, err
+		}
 		config[appIDsKey], err = json.Marshal(ids)
 		if err != nil {
 			return nil, err
@@ -149,6 +242,41 @@ func rememberApps(session *repository.AgentSession, messages []agent_dto.Context
 		session.Config, err = jsonconfig.Marshal(config)
 	}
 	return selected, err
+}
+
+// appStatusSnapshot projects the app center's observations only for installations the user referenced.
+func (s *Service) appStatusSnapshot(ctx context.Context, installations map[string]int64) (string, error) {
+	list, err := s.AppSummaries(ctx)
+	if err != nil {
+		return "", err
+	}
+	// A failed update can coexist with a healthy live release. Keep both states and preserve missing samples as null.
+	type observation struct {
+		Name            string                                 `json:"name"`
+		Status          string                                 `json:"status"`
+		Detail          string                                 `json:"detail,omitempty"`
+		LiveVersion     string                                 `json:"liveVersion,omitempty"`
+		PendingVersion  string                                 `json:"pendingVersion,omitempty"`
+		BuildPhase      string                                 `json:"buildPhase,omitempty"`
+		LastDeployment  *subapp_resp.DeploymentSummaryResponse `json:"lastDeployment"`
+		LastCheckedAt   *time.Time                             `json:"lastCheckedAt"`
+		Availability24h *float64                               `json:"availability24h"`
+		Requests24h     int64                                  `json:"requests24h"`
+	}
+	apps := make(map[string]observation)
+	for _, item := range list.Items {
+		id := appaction.InstalledPrefix + item.Slug
+		if installations[id] == item.ID {
+			apps[id] = observation{
+				Name: item.Name, Status: item.Status, Detail: item.StatusDetail,
+				LiveVersion: item.LiveVersion, PendingVersion: item.PendingVersion, BuildPhase: item.ActiveBuildPhase,
+				LastDeployment: item.LastDeployment, LastCheckedAt: item.LastCheckedAt,
+				Availability24h: item.Availability, Requests24h: item.Requests24h,
+			}
+		}
+	}
+	data, err := json.Marshal(map[string]any{"observedAt": time.Now().UTC(), "apps": apps})
+	return string(data), err
 }
 
 // pendingFiles finds the most recent user file batch. An accepted transfer closes the pending selection.
@@ -178,10 +306,8 @@ func pendingFiles(messages []agent_dto.ContextMessage, uploads map[string]bool) 
 	return "", nil
 }
 
-// bindAppTools rebuilds the executable policy for this run, never from model text: the applications the session
-// referenced, every installed skill and every available MCP server. Apps, skills and MCP servers reach the model
-// through separate manifests, but each action runs through the same grant, approval and execution path below.
-func (s *Service) bindAppTools(run *agent_dto.RunInput, input agent_req.SendMessageRequest, skills []appaction.Skill, servers []appaction.MCPServer, selected map[string]bool) {
+// bindAppTools lists granted operations and binds referenced apps, workspace inventory, skills and MCP tools.
+func (s *Service) bindAppTools(run *agent_dto.RunInput, input agent_req.SendMessageRequest, skills []appaction.Skill, servers []appaction.MCPServer, selected map[string]bool, installations map[string]int64, chat *repository.AgentSession) {
 	// 模型的能力声明独立于实测记录，实际应用权限仍按本次会话授权计算。
 	enabled := slices.Contains(run.Model.Checks, agent_domain.ModelCheckTools)
 	if run.Model.ToolCalling != nil {
@@ -191,6 +317,51 @@ func (s *Service) bindAppTools(run *agent_dto.RunInput, input agent_req.SendMess
 		return
 	}
 	actions := map[string]appaction.Action{}
+	if !run.PlanMode && run.Workspace != nil {
+		if s.CreateApp != nil {
+			creation := s.CreateApp(run.Workspace.RootKey)
+			run.AppCreation = &creation
+			actions[creation.AppMode] = creation
+		}
+		if s.PublishApp != nil {
+			sessionID, workspaceID := chat.ID, *chat.WorkspaceID
+			publication := s.PublishApp(run.Workspace.RootKey, installations, func(ctx context.Context, tx *repository.Store, key string, id int64) error {
+				// Join the release transaction so an unsuccessful publication cannot grant access.
+				session, err := tx.AgentSession.Lock(ctx, sessionID)
+				if err != nil {
+					return err
+				}
+				if session.WorkspaceID == nil || *session.WorkspaceID != workspaceID {
+					return subapp_domain.ErrConflict
+				}
+				if _, err = rememberApps(&session, nil, map[string]int64{key: id}); err != nil {
+					return err
+				}
+				return tx.AgentSession.SaveConfig(ctx, sessionID, session.Config)
+			})
+			run.AppPublication = &publication
+			run.AwaitAppPublication = len(installations) == 0
+			actions[publication.AppMode] = publication
+		}
+	}
+	if (len(installations) > 0 || run.AppPublication != nil) && s.InspectApps != nil {
+		var workspaceID string
+		if run.Workspace != nil {
+			workspaceID = run.Workspace.WorkspaceID
+		}
+		inspection := s.InspectApps(installations, workspaceID)
+		run.AppInspection = &inspection
+		actions[inspection.AppMode] = inspection
+	}
+	if !run.PlanMode && (len(installations) > 0 || run.AppPublication != nil) && s.ManageApps != nil {
+		management := s.ManageApps(installations)
+		run.AppManagement = &management
+		actions[management.AppMode] = management
+	}
+	if run.Workspace != nil && run.Workspace.Inventory != nil {
+		inventory := run.Workspace.Inventory
+		actions[inventory.AppMode] = *inventory
+	}
 	uploads := map[string]bool{}
 	for _, skill := range skills {
 		actions[skill.Read.AppMode] = skill.Read
@@ -220,12 +391,18 @@ func (s *Service) bindAppTools(run *agent_dto.RunInput, input agent_req.SendMess
 	owners := map[string]string{}
 	for _, app := range s.Apps() {
 		lifetime := app.Lifetime()
-		if lifetime == nil || !selected[app.ID] {
+		if lifetime == nil {
 			continue
 		}
+		entry := agent_dto.AppDirectoryEntry{AppID: app.ID, Name: app.Name}
 		manifest := agent_dto.AppManifest{AppID: app.ID, Instructions: app.Instructions}
 		for _, action := range app.Actions {
 			if run.PlanMode && action.Effect != appaction.Read {
+				continue
+			}
+			entry.Operations = append(entry.Operations, action.AppMode)
+			// Discovery must never grant a schema, attachment access or a dispatch target.
+			if !selected[app.ID] || installations[app.ID] != app.InstallationID {
 				continue
 			}
 			actions[action.AppMode] = action
@@ -238,6 +415,9 @@ func (s *Service) bindAppTools(run *agent_dto.RunInput, input agent_req.SendMess
 				Name: action.ToolName, AppMode: action.AppMode, Description: action.Description, ParametersJSON: action.Schema,
 				Preload: slices.Contains(app.Preload, action.AppMode), ReadOnly: action.Effect == appaction.Read,
 			})
+		}
+		if len(entry.Operations) > 0 {
+			run.AppDirectory = append(run.AppDirectory, entry)
 		}
 		if len(manifest.Tools) > 0 {
 			run.Apps = append(run.Apps, manifest)
@@ -301,9 +481,18 @@ func (s *Service) bindAppTools(run *agent_dto.RunInput, input agent_req.SendMess
 			defer release()
 			ctx = callCtx
 		}
-		call, err := action.Bind(raw)
-		if err != nil {
-			return "", "", err
+		var call appaction.Call
+		var err error
+		if action.Prepare != nil {
+			call, err = action.Prepare(ctx, raw)
+			if err != nil {
+				return "", "", managementError(err)
+			}
+		} else {
+			call, err = action.Bind(raw)
+			if err != nil {
+				return "", "", err
+			}
 		}
 		// Only a pending upload may reuse files selected in an earlier turn.
 		availableFiles := files
@@ -367,6 +556,15 @@ func (s *Service) bindAppTools(run *agent_dto.RunInput, input agent_req.SendMess
 				if errors.Is(err, public) {
 					return "", "", public
 				}
+			}
+			if appMode == appaction.AppManagementMode || appMode == appaction.AppCreationMode || appMode == appaction.AppPublicationMode {
+				return "", "", managementError(err)
+			}
+			if appMode == appaction.AppInspectionMode {
+				return "", "", errors.New("App center query failed. This does not establish that records are empty.")
+			}
+			if appMode == appaction.SandboxInventoryMode {
+				return "", "", errors.New("The workspace sandbox inventory could not be read.")
 			}
 			return "", "", errors.New("Application operation failed. Check the record in the original app.")
 		}

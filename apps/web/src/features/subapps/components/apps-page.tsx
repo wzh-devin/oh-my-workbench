@@ -263,7 +263,6 @@ export function AppsPage() {
         onCreated={(app, container) => {
           setCreateOpen(false)
           if (container) navigate(`/apps/${app.id}`)
-          else if (app.project) navigate(`/apps/${app.id}/development`)
           else navigate(`/apps/${app.id}`, { state: { upload: true } })
         }}
       />

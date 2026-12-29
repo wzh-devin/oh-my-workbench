@@ -2,7 +2,6 @@
 package subapp
 
 import (
-	"encoding/json"
 	"errors"
 	"io"
 	"net/http"
@@ -13,7 +12,6 @@ import (
 
 	subapp_req "github.com/devin/oh-my-workbench/api/internal/domain/req/subapp"
 	subapp_domain "github.com/devin/oh-my-workbench/api/internal/domain/subapp"
-	"github.com/devin/oh-my-workbench/api/internal/platform/buildsandbox"
 	"github.com/devin/oh-my-workbench/api/internal/platform/logging"
 	auth_router "github.com/devin/oh-my-workbench/api/internal/router/auth"
 	"github.com/devin/oh-my-workbench/api/internal/service/gateway"
@@ -111,14 +109,6 @@ func (h *Router) RegisterRoutes(group *gin.RouterGroup) {
 		value, err := h.service.Get(c.Request.Context(), id)
 		finish(c, value, err)
 	}))
-	app.POST("/project", h.withApp(func(c *gin.Context, id int64) {
-		c.Set("logging.sensitive_body", true)
-		var input subapp_req.ProjectRequest
-		if bindJSON(c, &input) {
-			finish(c, gin.H{"ok": true}, h.service.SaveProject(c.Request.Context(), id, input))
-		}
-	}))
-	app.POST("/build", h.withApp(h.build))
 	app.PUT("/source", logging.SensitiveBody, h.withApp(func(c *gin.Context, id int64) {
 		var in subapp_req.SourceRequest
 		if bindJSON(c, &in) {
@@ -287,7 +277,7 @@ func finish(c *gin.Context, value any, err error) {
 	response.Success(c, value)
 }
 
-// fail maps domain errors to HTTP statuses; anything else is logged and reported as unavailable.
+// fail exposes actionable validation errors and keeps internal storage failures out of HTTP responses.
 func fail(c *gin.Context, err error) {
 	switch {
 	case errors.Is(err, subapp_domain.ErrCatalog), errors.Is(err, subapp_domain.ErrDraining):
@@ -298,7 +288,10 @@ func fail(c *gin.Context, err error) {
 		response.Fail(c, http.StatusConflict, err.Error())
 	case errors.Is(err, subapp_domain.ErrArchiveTooLarge):
 		response.Fail(c, http.StatusRequestEntityTooLarge, err.Error())
-	case errors.Is(err, subapp_domain.ErrInvalid), errors.Is(err, subapp_domain.ErrSlugReserved), errors.Is(err, subapp_domain.ErrArchiveInvalid),
+	case errors.Is(err, subapp_domain.ErrWorkspaceSource):
+		// Workspace storage errors may include internal paths.
+		response.Fail(c, http.StatusBadRequest, subapp_domain.ErrWorkspaceSource.Error())
+	case errors.Is(err, subapp_domain.ErrWorkspaceBuilder), errors.Is(err, subapp_domain.ErrInvalid), errors.Is(err, subapp_domain.ErrSlugReserved), errors.Is(err, subapp_domain.ErrArchiveInvalid),
 		errors.Is(err, subapp_domain.ErrManifestMissing), errors.Is(err, subapp_domain.ErrManifestInvalid), errors.Is(err, subapp_domain.ErrConfigIncomplete),
 		errors.Is(err, subapp_domain.ErrNotDeployed),
 		errors.Is(err, subapp_domain.ErrGatewayDisabled):
@@ -306,45 +299,5 @@ func fail(c *gin.Context, err error) {
 	default:
 		logging.Error(c.Request.Context(), "subapp.failed", err)
 		response.Fail(c, http.StatusServiceUnavailable, "子应用服务暂不可用，请重试")
-	}
-}
-
-// build streams progress without buffering logs. Only a final release frame confirms registration.
-func (h *Router) build(c *gin.Context, id int64) {
-	var input subapp_req.BuildRequest
-	if !bindJSON(c, &input) {
-		return
-	}
-	c.Set("logging.sensitive_body", true)
-	c.Header("Content-Type", "application/x-ndjson")
-	c.Header("Cache-Control", "no-store")
-	c.Header("X-Accel-Buffering", "no")
-	encode := json.NewEncoder(c.Writer)
-	emit := func(kind, data string) error {
-		if err := encode.Encode(gin.H{"type": kind, "data": data}); err != nil {
-			return err
-		}
-		c.Writer.Flush()
-		return nil
-	}
-	release, err := h.service.Build(c.Request.Context(), auth_router.CurrentUserID(c), id, input, emit)
-	if err != nil {
-		message := "构建失败，请检查节点镜像、资源和产物路径"
-		var failure *buildsandbox.Failure
-		switch {
-		case errors.As(err, &failure):
-			message = failure.Message
-		case errors.Is(err, subapp_domain.ErrInvalid), errors.Is(err, subapp_domain.ErrManifestMissing), errors.Is(err, subapp_domain.ErrArchiveTooLarge), errors.Is(err, subapp_domain.ErrArchiveInvalid), errors.Is(err, subapp_domain.ErrConflict), errors.Is(err, subapp_domain.ErrVersionTaken):
-			message = err.Error()
-		default:
-			logging.Error(c.Request.Context(), "subapp.build", err)
-		}
-		if err := emit("error", message); err != nil {
-			logging.Error(c.Request.Context(), "subapp.build.send", err)
-		}
-		return
-	}
-	if err := encode.Encode(gin.H{"type": "release", "release": release}); err != nil {
-		logging.Error(c.Request.Context(), "subapp.build.send", err)
 	}
 }

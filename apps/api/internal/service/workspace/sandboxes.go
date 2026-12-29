@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/devin/oh-my-workbench/api/internal/deployer/protocol"
+	"github.com/devin/oh-my-workbench/api/internal/domain/appaction"
 	"github.com/devin/oh-my-workbench/api/internal/platform/buildsandbox"
 	"github.com/devin/oh-my-workbench/api/internal/platform/sandbox"
 	"github.com/devin/oh-my-workbench/api/internal/repository"
@@ -224,6 +225,57 @@ done`
 	}}
 	err := task.Run(ctx)
 	return log.String(), err
+}
+
+// InventoryAction binds read-only package discovery to the session workspace, including stopped sandboxes.
+func (s *Service) InventoryAction(workspaceID int64) appaction.Action {
+	type query struct {
+		Project string                  `json:"project,omitempty" help:"Relative project directory. Omit for the workspace root."`
+		Manager protocol.PackageManager `json:"manager,omitempty" options:"mise,apt,apk,npm,pip" help:"Use mise for development tools."`
+		Search  string                  `json:"search,omitempty" help:"Case-insensitive part of a package name."`
+		Page    int                     `json:"page,omitempty" help:"One-based page of matching packages."`
+	}
+	return appaction.Define(appaction.SandboxInventoryMode, "查看沙箱环境",
+		"Use for questions about the current workspace sandbox's tools, versions and dependencies. Reads a saved snapshot without starting or changing the sandbox. Report the scan time. A missing scan means project dependencies are unverified. Use manage_sandbox_packages if available for a fresh scan only when requested or needed for execution.",
+		appaction.Read, func(ctx context.Context, _ appaction.Actor, q query) (appaction.Result, error) {
+			req := protocol.PackageRequest{Action: protocol.PackageSnapshot, Project: q.Project}
+			if !req.Valid(false) {
+				return appaction.Result{}, appaction.ErrArguments
+			}
+			inventory, err := s.Packages(ctx, workspaceID, req)
+			if err != nil {
+				return appaction.Result{}, err
+			}
+			counts := make(map[protocol.PackageManager]int)
+			tools := make([]protocol.InstalledPackage, 0)
+			var packages []protocol.InstalledPackage
+			search := strings.ToLower(strings.TrimSpace(q.Search))
+			for _, item := range inventory.Items {
+				counts[item.Manager]++
+				if q.Manager != "" && item.Manager != q.Manager || !strings.Contains(strings.ToLower(item.Name), search) {
+					continue
+				}
+				item.Bin = ""
+				if item.Manager == protocol.Mise {
+					tools = append(tools, item)
+				} else {
+					packages = append(packages, item)
+				}
+			}
+			// Keep runtime versions ahead of the image's hundreds of libraries, as in the sandbox view.
+			matches := append(tools, packages...)
+			const pageSize = 40
+			page := max(1, q.Page)
+			start := min((page-1)*pageSize, len(matches))
+			end := min(start+pageSize, len(matches))
+			return appaction.Result{
+				Data: map[string]any{
+					"scannedAt": inventory.Scanned, "countsByManager": counts, "items": matches[start:end],
+					"matched": len(matches), "page": page, "hasMore": end < len(matches),
+				},
+				Receipt: map[string]any{"scannedAt": inventory.Scanned, "matched": len(matches), "page": page},
+			}, nil
+		})
 }
 
 // Packages targets the running generation, or the saved environment when preparing a stopped workspace.

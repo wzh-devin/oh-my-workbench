@@ -78,8 +78,13 @@ export const EFFECT_ORDER: {
   { value: ACTION_EFFECT.DESTRUCTIVE, label: "删除级" },
 ]
 
-/** Match the source-specific image operation in the status badge, history and build timeline. */
+/** 构建时间线区分镜像、工作区版本和外部源码。 */
 export function buildPhaseLabel(job: ContainerBuild, phase = job.phase) {
+  if (
+    phase === BUILD_PHASE.BUILDING &&
+    job.source.kind === CONTAINER_SOURCE.WORKSPACE
+  )
+    return "构建工作区版本"
   if (phase === BUILD_PHASE.BUILDING)
     return job.source.kind === CONTAINER_SOURCE.IMAGE ? "拉取镜像" : "构建镜像"
   return phaseLabels[phase]

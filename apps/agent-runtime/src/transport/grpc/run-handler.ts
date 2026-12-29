@@ -1,5 +1,6 @@
 import crypto from "node:crypto"
 import * as grpc from "@grpc/grpc-js"
+import { currentToolName } from "@workbench/agent-tools/enums"
 import {
   APPROVAL_MODE,
   type ActionInvoker,
@@ -7,6 +8,8 @@ import {
 } from "@workbench/agent-tools"
 import {
   RUN_ERROR_KIND,
+  RUN_CONTEXT_PART_TYPE,
+  RUN_CONTEXT_ROLE,
   RUN_EVENT_SCHEMA_VERSION,
   RUN_EVENT_TYPE,
   RunError,
@@ -20,14 +23,19 @@ import type { RunClientMessage__Output } from "./gen/workbench/agent/v1/RunClien
 import type { RunRuntimeHandlers } from "./gen/workbench/agent/v1/RunRuntime.ts"
 import type { RuntimeEvent } from "./gen/workbench/agent/v1/RuntimeEvent.ts"
 import { bindCallAbort } from "./model-handler.ts"
-import { appInstructions, skillBlock } from "../../prompt/index.ts"
+import {
+  appInstructions,
+  appStatusBlock,
+  skillBlock,
+} from "../../prompt/index.ts"
 
+/** Decode the run snapshot and attach fresh observations only to the current user turn. */
 function toRunInput(request: ExecuteRunRequest__Output): RunInput {
   if (!request.model || !request.model.provider) {
     throw new RunError(RUN_ERROR_KIND.INVALID)
   }
   const provider = request.model.provider
-  return {
+  const input: RunInput = {
     runId: request.runId,
     sessionId: request.sessionId,
     userMessageId: request.userMessageId,
@@ -54,7 +62,7 @@ function toRunInput(request: ExecuteRunRequest__Output): RunInput {
       parts: message.parts.map((part) => ({
         type: part.type,
         text: part.text,
-        toolName: part.toolName,
+        toolName: currentToolName(part.toolName),
         argsJson: part.argsJson,
         output: part.output,
         isError: part.isError,
@@ -71,6 +79,7 @@ function toRunInput(request: ExecuteRunRequest__Output): RunInput {
     historyTruncated: request.historyTruncated,
     promptVersion: request.promptVersion,
     planSteps: request.planSteps,
+    appDirectory: request.appDirectory,
     deadlineUnixMs: Number(request.deadlineUnixMs),
     workspace:
       request.workspace?.workspaceId &&
@@ -87,6 +96,15 @@ function toRunInput(request: ExecuteRunRequest__Output): RunInput {
           }
         : undefined,
   }
+  // Avoid changing cached history or replaying yesterday's health as today's status.
+  const current = input.context.at(-1)
+  if (request.appStatusJson && current?.role === RUN_CONTEXT_ROLE.USER) {
+    current.parts.push({
+      type: RUN_CONTEXT_PART_TYPE.TEXT,
+      text: appStatusBlock(request.appStatusJson),
+    })
+  }
+  return input
 }
 
 function toProtoEvent(event: RunEvent): RuntimeEvent {
@@ -356,7 +374,7 @@ export function createRunHandlers(runtime: AgentRuntime): RunRuntimeHandlers {
                 signal
               ).catch(() => {})
             }
-            /** 应用、技能与 MCP 的调用共用这条通道，独立于工作区，不申请沙箱和工作区授权。 */
+            /** 应用、运行诊断、技能、MCP 和沙箱快照共用经过 Go 授权的操作通道，不申请沙箱租约。 */
             const invoke: ActionInvoker = async (
               toolCallId,
               appMode,
@@ -390,6 +408,23 @@ export function createRunHandlers(runtime: AgentRuntime): RunRuntimeHandlers {
                 reqSignal?.removeEventListener("abort", aborted)
                 pendingApps.delete(toolCallId)
               }
+            }
+            if (!planMode && input.workspace && startReq.appCreation) {
+              input.appCreation = { ...startReq.appCreation, invoke }
+            }
+            if (!planMode && input.workspace && startReq.appPublication) {
+              input.appPublication = { ...startReq.appPublication, invoke }
+              input.awaitAppPublication = startReq.awaitAppPublication
+            }
+            if (!planMode && startReq.appManagement) {
+              input.appManagement = { ...startReq.appManagement, invoke }
+            }
+            if (startReq.appInspection) {
+              input.appInspection = { ...startReq.appInspection, invoke }
+            }
+            const inventory = startReq.workspace?.sandboxInventory
+            if (input.workspace && inventory) {
+              input.sandboxInventory = { ...inventory, invoke }
             }
             if (startReq.apps.length) {
               input.apps = {

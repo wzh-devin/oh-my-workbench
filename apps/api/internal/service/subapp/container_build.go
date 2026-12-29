@@ -24,17 +24,58 @@ import (
 	"github.com/google/go-containerregistry/pkg/name"
 )
 
-// buildEnabled excludes workspace projects and remote marketplace installations.
+// buildEnabled limits external sources to node-approved installations.
 func (s *Service) buildEnabled(app repository.SubApp) bool {
-	return s.opts.BuilderSocket != "" && slices.Contains(s.opts.BuilderApps, app.Slug) && len(app.Project) == 0 && (app.CatalogReleaseID == nil || s.systemApp(app.Slug) != nil)
+	return s.opts.BuilderSocket != "" && slices.Contains(s.opts.BuilderApps, app.Slug) && (app.CatalogReleaseID == nil || s.systemApp(app.Slug) != nil)
 }
 
-// SaveSource binds the application to non-secret build settings without fetching or starting a task.
+// configuredSource recognizes older workspace releases without treating an uploaded package as a project.
+func configuredSource(app repository.SubApp) (domain.ContainerSource, error) {
+	var source domain.ContainerSource
+	if len(app.BuildSource) > 0 {
+		if err := json.Unmarshal(app.BuildSource, &source); err != nil {
+			return source, err
+		}
+	} else if app.DisplaySource == domain.SourceBuild {
+		// A saved binding takes precedence over similarly named projects in other directories.
+		if app.LegacyProject != nil {
+			legacy, _ := legacyStaticSource(app)
+			return legacy, nil
+		}
+		source.Kind = domain.SourceBuild
+	}
+	return source, nil
+}
+
+// SaveSource validates the project before changing the binding, without starting a build.
 func (s *Service) SaveSource(ctx context.Context, id int64, in req.SourceRequest) error {
-	if err := in.Source.Validate(); err != nil {
+	source := *in.Source
+	if source.Kind == domain.SourceBuild {
+		if source.WorkspaceID <= 0 || !projectPath(source.Root) || len(source.Root) > 256 {
+			return fmt.Errorf("%w：请选择工作区并填写有效的项目相对路径", domain.ErrInvalid)
+		}
+		if source.Repository != "" || source.Branch != "" || source.Image != "" || source.Port != 0 || source.Health != "" {
+			return domain.ErrInvalid
+		}
+		app, err := s.repo.SubApp.App(ctx, id)
+		if err != nil {
+			return err
+		}
+		current, err := s.checkedSource(app, in.Version)
+		if err != nil {
+			return err
+		}
+		if current.Source.Kind != domain.SourceBuild {
+			return domain.ErrInvalid
+		}
+		// Verify the project identity before locking the app. No code runs during validation.
+		plan := buildPlan{input: domain.NodeBuild{Slug: app.Slug, Source: source}}
+		if err = s.previewBuild(ctx, app, &plan); err != nil {
+			return err
+		}
+	} else if err := source.Validate(); err != nil {
 		return err
 	}
-	source := *in.Source
 	if source.Kind == domain.SourceLocal {
 		// Validate on the node that owns the filesystem, without holding a database lock during I/O.
 		app, err := s.repo.SubApp.App(ctx, id)
@@ -57,7 +98,7 @@ func (s *Service) SaveSource(ctx context.Context, id int64, in req.SourceRequest
 		if err != nil {
 			return err
 		}
-		if !s.buildEnabled(app) || app.Version != in.Version {
+		if app.Version != in.Version || source.Kind != domain.SourceBuild && !s.buildEnabled(app) {
 			return domain.ErrConflict
 		}
 		if source.Kind == domain.SourceImage {
@@ -78,9 +119,13 @@ func (s *Service) SaveSource(ctx context.Context, id int64, in req.SourceRequest
 // nodeRequest sends a bounded request over the operator-owned Unix socket, never to a browser-supplied host.
 func (s *Service) nodeRequest(ctx context.Context, path string, input domain.NodeBuild, progress chan<- string) (domain.NodeResult, error) {
 	var result domain.NodeResult
-	body, err := json.Marshal(input)
-	if err != nil {
-		return result, err
+	body := input.Archive
+	if path != domain.NodeBuildWorkspace {
+		var err error
+		body, err = json.Marshal(input)
+		if err != nil {
+			return result, err
+		}
 	}
 	transport := &http.Transport{DisableKeepAlives: true, DialContext: func(ctx context.Context, _, _ string) (net.Conn, error) {
 		return (&net.Dialer{}).DialContext(ctx, "unix", s.opts.BuilderSocket)
@@ -88,6 +133,10 @@ func (s *Service) nodeRequest(ctx context.Context, path string, input domain.Nod
 	request, err := http.NewRequestWithContext(ctx, http.MethodPost, "http://builder/"+path, bytes.NewReader(body))
 	if err != nil {
 		return result, err
+	}
+	if path == domain.NodeBuildWorkspace {
+		request.Header.Set("X-App-Slug", input.Slug)
+		request.Header.Set("Content-Type", "application/x-tar")
 	}
 	if progress != nil {
 		request.Header.Set("Accept", domain.NodeProgressStream)
@@ -129,11 +178,25 @@ func (s *Service) nodeRequest(ctx context.Context, path string, input domain.Nod
 // checkedSource guards stale UI actions and reconstructs the server-owned source.
 func (s *Service) checkedSource(app repository.SubApp, version int) (domain.NodeBuild, error) {
 	input := domain.NodeBuild{Slug: app.Slug}
-	if !s.buildEnabled(app) || app.Version != version || len(app.BuildSource) == 0 {
+	if app.Version != version {
 		return input, domain.ErrConflict
 	}
-	if err := json.Unmarshal(app.BuildSource, &input.Source); err != nil {
+	source, err := configuredSource(app)
+	if err != nil {
 		return input, err
+	}
+	if source.Kind == "" {
+		return input, domain.ErrConflict
+	}
+	input.Source = source
+	if input.Source.Kind == domain.SourceBuild {
+		if s.opts.WorkspaceStorage == nil {
+			return input, domain.ErrWorkspaceSource
+		}
+		return input, nil
+	}
+	if !s.buildEnabled(app) {
+		return input, domain.ErrConflict
 	}
 	// Earlier local sources stored a relative suffix without an explicit checkout.
 	if input.Source.Kind == domain.SourceLocal && !strings.HasPrefix(input.Source.Root, "/") {
@@ -142,7 +205,7 @@ func (s *Service) checkedSource(app repository.SubApp, version int) (domain.Node
 	return input, nil
 }
 
-// CheckSource looks up the selected ref without registering or publishing a release.
+// CheckSource hashes workspace content or checks the external ref without registering or publishing a release.
 func (s *Service) CheckSource(ctx context.Context, id int64, version int) (string, error) {
 	app, err := s.repo.SubApp.App(ctx, id)
 	if err != nil {
@@ -154,6 +217,11 @@ func (s *Service) CheckSource(ctx context.Context, id int64, version int) (strin
 	}
 	ctx, cancel := context.WithTimeout(ctx, 45*time.Second)
 	defer cancel()
+	if input.Source.Kind == domain.SourceBuild {
+		plan := buildPlan{input: input}
+		err = s.previewWorkspace(ctx, app, &plan)
+		return plan.input.Revision, err
+	}
 	result, err := s.nodeRequest(ctx, domain.NodeCheck, input, nil)
 	return result.Revision, err
 }
@@ -203,6 +271,9 @@ func (s *Service) buildPlan(ctx context.Context, id int64, version int) (reposit
 func (s *Service) previewBuild(ctx context.Context, app repository.SubApp, plan *buildPlan) error {
 	ctx, cancel := context.WithTimeout(ctx, 45*time.Second)
 	defer cancel()
+	if plan.input.Source.Kind == domain.SourceBuild {
+		return s.previewWorkspace(ctx, app, plan)
+	}
 	result, err := s.nodeRequest(ctx, domain.NodePreview, plan.input, nil)
 	if err != nil {
 		return err
@@ -219,10 +290,10 @@ func (s *Service) previewBuild(ctx context.Context, app repository.SubApp, plan 
 	return nil
 }
 
-// matchesPreview compares runtime declarations without treating build outputs as user settings.
+// matchesPreview compares static manifests directly and ignores only generated container image identities and inferred actions.
 func matchesPreview(preview, actual domain.Manifest) bool {
-	if actual.Components.API == nil {
-		return false
+	if actual.Components.API == nil || preview.Components.API == nil {
+		return reflect.DeepEqual(preview, actual)
 	}
 	components := *actual.Components
 	api := *components.API
@@ -261,7 +332,7 @@ func (s *Service) BuildDraft(ctx context.Context, id int64, version int) (resp.B
 	return draft, nil
 }
 
-// StartBuild validates reviewed settings before persisting an attempt or executing a build.
+// StartBuild pins workspace files and validates reviewed settings before reserving the build slot.
 func (s *Service) StartBuild(ctx context.Context, user, id int64, in req.ContainerBuildRequest) (repository.SubAppBuild, error) {
 	var job repository.SubAppBuild
 	app, plan, err := s.buildPlan(ctx, id, in.Version)
@@ -271,19 +342,24 @@ func (s *Service) StartBuild(ctx context.Context, user, id int64, in req.Contain
 	if err = s.checkBuildVersion(ctx, id, in.ReleaseVersion); err != nil {
 		return job, err
 	}
+	if in.Publish && in.ExpectedConfigID != 0 && in.ExpectedConfigID != plan.upgrade.ConfigID {
+		return job, domain.ErrConflict
+	}
 	plan.releaseVersion = in.ReleaseVersion
 	plan.input.Revision = in.Revision
 	if in.Revision != "" && !plan.input.ValidRevision() {
 		return job, domain.ErrInvalid
 	}
-	if review := in.Reviewed; review != nil {
-		if !in.Publish || in.Revision == "" {
-			return job, domain.ErrInvalid
-		}
+	if in.Reviewed != nil && (!in.Publish || in.Revision == "") {
+		return job, domain.ErrInvalid
+	}
+	if in.Reviewed != nil || plan.input.Source.Kind == domain.SourceBuild {
 		// Re-read the pinned contract server-side. Never trust a client-supplied manifest.
 		if err = s.previewBuild(ctx, app, &plan); err != nil {
 			return job, err
 		}
+	}
+	if review := in.Reviewed; review != nil {
 		draft, latest, err := s.validateConfig(ctx, s.repo, id, plan.manifest, review.BaseID, review.Config)
 		if err != nil {
 			return job, err
@@ -296,7 +372,11 @@ func (s *Service) StartBuild(ctx context.Context, user, id int64, in req.Contain
 		}
 		plan.upgrade.Reviewed = review
 	}
-	job = repository.SubAppBuild{ID: idgen.Next(), AppID: id, Revision: plan.input.Revision, Phase: domain.BuildResolving, Source: app.BuildSource, Publish: in.Publish, CreatedAt: time.Now()}
+	source, err := json.Marshal(plan.input.Source)
+	if err != nil {
+		return job, err
+	}
+	job = repository.SubAppBuild{ID: idgen.Next(), AppID: id, Revision: plan.input.Revision, Phase: domain.BuildResolving, Source: source, Publish: in.Publish, CreatedAt: time.Now()}
 	if err = s.repo.SubAppBuild.CreateBuild(ctx, &job); err != nil {
 		return job, err
 	}
@@ -337,7 +417,11 @@ func (s *Service) buildOnNode(ctx context.Context, input domain.NodeBuild, job *
 	var err error
 	go func() {
 		defer close(events)
-		result, err = s.nodeRequest(ctx, domain.NodeBuildSource, input, events)
+		operation := domain.NodeBuildSource
+		if input.Source.Kind == domain.SourceBuild {
+			operation = domain.NodeBuildWorkspace
+		}
+		result, err = s.nodeRequest(ctx, operation, input, events)
 	}()
 	ticker := time.NewTicker(350 * time.Millisecond)
 	defer ticker.Stop()
@@ -388,9 +472,16 @@ func (s *Service) assemble(ctx context.Context, user int64, app repository.SubAp
 	if err := s.repo.SubAppBuild.SaveBuild(ctx, job); err != nil {
 		return err
 	}
-	result, err := s.buildOnNode(ctx, input, job)
-	if err != nil {
-		return err
+	var result domain.NodeResult
+	var err error
+	if input.Source.Kind == domain.SourceBuild && plan.manifest.Components.API == nil {
+		// Static snapshots are already deployable ZIPs and never need a container builder.
+		result.Bundle = input.Archive
+	} else {
+		result, err = s.buildOnNode(ctx, input, job)
+		if err != nil {
+			return err
+		}
 	}
 	if input.Source.Kind == domain.SourceImage {
 		result.Bundle, err = imagePackage(app, base, input)
@@ -496,7 +587,7 @@ func imagePackage(app repository.SubApp, base repository.SubAppRelease, input do
 	return buf.Bytes(), nil
 }
 
-// upgradeConfig saves an explicit review or carries an unchanged live contract forward under the cutover lock.
+// upgradeConfig saves the review or carries a compatible static or container contract forward under the cutover lock.
 func (s *Service) upgradeConfig(ctx context.Context, tx *repository.Store, app repository.SubApp, user int64, upgrade req.UpgradeRequest) (repository.SubAppConfig, error) {
 	var empty repository.SubAppConfig
 	if app.Version != upgrade.Version || (app.CurrentDeploymentID == nil) != (upgrade.DeploymentID == 0) || app.CurrentDeploymentID != nil && *app.CurrentDeploymentID != upgrade.DeploymentID {
@@ -527,10 +618,9 @@ func (s *Service) upgradeConfig(ctx context.Context, tx *repository.Store, app r
 	if err != nil {
 		return empty, err
 	}
-	if old.Components.API == nil || fresh.Components.API == nil {
-		return empty, domain.ErrConfigIncomplete
+	if old.Components.API != nil && fresh.Components.API != nil {
+		old.Components.API.Image = fresh.Components.API.Image
 	}
-	old.Components.API.Image = fresh.Components.API.Image
 	if !reflect.DeepEqual(old, fresh) {
 		return empty, domain.ErrConfigIncomplete
 	}
@@ -539,10 +629,12 @@ func (s *Service) upgradeConfig(ctx context.Context, tx *repository.Store, app r
 	if err != nil {
 		return empty, err
 	}
-	grants := s.availableUses(app.ID, fresh.Uses)
-	for _, grant := range view.Uses {
-		if !slices.Contains(grants, grant) {
-			return empty, domain.ErrConfigIncomplete
+	if s.opts.AllowCalls {
+		grants := s.availableUses(app.ID, fresh.Uses)
+		for _, grant := range view.Uses {
+			if !slices.Contains(grants, grant) {
+				return empty, domain.ErrConfigIncomplete
+			}
 		}
 	}
 	draft := configDraft{scopes: view.Scopes, resources: view.Resources, uses: view.Uses, egress: view.Egress}

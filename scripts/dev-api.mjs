@@ -57,7 +57,7 @@ const builderApps = (env.DEV_SYSTEM_APP_IDS ?? config.DEV_SYSTEM_APP_IDS ?? "")
   .join(",")
 const programs = managed ? ["server", "deployer"] : ["server"]
 // Compile the worker itself only. No application code runs until an authenticated build request.
-if (systemApps && builderApps) programs.push("app-build")
+if (systemApps) programs.push("app-build")
 if (process.argv.includes("--prebuilt")) {
   for (const name of programs) {
     if (!existsSync(resolve(bin, name)))
@@ -139,7 +139,6 @@ if (managed) {
       "releases"
     )
     env.SUB_APP_CONTROL_ADDRESS = "host.docker.internal"
-    env.SUB_APP_ACTION_HOST ??= config.SUB_APP_ACTION_HOST || "127.0.0.1"
     env.SUB_APP_ROUTE_DIR = resolve(state, "traefik")
     env.SUB_APP_IMAGE_REPOSITORIES = [
       ...new Set([
@@ -153,27 +152,25 @@ if (managed) {
           .filter(Boolean),
       ]),
     ].join(",")
-    if (builderApps) {
-      env.SUB_APP_BUILDER_APPS = builderApps
-      env.SUB_APP_BUILDER_SOCKET = resolve(state, "builder.sock")
-      run(
-        resolve(bin, "app-build"),
-        [
-          "-listen",
-          env.SUB_APP_BUILDER_SOCKET,
-          "-local",
-          "-apps",
-          builderApps,
-          "-repositories",
-          repositories.join(","),
-          "-git-hosts",
-          env.SUB_APP_GIT_HOSTS ??
-            config.SUB_APP_GIT_HOSTS ??
-            "github.com,gitlab.com",
-        ],
-        { PATH: env.PATH, HOME: env.HOME }
-      )
-    }
+    env.SUB_APP_BUILDER_APPS = builderApps
+    env.SUB_APP_BUILDER_SOCKET = resolve(state, "builder.sock")
+    run(
+      resolve(bin, "app-build"),
+      [
+        "-listen",
+        env.SUB_APP_BUILDER_SOCKET,
+        "-local",
+        "-apps",
+        builderApps,
+        "-repositories",
+        repositories.join(","),
+        "-git-hosts",
+        env.SUB_APP_GIT_HOSTS ??
+          config.SUB_APP_GIT_HOSTS ??
+          "github.com,gitlab.com",
+      ],
+      { PATH: env.PATH, HOME: env.HOME }
+    )
     env.SUB_APP_DOMAIN ??= config.SUB_APP_DOMAIN || "apps.localhost:19091"
     env.WORKBENCH_ORIGIN ??= config.WORKBENCH_ORIGIN || "http://localhost:3000"
     env.COOKIE_SECURE ??= config.COOKIE_SECURE || "false"

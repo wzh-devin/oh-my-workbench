@@ -39,6 +39,15 @@ import {
 } from "@/components/ui/input-group"
 import { Item } from "@/components/ui/item"
 import { Label } from "@/components/ui/label"
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select"
+import { useAgentWorkspace } from "@/features/agent/workspace/hooks/agent-provider"
+import { RegionError } from "./region-error"
 import { Spinner } from "@/components/ui/spinner"
 import { Docker } from "@/components/ui/svgs/docker"
 import { GithubDark } from "@/components/ui/svgs/githubDark"
@@ -52,6 +61,7 @@ import {
 import { useAppContext } from "./app-detail-layout"
 
 export const sourceLabels = {
+  [CONTAINER_SOURCE.WORKSPACE]: "工作区构建",
   [CONTAINER_SOURCE.GIT]: "Git 仓库",
   [CONTAINER_SOURCE.IMAGE]: "Docker 镜像",
   [CONTAINER_SOURCE.LOCAL]: "本地源码",
@@ -85,6 +95,7 @@ export function SourceIcon({
       )
     case CONTAINER_SOURCE.IMAGE:
       return <Docker aria-hidden="true" className={className} />
+    case CONTAINER_SOURCE.WORKSPACE:
     case CONTAINER_SOURCE.LOCAL:
       return <FolderCodeIcon aria-hidden="true" className={className} />
   }
@@ -124,6 +135,12 @@ export function BuildSourceForm({
 }) {
   const { app, reload } = useAppContext()
   const saved = app.buildSource
+  const workspace =
+    saved?.kind === CONTAINER_SOURCE.WORKSPACE ? saved : undefined
+  const { workspaces, workspacesLoading, workspacesError, retryWorkspaces } =
+    useAgentWorkspace()
+  const [workspaceId, setWorkspaceId] = useState(workspace?.workspaceId ?? "")
+  const selectedWorkspace = workspaces.find((item) => item.id === workspaceId)
   const [kind, setKind] = useState<ContainerKind>(
     saved?.kind ?? (pickerUrl ? CONTAINER_SOURCE.LOCAL : CONTAINER_SOURCE.GIT)
   )
@@ -184,21 +201,23 @@ export function BuildSourceForm({
     if (busy || (local && (!localRoot || invalidPath))) return
     const fields = new FormData(event.currentTarget)
     const source: ContainerSource =
-      kind === CONTAINER_SOURCE.GIT
-        ? {
-            kind,
-            root: String(fields.get("root")).trim() || ".",
-            repository: String(fields.get("repository")).trim(),
-            branch: String(fields.get("branch")).trim(),
-          }
-        : kind === CONTAINER_SOURCE.IMAGE
+      kind === CONTAINER_SOURCE.WORKSPACE
+        ? { kind, workspaceId, root: String(fields.get("projectRoot")).trim() }
+        : kind === CONTAINER_SOURCE.GIT
           ? {
               kind,
-              image: String(fields.get("image")).trim(),
-              port: Number(fields.get("port")),
-              health: String(fields.get("health")).trim(),
+              root: String(fields.get("root")).trim() || ".",
+              repository: String(fields.get("repository")).trim(),
+              branch: String(fields.get("branch")).trim(),
             }
-          : { kind, root: localRoot }
+          : kind === CONTAINER_SOURCE.IMAGE
+            ? {
+                kind,
+                image: String(fields.get("image")).trim(),
+                port: Number(fields.get("port")),
+                health: String(fields.get("health")).trim(),
+              }
+            : { kind, root: localRoot }
     setSaving(true)
     setError("")
     try {
@@ -238,33 +257,97 @@ export function BuildSourceForm({
           </DialogDescription>
         </div>
       </DialogHeader>
-      <SegmentedSwitch<ContainerKind>
-        size="default"
-        className="grid w-full grid-cols-3"
-        value={kind}
-        onValueChange={(value) => {
-          if (value) {
-            setKind(value)
-            setError("")
-          }
-        }}
-        aria-label="来源类型"
+      {workspace ? (
+        <fieldset className="grid gap-4" disabled={busy}>
+          <div className="grid gap-2">
+            <Label htmlFor="build-workspace">工作区</Label>
+            {workspacesError ? (
+              <RegionError
+                message={workspacesError}
+                onRetry={retryWorkspaces}
+              />
+            ) : (
+              <Select
+                value={selectedWorkspace?.id ?? null}
+                onValueChange={(value) => setWorkspaceId(value ?? "")}
+                disabled={workspacesLoading || !workspaces.length}
+              >
+                <SelectTrigger id="build-workspace" className="w-full">
+                  <SelectValue
+                    placeholder={
+                      workspacesLoading
+                        ? "正在加载工作区"
+                        : workspaces.length
+                          ? "选择工作区"
+                          : "暂无可用工作区"
+                    }
+                  >
+                    {selectedWorkspace?.name}
+                  </SelectValue>
+                </SelectTrigger>
+                <SelectContent>
+                  {workspaces.map((item) => (
+                    <SelectItem key={item.id} value={item.id}>
+                      {item.name}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            )}
+          </div>
+          <div className="grid gap-2">
+            <Label htmlFor="project-root">项目目录</Label>
+            <Input
+              id="project-root"
+              name="projectRoot"
+              defaultValue={workspace.root}
+              placeholder={`apps/${app.slug}`}
+              required
+              maxLength={256}
+              aria-describedby="project-root-hint"
+            />
+            <p id="project-root-hint" className="text-xs text-muted-foreground">
+              填写工作区内的相对路径。更换目录时，omw.json 中的应用标识需为{" "}
+              {app.slug}。
+            </p>
+          </div>
+        </fieldset>
+      ) : (
+        <SegmentedSwitch<ContainerKind>
+          size="default"
+          className="grid w-full grid-cols-3"
+          value={kind}
+          onValueChange={(value) => {
+            if (value) {
+              setKind(value)
+              setError("")
+            }
+          }}
+          aria-label="来源类型"
+        >
+          {[
+            CONTAINER_SOURCE.GIT,
+            CONTAINER_SOURCE.LOCAL,
+            CONTAINER_SOURCE.IMAGE,
+          ].map((value) => (
+            <SegmentedSwitchItem
+              key={value}
+              value={value}
+              disabled={busy}
+              className="min-w-0 max-sm:text-xs"
+            >
+              <span className="inline-flex items-center gap-1.5 max-[420px]:flex-col max-[420px]:gap-1">
+                <SourceIcon kind={value} />
+                {sourceLabels[value]}
+              </span>
+            </SegmentedSwitchItem>
+          ))}
+        </SegmentedSwitch>
+      )}
+      <div
+        hidden={!!workspace}
+        className="-m-1 flex min-h-0 min-w-0 flex-col gap-3 overflow-y-auto p-1"
       >
-        {Object.values(CONTAINER_SOURCE).map((value) => (
-          <SegmentedSwitchItem
-            key={value}
-            value={value}
-            disabled={busy}
-            className="min-w-0 max-sm:text-xs"
-          >
-            <span className="inline-flex items-center gap-1.5 max-[420px]:flex-col max-[420px]:gap-1">
-              <SourceIcon kind={value} />
-              {sourceLabels[value]}
-            </span>
-          </SegmentedSwitchItem>
-        ))}
-      </SegmentedSwitch>
-      <div className="-m-1 flex min-h-0 min-w-0 flex-col gap-3 overflow-y-auto p-1">
         <fieldset
           disabled={busy}
           className="grid min-w-0 grid-cols-1 items-start"
@@ -484,7 +567,11 @@ export function BuildSourceForm({
         </DialogClose>
         <Button
           type="submit"
-          disabled={busy || (local && (!localRoot || invalidPath))}
+          disabled={
+            busy ||
+            (workspace && !selectedWorkspace) ||
+            (local && (!localRoot || invalidPath))
+          }
         >
           {saving && <Spinner data-icon="inline-start" aria-hidden="true" />}
           <span aria-live="polite">{saving ? "保存中…" : "保存来源"}</span>

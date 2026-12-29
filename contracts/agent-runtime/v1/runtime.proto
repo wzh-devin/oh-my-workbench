@@ -80,7 +80,7 @@ message AppTool {
   bool read_only = 7;
 }
 
-// Built-in workbench apps referenced in this conversation, never sent verbatim to the model.
+// Workbench apps referenced in this conversation, never sent verbatim to the model.
 message AppManifest {
   reserved 4, 5, 6;
   string app_id = 1;
@@ -174,6 +174,19 @@ message ExecuteRunRequest {
   bool history_truncated = 15;
   repeated SkillManifest skills = 16;
   repeated McpServerManifest mcp_servers = 17;
+  // Discovery only. Only apps in the separate apps field can be loaded or called.
+  repeated AppDirectoryEntry app_directory = 18;
+  // Current platform observations for structured app references, separate from action grants.
+  string app_status_json = 19;
+  // Read app-center diagnostics independently of business operations and workspace leases.
+  AppTool app_inspection = 20;
+  // Mutations of scoped installations. Only supplied in execution mode.
+  AppTool app_management = 21;
+  // Creation is scoped to the active workspace and needs no prior installation.
+  AppTool app_creation = 22;
+  // Management becomes available only after publication when the session has no references.
+  bool await_app_publication = 23;
+  AppTool app_publication = 24;
 }
 
 // ContextCheckpoint is a session's persisted compaction boundary. Sequences are message_seq values.
@@ -284,6 +297,8 @@ message WorkspaceBinding {
   string storage_token = 4;
   string sandbox_base_url = 5;
   string sandbox_token = 6;
+  // Read the saved package inventory without acquiring a sandbox lease.
+  AppTool sandbox_inventory = 7;
 }
 
 message RunToolStart {
@@ -343,4 +358,11 @@ message TraceSpanEvent {
   bytes payload_json = 14;
   bytes system_prompt_json = 15;
   bytes tool_schemas_json = 16;
+}
+
+// Granted operations in this run's mode, without schemas or installation prefixes.
+message AppDirectoryEntry {
+  string app_id = 1;
+  string name = 2;
+  repeated string operations = 3;
 }

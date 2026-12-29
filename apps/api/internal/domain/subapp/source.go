@@ -12,13 +12,14 @@ import (
 
 // ContainerSource identifies a reviewed source. Credentials belong to the build node.
 type ContainerSource struct {
-	Kind       string `json:"kind"`
-	Repository string `json:"repository,omitempty"`
-	Branch     string `json:"branch,omitempty"`
-	Root       string `json:"root,omitempty"`
-	Image      string `json:"image,omitempty"`
-	Port       int    `json:"port,omitempty"`
-	Health     string `json:"health,omitempty"`
+	WorkspaceID int64  `json:"workspaceId,string,omitempty"`
+	Kind        string `json:"kind"`
+	Repository  string `json:"repository,omitempty"`
+	Branch      string `json:"branch,omitempty"`
+	Root        string `json:"root,omitempty"`
+	Image       string `json:"image,omitempty"`
+	Port        int    `json:"port,omitempty"`
+	Health      string `json:"health,omitempty"`
 }
 
 var (
@@ -27,8 +28,11 @@ var (
 	sourceRevision = regexp.MustCompile("^(?:[0-9a-f]{40}|[0-9a-f]{64}|sha256:[0-9a-f]{64})$")
 )
 
-// Validate rejects ambiguous source settings and credentials before persisting or using them.
+// Validate checks external node sources. Workspace sources never enter the node as JSON.
 func (s ContainerSource) Validate() error {
+	if s.WorkspaceID != 0 {
+		return ErrInvalid
+	}
 	if s.Kind == SourceImage {
 		if _, err := name.ParseReference(s.Image, name.StrictValidation); err != nil || s.Port < 1 || s.Port > 65535 || !strings.HasPrefix(s.Health, "/") || strings.ContainsAny(s.Health, "?# \r\n") || len(s.Health) > 256 || s.Root != "" || s.Branch != "" || s.Repository != "" {
 			return fmt.Errorf("%w：请填写完整镜像地址（含标签或摘要）、服务端口和健康检查路径", ErrInvalid)
@@ -56,6 +60,7 @@ func (s ContainerSource) Validate() error {
 
 // NodeBuild carries the reviewed source to the private node. Only local sources specify a host directory.
 type NodeBuild struct {
+	Archive  []byte          `json:"-"` // Workspace tar travels as a raw request body, never persisted in provenance.
 	Slug     string          `json:"slug"`
 	Source   ContainerSource `json:"source"`
 	Revision string          `json:"revision,omitempty"`

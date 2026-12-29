@@ -10,8 +10,7 @@ import { RegionError } from "@/features/subapps/components/region-error"
 import {
   saveSidebarAppOrder,
   useSidebarApps,
-} from "@/features/subapps/model/market"
-import { MARKET_PATH } from "@/features/subapps/model/types"
+} from "@/features/subapps/model/navigation"
 
 import { SettingsSection } from "./sections/settings-section"
 
@@ -47,10 +46,10 @@ export function SubAppOrderSettings() {
         <Empty>
           <EmptyDescription>暂无可排序的子应用</EmptyDescription>
           <Link
-            to={MARKET_PATH}
+            to="/apps"
             className={buttonVariants({ variant: "outline", size: "sm" })}
           >
-            前往应用市场
+            前往我的应用
           </Link>
         </Empty>
       ) : (

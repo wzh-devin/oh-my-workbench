@@ -19,6 +19,7 @@ type SystemBundle struct {
 
 // Project describes the source contract. The platform owns image identity, releases and grants.
 type Project struct {
+	Template      string             `json:"template,omitempty"`
 	Icon          string             `json:"icon,omitempty"`
 	Scopes        []ScopeDeclaration `json:"scopes,omitempty"`
 	Actions       []ActionDecl       `json:"actions,omitempty"`
@@ -44,7 +45,7 @@ type Project struct {
 	} `json:"env"`
 }
 
-// ParseProject checks the developer-supplied fields before Docker can receive any project files.
+// ParseProject checks static and container project declarations before reading their assets.
 func ParseProject(raw []byte) (Project, error) {
 	var p Project
 	p.Build.Context, p.Build.Dockerfile = ".", "Dockerfile"
@@ -69,6 +70,21 @@ func ParseProject(raw []byte) (Project, error) {
 		}
 	}
 	p.Name = strings.TrimSpace(p.Name)
+	if p.SchemaVersion != SchemaVersion || p.Name == "" || utf8.RuneCountInString(p.Name) > 60 || (p.Template != "" && p.Template != TemplateStatic) {
+		return p, fmt.Errorf("omw.json 版本、名称或模板无效")
+	}
+	if p.Template == TemplateStatic {
+		for key := range fields {
+			switch key {
+			case "schemaVersion", "id", "name", "description", "icon", "template", "navigation":
+			default:
+				return p, fmt.Errorf("静态项目不支持字段 %s", key)
+			}
+		}
+		if p.Navigation != nil && p.Navigation.Path != "/" {
+			return p, fmt.Errorf("静态项目入口必须为 /")
+		}
+	}
 	return p, nil
 }
 

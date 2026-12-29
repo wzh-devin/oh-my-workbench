@@ -1,5 +1,7 @@
-import { useEffect, useRef, useState } from "react"
+import { useEffect, useEffectEvent, useRef, useState } from "react"
 import {
+  APP_TOOL,
+  currentToolName,
   WORKSPACE_TOOL_NAME,
   PACKAGE_MANAGER,
 } from "@workbench/agent-tools/enums"
@@ -15,6 +17,7 @@ import {
   type ChatStreamEvent,
   type SessionDetail,
 } from "../api/chat-api"
+import { useAppNavigation } from "@/features/subapps/model/navigation"
 import { TOOL_TITLES, type AgentApprovalRequest } from "../model/agent-state"
 
 type PendingApprovalState = AgentApprovalRequest & {
@@ -124,6 +127,7 @@ function mergeDetail(previous: LiveState, data: SessionDetail): LiveState {
     previous.durationMsByMessage
   )
 
+  // Date.now() 仅在恢复会话和接收事件时记录运行耗时，与服务端时间戳使用相同单位。
   let runStartedAtByMessage = previous.runStartedAtByMessage
   if (activeRun) {
     const activeAssistant = mergedMessages.find(
@@ -181,6 +185,14 @@ const STREAM_EVENT_TYPES = [
 const approvalFields: Record<string, string> = {
   application: "应用",
   operation: "操作",
+  configNumber: "配置快照编号",
+  revision: "源码版本",
+  scopes: "生效权限",
+  envKeys: "变更的环境变量",
+  template: "应用模板",
+  projectRoot: "工作区目录",
+  egress: "网络出口",
+  resources: "资源配额",
   actionMode: "操作标识",
   deployment: "部署编号",
   fields: "参数数量",
@@ -225,7 +237,7 @@ function formatApproval(
     argsJson?: string
   }
 ): PendingApprovalState {
-  const toolName = approval.toolName ?? "tool"
+  const toolName = currentToolName(approval.toolName ?? "tool")
   const label = TOOL_TITLES[toolName] ?? toolName
   let title = `确认${label}`
   let items = [label]
@@ -236,7 +248,7 @@ function formatApproval(
       string,
       unknown
     >
-    if (toolName === WORKSPACE_TOOL_NAME.PACKAGES) {
+    if (toolName === WORKSPACE_TOOL_NAME.MANAGE_SANDBOX_PACKAGES) {
       title = `安装 ${args.name} ${args.version}？`
       items = [
         ...(typeof args.reason === "string" && args.reason.trim()
@@ -619,6 +631,9 @@ function addSessionUsage(
 /** Synchronize session events and limit transient interactions to locally submitted runs. */
 export function useLiveChat(sessionId: string | null) {
   const [view, setView] = useState<LiveState>(empty)
+  const { refreshApps } = useAppNavigation()
+  /** Refresh navigation after Agent changes without reconnecting the run stream on provider updates. */
+  const onAppChange = useEffectEvent(refreshApps)
   // 交互卡只属于本地刚发起的请求，不从历史消息恢复。
   const [submittedRunId, setSubmittedRunId] = useState<string>()
   const [reload, setReload] = useState(0)
@@ -723,6 +738,13 @@ export function useLiveChat(sessionId: string | null) {
       const parsed = parseStreamEvent(raw.data)
       if (!parsed) return
       setStreamConnected(true)
+      if (
+        parsed.type === "tool.end" &&
+        parsed.data?.toolName === APP_TOOL.MANAGE &&
+        !parsed.data.isError
+      ) {
+        void onAppChange()
+      }
       setView((previous) => applyStreamEvent(previous, parsed))
     }
 

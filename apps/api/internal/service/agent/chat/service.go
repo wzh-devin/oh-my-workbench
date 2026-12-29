@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"log/slog"
 	"slices"
 	"strconv"
 	"strings"
@@ -17,6 +18,7 @@ import (
 	common_req "github.com/devin/oh-my-workbench/api/internal/domain/req/common"
 	agent_resp "github.com/devin/oh-my-workbench/api/internal/domain/resp/agent"
 	common_resp "github.com/devin/oh-my-workbench/api/internal/domain/resp/common"
+	subapp_resp "github.com/devin/oh-my-workbench/api/internal/domain/resp/subapp"
 	"github.com/devin/oh-my-workbench/api/internal/platform/sandbox"
 	"github.com/devin/oh-my-workbench/api/internal/repository"
 	"github.com/devin/oh-my-workbench/api/internal/service/agent/mapping"
@@ -34,6 +36,7 @@ type WorkspaceStorageInitializer interface {
 
 // WorkspaceRuntimeConfig 描述聊天 Run 绑定工作区时所需的文件面地址与按需沙箱调度器。
 type WorkspaceRuntimeConfig struct {
+	Inventory      func(int64) appaction.Action
 	StorageBaseURL string
 	StorageToken   string
 	Storage        WorkspaceStorageInitializer
@@ -49,6 +52,11 @@ type ModelResolver interface {
 // Service 编排会话 CRUD、消息发送与执行取消。
 type Service struct {
 	PublishedApps    func() []appaction.App
+	InspectApps      func(map[string]int64, string) appaction.Action
+	CreateApp        func(string) appaction.Action
+	PublishApp       func(string, map[string]int64, func(context.Context, *repository.Store, string, int64) error) appaction.Action
+	ManageApps       func(map[string]int64) appaction.Action
+	AppSummaries     func(context.Context) (subapp_resp.AppListResponse, error)
 	apps             []appaction.App
 	repository       *repository.Store
 	models           ModelResolver
@@ -332,7 +340,8 @@ func (s *Service) SendMessage(ctx context.Context, sessionID int64, input agent_
 	if input.DiscardPlan && (input.PlanMode || input.PlanRunID == nil) {
 		return agent_resp.SessionDetailResponse{}, agent_domain.ErrSessionInvalid
 	}
-	if err := s.resolveApps(ctx, input.Attachments); err != nil {
+	installations := make(map[string]int64)
+	if err := s.resolveApps(ctx, input.Attachments, installations); err != nil {
 		return agent_resp.SessionDetailResponse{}, err
 	}
 	if err := s.executor.recoverStaleRun(ctx, sessionID); err != nil {
@@ -346,7 +355,7 @@ func (s *Service) SendMessage(ctx context.Context, sessionID int64, input agent_
 		model.Config = applyReasoningEffort(model.Config, input.ReasoningEffort)
 	}
 
-	runID, assistantID, runtimeInput, duplicated, err := s.prepareRun(ctx, sessionID, input, model)
+	runID, assistantID, runtimeInput, duplicated, err := s.prepareRun(ctx, sessionID, input, model, installations)
 	if err != nil {
 		return agent_resp.SessionDetailResponse{}, err
 	}
@@ -447,12 +456,13 @@ func (s *Service) SubscribeEvents(ctx context.Context, sessionID int64) (<-chan 
 	return ch, unsubscribe, nil
 }
 
-// prepareRun atomically records the message and its session app scope, then binds the current run policy.
+// prepareRun commits the message and its app scope before reading the current platform status.
 func (s *Service) prepareRun(
 	ctx context.Context,
 	sessionID int64,
 	input agent_req.SendMessageRequest,
 	model agent_dto.ModelSnapshot,
+	installations map[string]int64,
 ) (runID, assistantID int64, runtimeInput agent_dto.RunInput, duplicated bool, err error) {
 	hash := requestHash(input)
 	err = s.repository.AgentSession.Write(ctx, func(tx *repository.Store) error {
@@ -636,7 +646,7 @@ func (s *Service) prepareRun(
 			Parts: userContextParts,
 		})
 		// Preserve the session scope before trimming history. A retried request never reaches this write.
-		selected, err := rememberApps(&session, contextMessages)
+		selected, err := rememberApps(&session, contextMessages, installations)
 		if err != nil {
 			return err
 		}
@@ -654,6 +664,10 @@ func (s *Service) prepareRun(
 					RootKey:        ws.RootKey,
 					StorageBaseURL: s.workspaceRuntime.StorageBaseURL,
 					StorageToken:   s.workspaceRuntime.StorageToken,
+				}
+				if s.workspaceRuntime.Inventory != nil {
+					inventory := s.workspaceRuntime.Inventory(ws.ID)
+					workspaceBinding.Inventory = &inventory
 				}
 				if !input.PlanMode && s.workspaceRuntime.Sandbox != nil {
 					environment, err := sandbox.WorkspaceEnvironment(ws.Config)
@@ -776,9 +790,19 @@ func (s *Service) prepareRun(
 				return err
 			}
 		}
-		s.bindAppTools(&runtimeInput, input, skills, servers, selected)
+		s.bindAppTools(&runtimeInput, input, skills, servers, selected, installations, &session)
 		return nil
 	})
+	// Monitoring uses its own DB connection and the gateway lock. Never hold the chat transaction while waiting.
+	if err == nil && !duplicated && s.AppSummaries != nil && len(installations) > 0 {
+		snapshot, statusErr := s.appStatusSnapshot(ctx, installations)
+		if statusErr != nil {
+			// The run is already committed. Report missing observations without blocking unrelated tools.
+			slog.Warn("app monitoring unavailable", "runId", runID, "error", statusErr)
+			snapshot = `{"unavailable":true}`
+		}
+		runtimeInput.AppStatusJSON = snapshot
+	}
 	return runID, assistantID, runtimeInput, duplicated, err
 }
 

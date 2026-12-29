@@ -15,7 +15,7 @@ import { subAppsApi } from "../api/subapps-api"
 import { useMarket } from "../model/market"
 import type { SubAppDetail } from "../model/types"
 
-export type UninstallTarget = Pick<SubAppDetail, "id" | "name" | "project">
+export type UninstallTarget = Pick<SubAppDetail, "id" | "name">
 
 /** 市场和服务详情共用确认流程，始终卸载打开对话框时选定的安装。 */
 export function UninstallAppDialog({
@@ -65,8 +65,7 @@ export function UninstallAppDialog({
           <AlertDialogTitle>卸载「{app?.name}」？</AlertDialogTitle>
           <AlertDialogDescription>
             服务将停止，已安装的版本、配置、部署记录和事件将永久删除。重装需重新配置和授权。
-            外部数据库{app?.project && "和源码工作区"}
-            会保留，请先备份连接信息和加密密钥。
+            工作区文件和外部数据会保留，请先备份连接信息和加密密钥。
           </AlertDialogDescription>
         </AlertDialogHeader>
         {error && (

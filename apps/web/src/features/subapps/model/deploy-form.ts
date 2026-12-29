@@ -8,6 +8,7 @@ import type {
 
 export const DATABASE_URL = "DATABASE_URL"
 export const MAX_ENV_VARIABLES = 200
+export const MAX_EGRESS_TARGETS = 50
 
 /** 校验网络目标的域名或单播 IPv4 地址及 TCP 端口。 */
 export function validTarget(target: string) {
@@ -16,7 +17,7 @@ export function validTarget(target: string) {
   const host = match[1]
   if (
     host.length > 253 ||
-    ["omw.internal", "database.omw.internal"].includes(host)
+    ["localhost", "omw.internal", "database.omw.internal"].includes(host)
   )
     return false
   const parts = host.split(".")
@@ -78,7 +79,7 @@ export function configTarget(draft: DeployDraft | BuildDraft) {
 
 /** 按同一应用的最新快照逐项继承清单变量，密钥只提交沿用标记。 */
 export function initialForm(draft: DeployDraft | BuildDraft): ConfigInput {
-  const { base, defaults, availableUses } = draft
+  const { base, defaults } = draft
   const { manifest, current } = configTarget(draft)
   const previous = new Map(base?.env.map((item) => [item.key, item]))
   const env: EnvValueInput[] = (manifest.env ?? []).map(
@@ -120,15 +121,6 @@ export function initialForm(draft: DeployDraft | BuildDraft): ConfigInput {
     scopes: current?.scopes ?? [],
     egress,
     resources: current?.resources ?? defaults,
-    // 同名重装或操作契约变更后，必须重新授权。
-    uses: availableUses.filter((offer) =>
-      current?.uses?.some(
-        (saved) =>
-          saved.installationId === offer.installationId &&
-          saved.mode === offer.mode &&
-          saved.contract === offer.contract
-      )
-    ),
   }
 }
 

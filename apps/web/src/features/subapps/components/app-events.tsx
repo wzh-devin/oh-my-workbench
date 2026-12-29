@@ -319,7 +319,7 @@ function LogDetail({
       const session = await chatApi.create(
         requestId.current,
         controller.signal,
-        app.project?.workspaceId || selectedWorkspaceId
+        selectedWorkspaceId
       )
       if (controller.signal.aborted) return
       openSession(session, "created")

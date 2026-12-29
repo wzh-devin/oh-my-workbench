@@ -3,7 +3,10 @@ package agent
 import (
 	"bytes"
 	"context"
+	"crypto/hmac"
+	"crypto/sha256"
 	"encoding/json"
+	"fmt"
 	"log/slog"
 	"math"
 	"strings"
@@ -186,7 +189,9 @@ func (s *Service) testWorkspaceModel(ctx context.Context, provider repository.Ag
 	return response, raw, err
 }
 
-// ListWorkspaceCatalog 仅对官方匿名预览共享目录，已保存连接、密钥和自定义请求仍按原草稿查询。
+const publicOpenRouterCatalogKey = "agent:catalog:openrouter:public:v1"
+
+// ListWorkspaceCatalog 复用已保存连接的目录和官方匿名预览，连接草稿不写入正式缓存。
 func (s *Service) ListWorkspaceCatalog(ctx context.Context, input agent_req.WorkspaceProviderRequest, refresh bool) ([]agent_resp.CatalogModelResponse, error) {
 	original, provider, err := s.workspaceProvider(ctx, input)
 	if err != nil {
@@ -195,35 +200,61 @@ func (s *Service) ListWorkspaceCatalog(ctx context.Context, input agent_req.Work
 	if s.runtime == nil {
 		return nil, agent_domain.ErrUnavailable
 	}
-	snapshot, err := s.savedProviderSnapshot(ctx, provider)
-	if err != nil {
-		return nil, err
-	}
-	// 预览请求只含地址、协议、认证方式和超时，任何附加字段（包括请求头）都不进入共享缓存。
+	var key string
+	// 预览只含地址、协议、认证方式和超时，任何额外字段都不能进入公共缓存。
 	if original.ID == 0 && provider.PresetID == agent_domain.OpenRouterPreset &&
-		len(input.Config) == 4 && snapshot.Protocol == "openai" &&
+		len(input.Config) == 4 && jsonconfig.String(input.Config, "defaultProtocol") == "openai" &&
 		jsonconfig.String(input.Config, "baseUrl") == agent_domain.OpenRouterBaseURL &&
 		jsonconfig.String(input.Config, "authType") == "none" && string(input.Config["timeoutMs"]) == "60000" {
-		return s.openRouterCatalog(ctx, snapshot, refresh)
+		key = publicOpenRouterCatalogKey
+	} else if original.ID != 0 && provider.ConfigRevision == original.ConfigRevision {
+		// 尚未提交的新地址或密钥不能占用下一次保存才会分配的版本号。
+		key = providerCatalogKey(original)
+	} else {
+		key, err = s.draftCatalogKey(input)
+		if err != nil {
+			return nil, err
+		}
 	}
-	models, err := s.runtime.ListModels(ctx, snapshot)
+	rows, err := s.providerCatalog(ctx, provider, key, refresh)
 	if err != nil {
 		return nil, err
 	}
 	if err = s.checkWorkspaceProvider(ctx, original); err != nil {
 		return nil, err
 	}
-	if ctx.Err() != nil {
-		return nil, ctx.Err()
-	}
-	return validatedCatalog(models)
+	return rows, ctx.Err()
 }
 
-// openRouterCatalog 合并并发回源。Redis 故障不影响读取，失败或空响应不覆盖有效缓存。
-func (s *Service) openRouterCatalog(ctx context.Context, snapshot agent_dto.ProviderSnapshot, refresh bool) ([]agent_resp.CatalogModelResponse, error) {
+// providerCatalogKey 按连接和配置版本隔离目录。换密钥、地址或账号会换版本，模型开关和令牌续期不影响它。
+func providerCatalogKey(record repository.AgentModelProvider) string {
+	return fmt.Sprintf("agent:catalog:provider:v1:%d:%d", record.ID, record.ConfigRevision)
+}
+
+// draftCatalogKey 用相同连接草稿关联获取和保存请求，Redis 键中不暴露密钥、地址或自定义请求头。
+func (s *Service) draftCatalogKey(input agent_req.WorkspaceProviderRequest) (string, error) {
+	if len(s.credentialKey) == 0 {
+		return "", nil
+	}
+	// 名称和开关不影响目录。已有连接的 ID 和版本必须参与匹配，防止复用旧凭据的结果。
+	input.Name = ""
+	input.Enabled = nil
+	raw, err := json.Marshal(input)
+	if err != nil {
+		return "", err
+	}
+	derive := hmac.New(sha256.New, s.credentialKey)
+	derive.Write([]byte("agent-model-catalog:v1"))
+	mac := hmac.New(sha256.New, derive.Sum(nil))
+	mac.Write(raw)
+	return fmt.Sprintf("agent:catalog:draft:v1:%x", mac.Sum(nil)), nil
+}
+
+// providerCatalog 在创建凭据快照前读取缓存，避免命中时触发 OAuth 续期。空键表示不缓存。
+func (s *Service) providerCatalog(ctx context.Context, provider repository.AgentModelProvider, key string, refresh bool) ([]agent_resp.CatalogModelResponse, error) {
 	repo := &s.repository.AgentModelProvider
-	if !refresh {
-		models, err := repo.OpenRouterCatalog(ctx)
+	if key != "" && !refresh {
+		models, err := repo.CachedCatalog(ctx, key)
 		if err == nil && len(models) > 0 {
 			var rows []agent_resp.CatalogModelResponse
 			rows, err = validatedCatalog(models)
@@ -235,13 +266,15 @@ func (s *Service) openRouterCatalog(ctx context.Context, snapshot agent_dto.Prov
 			return nil, ctx.Err()
 		}
 		if err != nil {
-			slog.Warn("read public OpenRouter catalog cache failed", "error", err)
+			slog.Warn("read model catalog cache failed", "error", err)
 		}
 	}
-	pending := s.catalogRefresh.DoChan(agent_domain.OpenRouterPreset, func() (any, error) {
-		// 首个页面离开时其他请求可能仍在等待，共享回源使用独立的有限超时。
-		loadCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), time.Minute)
-		defer cancel()
+	// 只缓存校验通过的非空响应，手动刷新失败时保留上一次结果。
+	load := func(loadCtx context.Context) ([]agent_resp.CatalogModelResponse, error) {
+		snapshot, err := s.savedProviderSnapshot(loadCtx, provider)
+		if err != nil {
+			return nil, err
+		}
 		models, err := s.runtime.ListModels(loadCtx, snapshot)
 		if err != nil {
 			return nil, err
@@ -250,12 +283,21 @@ func (s *Service) openRouterCatalog(ctx context.Context, snapshot agent_dto.Prov
 		if err != nil {
 			return nil, err
 		}
-		if len(rows) > 0 {
-			if err := repo.CacheOpenRouterCatalog(loadCtx, models); err != nil {
-				slog.Warn("write public OpenRouter catalog cache failed", "error", err)
+		if key != "" && len(rows) > 0 {
+			if err := repo.CacheCatalog(loadCtx, key, models); err != nil {
+				slog.Warn("write model catalog cache failed", "error", err)
 			}
 		}
 		return rows, nil
+	}
+	if key == "" {
+		return load(ctx)
+	}
+	pending := s.catalogRefresh.DoChan(key, func() (any, error) {
+		// 首个页面离开时其他请求可能仍在等待，共享回源使用独立的有限超时。
+		loadCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), time.Minute)
+		defer cancel()
+		return load(loadCtx)
 	})
 	select {
 	case <-ctx.Done():
@@ -462,6 +504,16 @@ func (s *Service) SaveWorkspace(ctx context.Context, input agent_req.SaveWorkspa
 	})
 	if err != nil {
 		return response, err
+	}
+	// 只有事务成功后才允许草稿目录成为正式目录；复制失败时下一次读取会重新获取。
+	if original.ID == 0 || provider.ConfigRevision != original.ConfigRevision {
+		key, cacheErr := s.draftCatalogKey(input.Provider)
+		if cacheErr == nil && key != "" {
+			cacheErr = s.repository.AgentModelProvider.AdoptCatalog(ctx, key, providerCatalogKey(provider))
+		}
+		if cacheErr != nil {
+			slog.Warn("adopt model catalog cache failed", "error", cacheErr)
+		}
 	}
 	response.Provider = providerDetail(provider)
 	response.Models = make([]agent_resp.ModelDetailResponse, 0, len(models))

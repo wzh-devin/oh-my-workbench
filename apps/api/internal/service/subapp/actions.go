@@ -116,12 +116,15 @@ func (s *Service) publishActions(live repository.SubAppLive) error {
 	}
 	key := strconv.FormatInt(id, 10)
 	item := &publishedApp{deployment: dep, slug: live.App.Slug}
-	if err := json.Unmarshal(live.Config.Uses, &item.uses); err != nil {
-		return err
+	if s.opts.AllowCalls {
+		if err := json.Unmarshal(live.Config.Uses, &item.uses); err != nil {
+			return err
+		}
+		item.modes = make(map[string]appaction.Action)
 	}
-	item.modes = make(map[string]appaction.Action)
 	app := &item.app
-	app.ID = appaction.InstalledPrefix + key
+	app.ID = appaction.InstalledPrefix + live.App.Slug
+	app.InstallationID = id
 	if live.App.CatalogReleaseID != nil {
 		app.CatalogKey = live.App.Slug
 	}
@@ -147,8 +150,9 @@ func (s *Service) publishActions(live repository.SubAppLive) error {
 		if description == "" {
 			description = decl.Title
 		}
+		// Tool names use underscores and fit the 64-character limit even for a 32-character slug.
 		op := appaction.Action{
-			AppMode: mode, ToolName: appaction.ToolPrefix + app.ID + "_" + fmt.Sprintf("%x", digest[:12]),
+			AppMode: mode, ToolName: fmt.Sprintf("%s%s_%x", appaction.ToolPrefix, strings.ReplaceAll(live.App.Slug, "-", "_"), digest[:12]),
 			Title: app.Name + " · " + decl.Title, Description: description, Effect: decl.Effect, Schema: schema,
 			Binding: appaction.ActionBinding{Capability: decl.Capability, Mode: decl.Mode, InstallationID: id, DeploymentID: dep, Contract: fmt.Sprintf("%x", digest)},
 		}
@@ -168,7 +172,9 @@ func (s *Service) publishActions(live repository.SubAppLive) error {
 				return s.invokeAction(ctx, item, id, decl, actor, input)
 			}}, nil
 		}
-		item.modes[decl.Mode] = op
+		if s.opts.AllowCalls {
+			item.modes[decl.Mode] = op
+		}
 		app.Actions = append(app.Actions, op)
 		if decl.Preload && decl.Effect == appaction.Read {
 			app.Preload = append(app.Preload, mode)
@@ -220,6 +226,9 @@ func (s *Service) invokeAction(ctx context.Context, item *publishedApp, id int64
 // the exact target installation, mode and contract, never an application subsequently using the slug.
 func (s *Service) InvokeFromApp(ctx context.Context, peer netip.Addr, token, requestID, slug, mode string, input json.RawMessage) (appaction.Result, error) {
 	var zero appaction.Result
+	if !s.opts.AllowCalls {
+		return zero, domain.ErrDeploymentCredential
+	}
 	owner, _, ok := strings.Cut(token, ".")
 	id, err := strconv.ParseInt(owner, 10, 64)
 	if !ok || err != nil || id <= 0 {

@@ -15,7 +15,6 @@ services:
       COOKIE_SECURE: "${COOKIE_SECURE:-true}"
       SYSTEM_APP_ROOT: /run/omw-system
       SUB_APP_CATALOG_URL: "${SUB_APP_CATALOG_URL:-}"
-      SUB_APP_ACTION_HOST: omw-control
       SUB_APP_CONTROL_HOST: omw-control
       SUB_APP_TRAEFIK_HOST: omw-traefik
       SUB_APP_ROUTE_DIR: /app/apps/api/data/sub-apps/traefik

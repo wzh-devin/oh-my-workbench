@@ -183,6 +183,10 @@ func (s *Service) sameConfig(draft configDraft, record repository.SubAppConfig) 
 // sealConfig turns a draft into a numbered record with encrypted secrets.
 func (s *Service) sealConfig(draft configDraft, id, appID, releaseID int64, number int, userID int64) (repository.SubAppConfig, error) {
 	record := repository.SubAppConfig{ID: id, AppID: appID, ReleaseID: releaseID, Number: number, CreatedBy: userID, CreatedAt: time.Now()}
+	// Permission-only updates and upgrades can originate from snapshots predating the pause.
+	if !s.opts.AllowCalls {
+		draft.uses = []subapp_domain.UseGrant{}
+	}
 	if draft.scopes == nil {
 		draft.scopes = []string{}
 	}

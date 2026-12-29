@@ -21,10 +21,13 @@ import (
 func (s *Service) SaveConfig(ctx context.Context, userID, appID int64, input subapp_req.SaveConfigRequest) (subapp_resp.ConfigResponse, error) {
 	var saved repository.SubAppConfig
 	err := s.repo.SubApp.Write(ctx, func(tx *repository.Store) error {
-		if _, err := lockForDeployment(ctx, tx, appID); err != nil {
+		app, err := lockForDeployment(ctx, tx, appID)
+		if err != nil {
 			return err
 		}
-		var err error
+		if input.ExpectedVersion != 0 && input.ExpectedVersion != app.Version {
+			return subapp_domain.ErrConflict
+		}
 		saved, err = s.saveConfig(ctx, tx, userID, appID, input)
 		return err
 	})

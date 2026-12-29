@@ -2,7 +2,6 @@
 package subapp
 
 import (
-	"github.com/devin/oh-my-workbench/api/internal/deployer/protocol"
 	domain "github.com/devin/oh-my-workbench/api/internal/domain/subapp"
 )
 
@@ -19,11 +18,9 @@ type ReleaseIDRequest struct {
 
 // CreateAppRequest creates an app before its first release.
 type CreateAppRequest struct {
-	Template    string `json:"template" binding:"omitempty,oneof=static node,excluded_with=WorkspaceID"`
-	WorkspaceID int64  `json:"workspaceId,string,omitempty" binding:"omitempty,gt=0"`
-	Slug        string `json:"slug" binding:"required,min=3,max=32"`
-	Name        string `json:"name" binding:"required,max=60"`
-	Summary     string `json:"summary" binding:"max=200"`
+	Slug    string `json:"slug" binding:"required,min=3,max=32"`
+	Name    string `json:"name" binding:"required,max=60"`
+	Summary string `json:"summary" binding:"max=200"`
 }
 
 // UpdateAppRequest renames an app.
@@ -66,9 +63,10 @@ type PermissionRequest struct {
 
 // SaveConfigRequest binds the editor to its release and last observed configuration.
 type SaveConfigRequest struct {
-	BaseID    int64         `json:"baseId,string" binding:"min=0"`
-	ReleaseID int64         `json:"releaseId,string" binding:"required,gt=0"`
-	Config    ConfigRequest `json:"config"`
+	ExpectedVersion int           `json:"-"`
+	BaseID          int64         `json:"baseId,string" binding:"min=0"`
+	ReleaseID       int64         `json:"releaseId,string" binding:"required,gt=0"`
+	Config          ConfigRequest `json:"config"`
 }
 
 // EventsRequest filters the event list.
@@ -101,6 +99,9 @@ type InstallRequest struct {
 
 // PublishRequest selects a saved configuration or a previously live deployment.
 type PublishRequest struct {
+	// Internal approval pins are compared under the deployment lock.
+	ExpectedVersion  int   `json:"-"`
+	ExpectedConfigID int64 `json:"-"`
 	// Upgrade is set only by the internal build workflow, never by a public request.
 	Upgrade    *UpgradeRequest `json:"-"`
 	ConfigID   int64           `json:"configId,string" binding:"required_without=RollbackOf,excluded_with=RollbackOf,min=0"`
@@ -115,30 +116,9 @@ type UpgradeRequest struct {
 	ReleaseID, DeploymentID, ConfigID int64
 }
 
-// Project is the persisted, non-secret source and build configuration.
-type Project struct {
-	WorkspaceID int64                `json:"workspaceId,string" binding:"required,gt=0"`
-	Root        string               `json:"root" binding:"required,max=256"`
-	Output      string               `json:"output" binding:"required,max=256"`
-	Command     string               `json:"command" binding:"max=8192"`
-	Environment protocol.Environment `json:"environment"`
-}
-
-// ProjectRequest replaces a project's build settings at the displayed app version.
-type ProjectRequest struct {
-	Version int      `json:"version" binding:"required,gt=0"`
-	Project *Project `json:"project" binding:"required"`
-}
-
 // SourcePreviewRequest checks the source at the reviewed app revision without creating a release.
 type SourcePreviewRequest struct {
 	Version int `json:"version" binding:"required,gt=0"`
-}
-
-// BuildRequest names the artifact separately from the reviewed workspace settings.
-type BuildRequest struct {
-	ReleaseVersion string `json:"releaseVersion,omitempty"`
-	Version        int    `json:"version" binding:"required,gt=0"`
 }
 
 // SourceRequest updates non-secret build settings at the reviewed application version.
@@ -155,9 +135,10 @@ type BuildConfigRequest struct {
 
 // ContainerBuildRequest pins a checked revision or resolves the current source on explicit request.
 type ContainerBuildRequest struct {
-	ReleaseVersion string              `json:"releaseVersion,omitempty"`
-	Reviewed       *BuildConfigRequest `json:"reviewed,omitempty" binding:"omitempty"`
-	Version        int                 `json:"version" binding:"required,gt=0"`
-	Revision       string              `json:"revision" binding:"max=71"`
-	Publish        bool                `json:"publish"`
+	ExpectedConfigID int64               `json:"-"`
+	ReleaseVersion   string              `json:"releaseVersion,omitempty"`
+	Reviewed         *BuildConfigRequest `json:"reviewed,omitempty" binding:"omitempty"`
+	Version          int                 `json:"version" binding:"required,gt=0"`
+	Revision         string              `json:"revision" binding:"max=71"`
+	Publish          bool                `json:"publish"`
 }

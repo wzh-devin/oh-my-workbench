@@ -72,8 +72,12 @@ export function useModelServices() {
   const providerList = useRecords(modelApi.providers)
   const modelList = useRecords(modelApi.models)
   const saveAction = useSettingsAction()
-  // 切换服务商时只复用匿名目录。带凭据的结果和编辑草稿留在各自的面板内。
-  const [openRouterCatalog, setOpenRouterCatalog] = useState<CatalogModel[]>()
+  // 页面内切换时复用已保存连接和匿名预览的目录。连接草稿只留在当前面板。
+  const [catalogs, setCatalogs] = useState(new Map<string, CatalogModel[]>())
+  /** 只保留上游元数据，每次渲染都用最新的本地开关和编辑结果合并。 */
+  const rememberCatalog = useCallback((key: string, models: CatalogModel[]) => {
+    setCatalogs((current) => new Map(current).set(key, models))
+  }, [])
   const [selection, setSelection] = useState<{ key: string; view: string }>()
   const services: ServiceEntry[] = []
   const available = new Set<string>()
@@ -124,8 +128,8 @@ export function useModelServices() {
     services,
     providerList,
     modelList,
-    openRouterCatalog,
-    setOpenRouterCatalog,
+    catalogs,
+    rememberCatalog,
     saveAction,
     selected,
     view,

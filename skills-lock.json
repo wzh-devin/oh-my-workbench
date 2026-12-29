@@ -1,0 +1,17 @@
+{
+  "version": 1,
+  "skills": {
+    "reframe": {
+      "source": "backnotprop/pstack",
+      "sourceType": "github",
+      "skillPath": "skills/reframe/SKILL.md",
+      "computedHash": "f7edd0d1111d9547c055de8a693a04065835721c27cdabde9fa3ba4a2b2c7e74"
+    },
+    "sharpen": {
+      "source": "backnotprop/pstack",
+      "sourceType": "github",
+      "skillPath": "skills/sharpen/SKILL.md",
+      "computedHash": "60f21dd4e931ec4163cb26430f4663b4515bf73aeb7ea01ad4d98ff8ec82e300"
+    }
+  }
+}

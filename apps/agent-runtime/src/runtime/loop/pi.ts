@@ -63,6 +63,7 @@ import {
 import {
   generationAttrs,
   sanitizeTraceMessages,
+  traceToolArguments,
   serializeTraceTools,
   SPAN_STATUS,
   TOOL_OUTCOME,
@@ -324,7 +325,7 @@ function resolvePiModel(input: RunInput) {
   }
 }
 
-/** 使用 Pi Agent 执行单次对话循环，将流式增量与用量映射为标准 RunPayload。 */
+/** 使用本轮应用目录、平台查询工具和会话权限执行 Pi 对话循环，输出标准 RunPayload。 */
 export const executePiLoop: RunLoopExecutor = async (input, signal, emit) => {
   const {
     model,
@@ -351,7 +352,7 @@ export const executePiLoop: RunLoopExecutor = async (input, signal, emit) => {
           input.planMode
         )
       : []
-  // A tools-capable conversation always has exactly the same two app schemas, even before its first mention.
+  // Keep the two business tool schemas stable. Platform reads are bound separately for this run.
   const apps = supportsTools ? createAppTools(input.apps) : undefined
   // Skills and MCP servers have their own tools; each is offered only when something is installed or granted.
   const skills =
@@ -359,6 +360,52 @@ export const executePiLoop: RunLoopExecutor = async (input, signal, emit) => {
   const mcp = supportsTools && input.mcp ? createMcpTools(input.mcp) : undefined
   const approvedSteps = input.planMode ? [] : (input.planSteps ?? [])
   const workspaceNames = new Set(tools.map((tool) => tool.name))
+  let awaitingPublication = input.awaitAppPublication
+  // Platform tools are independent of workspace discovery. Plans can only inspect.
+  for (const [name, label, platform] of [
+    [APP_TOOL.INSPECT, "查询应用运行信息", input.appInspection],
+    [
+      APP_TOOL.CREATE,
+      "创建应用",
+      input.planMode || !workspaceNames.size ? undefined : input.appCreation,
+    ],
+    [
+      APP_TOOL.PUBLISH,
+      "发布工作区应用",
+      input.planMode || !workspaceNames.size ? undefined : input.appPublication,
+    ],
+    [
+      APP_TOOL.MANAGE,
+      "管理应用",
+      input.planMode ? undefined : input.appManagement,
+    ],
+    [WORKSPACE_TOOL_NAME.LOAD_SANDBOX, "查看沙箱环境", input.sandboxInventory],
+  ] as const) {
+    if (!supportsTools || !platform) continue
+    tools.push({
+      name,
+      label,
+      description: platform.description,
+      parameters: JSON.parse(platform.parametersJson),
+      executionMode: "sequential",
+      /** Return platform data to the model and only a short receipt to the timeline. */
+      async execute(id, args, signal) {
+        const { modelData, receipt } = await platform.invoke(
+          id,
+          platform.appMode,
+          JSON.stringify(args),
+          signal
+        )
+        // Scaffolding opens workspace tools. Only a committed publication grants app management.
+        if (name === APP_TOOL.CREATE) workspaceReady = true
+        if (name === APP_TOOL.PUBLISH) awaitingPublication = false
+        return {
+          content: [{ type: "text", text: modelData }],
+          details: { displayOutput: receipt },
+        }
+      },
+    })
+  }
   if (workspaceTools && approvedSteps.length > 0) {
     tools.push(
       updatePlan(approvedSteps, async ({ step, status }) => {
@@ -392,7 +439,10 @@ export const executePiLoop: RunLoopExecutor = async (input, signal, emit) => {
     )
   }
   const promptModes = {
-    appTools: Boolean(apps),
+    appTools: Boolean(
+      apps || input.appCreation || input.appPublication || input.appInspection
+    ),
+    appDirectory: input.appDirectory,
     planMode: Boolean(input.planMode),
     hasPlanProgressTool: workspaceTools && approvedSteps.length > 0,
     skills: skills
@@ -948,6 +998,11 @@ export const executePiLoop: RunLoopExecutor = async (input, signal, emit) => {
       modelRequestIndex++
       apps?.beginRequest()
       const visible = context.tools?.filter(({ name }) => {
+        if (
+          awaitingPublication &&
+          (name === APP_TOOL.INSPECT || name === APP_TOOL.MANAGE)
+        )
+          return false
         if (name === WORKSPACE_TOOL_NAME.DISCOVER) return !workspaceReady
         return !workspaceNames.has(name) || workspaceReady
       })
@@ -1128,7 +1183,7 @@ export const executePiLoop: RunLoopExecutor = async (input, signal, emit) => {
           .map((block) => ({
             id: block.id,
             name: block.name,
-            arguments: block.arguments,
+            arguments: traceToolArguments(block.name, block.arguments),
           }))
         const status =
           final.stopReason === "error"
@@ -1207,7 +1262,14 @@ export const executePiLoop: RunLoopExecutor = async (input, signal, emit) => {
       // Pi publishes start before validation. Only known identifiers may enter SSE, never raw business arguments.
       let toolName = event.toolName
       let argsJson: string
-      if (toolName === APP_TOOL.LOAD) {
+      if (
+        toolName === APP_TOOL.INSPECT ||
+        toolName === APP_TOOL.MANAGE ||
+        toolName === APP_TOOL.CREATE ||
+        toolName === APP_TOOL.PUBLISH
+      ) {
+        argsJson = JSON.stringify(traceToolArguments(toolName, event.args))
+      } else if (toolName === APP_TOOL.LOAD) {
         argsJson = JSON.stringify({
           appMode: APP_TOOL.LOAD_MODE,
           ...apps?.loadArgs(event.args),
@@ -1237,18 +1299,24 @@ export const executePiLoop: RunLoopExecutor = async (input, signal, emit) => {
       } else {
         argsJson = actionTool ? "{}" : JSON.stringify(event.args ?? {})
       }
-      const category = appTool
-        ? "app"
-        : skillTool
-          ? "skill"
-          : mcpTool
-            ? "mcp"
-            : event.toolName === WORKSPACE_TOOL_NAME.RUN_COMMAND
-              ? "sandbox"
-              : workspaceNames.has(event.toolName) ||
-                  event.toolName === WORKSPACE_TOOL_NAME.DISCOVER
-                ? "workspace"
-                : "tool"
+      const category =
+        appTool ||
+        event.toolName === APP_TOOL.INSPECT ||
+        event.toolName === APP_TOOL.CREATE ||
+        event.toolName === APP_TOOL.PUBLISH ||
+        event.toolName === APP_TOOL.MANAGE
+          ? "app"
+          : skillTool
+            ? "skill"
+            : mcpTool
+              ? "mcp"
+              : event.toolName === WORKSPACE_TOOL_NAME.RUN_COMMAND ||
+                  event.toolName === WORKSPACE_TOOL_NAME.LOAD_SANDBOX
+                ? "sandbox"
+                : workspaceNames.has(event.toolName) ||
+                    event.toolName === WORKSPACE_TOOL_NAME.DISCOVER
+                  ? "workspace"
+                  : "tool"
       const toolSpanId = `tool:${event.toolCallId}`
       const toolStartedAt = Date.now()
       const argsStartedAt = preparingWrites.get(event.toolCallId)
@@ -1343,7 +1411,12 @@ export const executePiLoop: RunLoopExecutor = async (input, signal, emit) => {
               hint: apps?.hints.get(event.toolCallId),
             })
           : (event.result?.details?.receipt ?? "")
-        : event.toolName === WORKSPACE_TOOL_NAME.RUN_COMMAND &&
+        : (event.toolName === APP_TOOL.INSPECT ||
+              event.toolName === APP_TOOL.CREATE ||
+              event.toolName === APP_TOOL.PUBLISH ||
+              event.toolName === APP_TOOL.MANAGE ||
+              event.toolName === WORKSPACE_TOOL_NAME.RUN_COMMAND ||
+              event.toolName === WORKSPACE_TOOL_NAME.LOAD_SANDBOX) &&
             typeof event.result?.details?.displayOutput === "string"
           ? event.result.details.displayOutput
           : textParts

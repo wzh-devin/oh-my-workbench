@@ -5,6 +5,7 @@ import {
   CalendarIcon,
   ChartColumnIcon,
   ClockIcon,
+  CircleHelpIcon,
   CodeIcon,
   DatabaseIcon,
   FilesIcon,
@@ -23,12 +24,21 @@ import {
   TerminalIcon,
 } from "lucide-react"
 
+import { Button } from "@/components/ui/button"
+import {
+  Popover,
+  PopoverTrigger,
+  PopoverContent,
+  PopoverTitle,
+  PopoverDescription,
+} from "@/components/ui/popover"
 import {
   APP_ICON,
   PNG_ICON_PREFIX,
   type AppIconName,
   type CatalogOffer,
   type MarketEntry,
+  type NavigationApp,
   type SubAppSummary,
 } from "../model/types"
 
@@ -61,7 +71,7 @@ export function AppIcon({
   className,
 }: {
   className?: string
-  app: MarketEntry | CatalogOffer | SubAppSummary
+  app: MarketEntry | CatalogOffer | SubAppSummary | NavigationApp
 }) {
   const { icon } = app
   if (icon?.startsWith(PNG_ICON_PREFIX)) {
@@ -83,4 +93,34 @@ export function AppIcon({
       ? glyphs[icon as AppIconName]
       : BlocksIcon
   return <Icon className={className} aria-hidden="true" />
+}
+
+/** 在应用标识旁按需展示简介，未填写的应用不留占位。 */
+export function AppSummaryHelp({ app }: { app: SubAppSummary }) {
+  const summary = app.summary?.trim()
+  if (!summary) return null
+  return (
+    <Popover>
+      <PopoverTrigger
+        openOnHover
+        render={
+          <Button
+            type="button"
+            size="icon-xs"
+            variant="ghost"
+            className="shrink-0 text-muted-foreground"
+            aria-label={`查看${app.name}的简介`}
+          />
+        }
+      >
+        <CircleHelpIcon aria-hidden />
+      </PopoverTrigger>
+      <PopoverContent align="start" className="max-w-[calc(100vw-2rem)]">
+        <PopoverTitle className="wrap-anywhere">{app.name}</PopoverTitle>
+        <PopoverDescription className="wrap-anywhere whitespace-pre-wrap">
+          {summary}
+        </PopoverDescription>
+      </PopoverContent>
+    </Popover>
+  )
 }

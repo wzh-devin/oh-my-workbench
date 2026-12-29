@@ -1,6 +1,8 @@
 package main
 
 import (
+	"archive/tar"
+	"bytes"
 	"context"
 	"crypto/sha256"
 	"encoding/json"
@@ -36,7 +38,7 @@ type builder struct {
 
 // serveBuilder binds a private node socket. Startup never touches application sources or images.
 func serveBuilder(socket, projects, ids, hosts, repos string, local bool) error {
-	if !filepath.IsAbs(socket) || ids == "" {
+	if !filepath.IsAbs(socket) || ids == "" && !slices.Contains(strings.Split(repos, ","), subapp.WorkspaceRepository) {
 		return errors.New("请配置构建套接字和允许构建的应用")
 	}
 	if projects != "" {
@@ -77,24 +79,32 @@ func serveBuilder(socket, projects, ids, hosts, repos string, local bool) error 
 	return server.Serve(listener)
 }
 
-// ServeHTTP validates the node boundary independently of the session-facing API.
+// ServeHTTP validates the private node request and streams progress for both build paths.
 func (n *builder) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	operation := strings.TrimPrefix(r.URL.Path, "/")
-	if r.Method != http.MethodPost || (operation != subapp.NodeCheck && operation != subapp.NodePreview && operation != subapp.NodeBuildSource && operation != subapp.NodeValidate) {
+	if r.Method != http.MethodPost || (operation != subapp.NodeBuildWorkspace && operation != subapp.NodeCheck && operation != subapp.NodePreview && operation != subapp.NodeBuildSource && operation != subapp.NodeValidate) {
 		http.NotFound(w, r)
 		return
 	}
 	var input subapp.NodeBuild
-	dec := json.NewDecoder(http.MaxBytesReader(w, r.Body, 32<<10))
-	dec.DisallowUnknownFields()
-	if dec.Decode(&input) != nil || dec.Decode(new(any)) != io.EOF || !subapp.SlugPattern.MatchString(input.Slug) || !slices.Contains(n.ids, input.Slug) || input.Source.Validate() != nil || (operation == subapp.NodeBuildSource && !input.ValidRevision()) || (operation == subapp.NodeValidate && input.Source.Kind != subapp.SourceLocal) {
-		http.Error(w, "invalid build request", http.StatusBadRequest)
-		return
+	if operation == subapp.NodeBuildWorkspace {
+		input.Slug = r.Header.Get("X-App-Slug")
+		if !slices.Contains(n.repos, subapp.WorkspaceRepository) || !subapp.SlugPattern.MatchString(input.Slug) || strings.Contains(input.Slug, "--") || subapp.ReservedSlugs[input.Slug] {
+			http.Error(w, "workspace build disabled or invalid", http.StatusForbidden)
+			return
+		}
+	} else {
+		dec := json.NewDecoder(http.MaxBytesReader(w, r.Body, 32<<10))
+		dec.DisallowUnknownFields()
+		if dec.Decode(&input) != nil || dec.Decode(new(any)) != io.EOF || !subapp.SlugPattern.MatchString(input.Slug) || !slices.Contains(n.ids, input.Slug) || input.Source.Validate() != nil || (operation == subapp.NodeBuildSource && !input.ValidRevision()) || (operation == subapp.NodeValidate && input.Source.Kind != subapp.SourceLocal) {
+			http.Error(w, "invalid build request", http.StatusBadRequest)
+			return
+		}
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), 20*time.Minute)
 	defer cancel()
 	encoder := json.NewEncoder(w)
-	stream := operation == subapp.NodeBuildSource && r.Header.Get("Accept") == subapp.NodeProgressStream
+	stream := (operation == subapp.NodeBuildSource || operation == subapp.NodeBuildWorkspace) && r.Header.Get("Accept") == subapp.NodeProgressStream
 	w.Header().Set("Content-Type", "application/json")
 	if stream {
 		w.Header().Set("Content-Type", subapp.NodeProgressStream)
@@ -115,6 +125,15 @@ func (n *builder) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		defer func() { <-n.slots }()
 	case <-ctx.Done():
 		return
+	}
+	// Bound concurrent archive buffers with the same slots used for Docker builds.
+	if operation == subapp.NodeBuildWorkspace {
+		var err error
+		input.Archive, err = io.ReadAll(http.MaxBytesReader(w, r.Body, subapp.MaxWorkspaceArchive))
+		if err != nil {
+			http.Error(w, "invalid workspace archive", http.StatusBadRequest)
+			return
+		}
 	}
 	result, err := n.execute(ctx, input, operation, report)
 	// Report controlled messages only. Never return raw filesystem errors or command output.
@@ -209,7 +228,12 @@ func (n *builder) execute(ctx context.Context, in subapp.NodeBuild, operation st
 	if err = os.Mkdir(dir, 0700); err != nil {
 		return out, errors.New("无法准备源码目录")
 	}
-	if src.Kind == subapp.SourceGit {
+	if operation == subapp.NodeBuildWorkspace {
+		if err = unpackWorkspace(dir, in.Archive); err != nil {
+			return out, errors.New("工作区快照无效")
+		}
+		out.Revision = fmt.Sprintf("sha256:%x", sha256.Sum256(in.Archive))
+	} else if src.Kind == subapp.SourceGit {
 		u, _ := url.Parse(src.Repository)
 		if !slices.Contains(n.hosts, strings.ToLower(u.Host)) {
 			return out, errors.New("Git 主机未获节点批准")
@@ -273,6 +297,9 @@ func (n *builder) execute(ctx context.Context, in subapp.NodeBuild, operation st
 		}
 	}
 	repo := "omw.local/system/" + in.Slug
+	if operation == subapp.NodeBuildWorkspace {
+		repo = subapp.WorkspaceRepository
+	}
 	if !slices.Contains(n.repos, repo) {
 		return out, errors.New("节点未批准该应用的构建镜像仓库")
 	}
@@ -296,7 +323,11 @@ func (n *builder) execute(ctx context.Context, in subapp.NodeBuild, operation st
 	}
 	dest := filepath.Join(workspace, "bundles")
 	// Run the same filtered project pipeline as the CLI, without overwriting the system catalog.
-	cmd := exec.CommandContext(ctx, tool, "-id", in.Slug, "-out", dest, dir)
+	args := []string{"-id", in.Slug, "-out", dest}
+	if operation == subapp.NodeBuildWorkspace {
+		args = append(args, "-registry", subapp.WorkspaceRepository)
+	}
+	cmd := exec.CommandContext(ctx, tool, append(args, dir)...)
 	report("正在准备 Docker 构建上下文 · linux/" + runtime.GOARCH)
 	cmd.Env = append(cmd.Environ(), "BUILDKIT_PROGRESS=plain")
 	if err = runWithProgress(cmd, report); err != nil {
@@ -308,6 +339,38 @@ func (n *builder) execute(ctx context.Context, in subapp.NodeBuild, operation st
 		return out, errors.New("读取构建结果失败")
 	}
 	return out, nil
+}
+
+// unpackWorkspace allows only bounded regular files in a fresh private directory, never links or host paths.
+func unpackWorkspace(dir string, raw []byte) error {
+	archive := tar.NewReader(bytes.NewReader(raw))
+	for count := 0; ; count++ {
+		h, err := archive.Next()
+		if err == io.EOF {
+			return nil
+		}
+		if err != nil || count >= subapp.MaxReleaseFiles || h.Typeflag != tar.TypeReg || h.Size > subapp.MaxFileBytes || len(h.Name) > 1024 || !fs.ValidPath(h.Name) || h.Name == "." || strings.ContainsAny(h.Name, "\\:\x00\r\n") {
+			return subapp.ErrArchiveInvalid
+		}
+		for _, part := range strings.Split(strings.ToLower(h.Name), "/") {
+			if excluded(part) {
+				return subapp.ErrArchiveInvalid
+			}
+		}
+		dest := filepath.Join(dir, h.Name)
+		if err = os.MkdirAll(filepath.Dir(dest), 0700); err != nil {
+			return err
+		}
+		// Docker COPY retains file modes. The outer temporary directory is private, but the non-root app must read its sources.
+		file, err := os.OpenFile(dest, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0644)
+		if err != nil {
+			return err
+		}
+		_, err = io.CopyN(file, archive, h.Size)
+		if err = errors.Join(err, file.Close()); err != nil {
+			return err
+		}
+	}
 }
 
 // snapshotDigest hashes the exact filtered tree including executable bits and symlink targets.

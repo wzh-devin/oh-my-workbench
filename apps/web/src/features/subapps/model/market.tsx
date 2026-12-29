@@ -1,5 +1,6 @@
 import {
   createContext,
+  useCallback,
   useContext,
   useEffect,
   useMemo,
@@ -7,11 +8,7 @@ import {
   useReducer,
   type ReactNode,
 } from "react"
-import {
-  loadWorkbench,
-  updateWorkbench,
-  useWorkbench,
-} from "@/features/workbench/model/store"
+import { AppNavigationContext } from "./navigation"
 import { subAppsApi } from "../api/subapps-api"
 import { ACTIVITY_CAPABILITY, ACTION_EFFECT, type MarketEntry } from "./types"
 import { useResource } from "./use-resource"
@@ -28,12 +25,21 @@ const MarketContext = createContext<{
   setEnabled: (entry: MarketEntry, enabled: boolean) => Promise<void>
 } | null>(null)
 
-/** Keep routes, navigation, sessions and tool discovery on the same server snapshot. */
-export function MarketProvider({ children }: { children: ReactNode }) {
-  const { data, error, loading, reload, replace } = useResource(
-    subAppsApi.market,
-    []
-  )
+/** Keep navigation and marketplace reads independent while sharing deployment invalidations. */
+export function AppDirectoryProvider({ children }: { children: ReactNode }) {
+  const navigation = useResource(subAppsApi.navigation, [])
+  const reloadNavigation = navigation.reload
+  const {
+    data,
+    error,
+    loading,
+    reload: reloadMarket,
+    replace,
+  } = useResource(subAppsApi.market, [])
+  /** A failed market request must never hide or delay a working route. */
+  const reload = useCallback(async () => {
+    await Promise.all([reloadNavigation(), reloadMarket()])
+  }, [reloadNavigation, reloadMarket])
   // 同一安装重新发布后，菜单可能没变，但操作声明和授权已经变化。
   const [revision, invalidateActions] = useReducer((n: number) => n + 1, 0)
   const invalidations = useRef(0)
@@ -88,8 +94,10 @@ export function MarketProvider({ children }: { children: ReactNode }) {
       }
       const snapshot = await subAppsApi.setEnabled(entry.id, next)
       // A change from another tab can race the response even if both saves succeeded.
-      if (revision === invalidations.current) replace(snapshot)
-      else await reload()
+      if (revision === invalidations.current) {
+        replace(snapshot)
+        await reloadNavigation()
+      } else await reload()
     } catch (cause) {
       await reload()
       throw cause
@@ -98,70 +106,51 @@ export function MarketProvider({ children }: { children: ReactNode }) {
     }
   }
   return (
-    <MarketContext.Provider
+    <AppNavigationContext.Provider
       value={{
-        entries: data ?? [],
-        activityLinks,
-        signature:
-          revision +
-          ":" +
-          (data ?? [])
-            .filter((item) => item.enabled)
-            .map((item) =>
-              item.installation
-                ? [
-                    item.installation,
-                    item.deployment,
-                    JSON.stringify(item.capabilities),
-                  ].join("/")
-                : item.id
-            )
-            .join(","),
-        hasActivity: activityLinks.size > 0,
-        loading: loading && !data,
-        error,
-        reload,
-        refreshMarket,
-        setEnabled,
+        entries: navigation.data ?? [],
+        loading: navigation.loading && !navigation.data,
+        error: navigation.error,
+        reload: reloadNavigation,
+        refreshApps: refreshMarket,
       }}
     >
-      {children}
-    </MarketContext.Provider>
+      <MarketContext.Provider
+        value={{
+          entries: data ?? [],
+          activityLinks,
+          signature:
+            revision +
+            ":" +
+            (data ?? [])
+              .filter((item) => item.enabled)
+              .map((item) =>
+                item.installation
+                  ? [
+                      item.installation,
+                      item.deployment,
+                      JSON.stringify(item.capabilities),
+                    ].join("/")
+                  : item.id
+              )
+              .join(","),
+          hasActivity: activityLinks.size > 0,
+          loading: loading && !data,
+          error,
+          reload,
+          refreshMarket,
+          setEnabled,
+        }}
+      >
+        {children}
+      </MarketContext.Provider>
+    </AppNavigationContext.Provider>
   )
 }
 
 /** Read the catalog inside the authenticated layout. */
 export function useMarket() {
   const market = useContext(MarketContext)
-  if (!market) throw new Error("MarketProvider is required")
+  if (!market) throw new Error("AppDirectoryProvider is required")
   return market
-}
-
-/** 只保存应用目录键，重新部署或改名后仍可沿用顺序。 */
-export function saveSidebarAppOrder(sidebarAppOrder: string[]) {
-  updateWorkbench((current) => ({
-    ...current,
-    preferences: { ...current.preferences, sidebarAppOrder },
-  }))
-}
-
-/** 侧栏和排序设置共用可访问的应用，未排过序的新应用按目录顺序追加。 */
-export function useSidebarApps() {
-  const { entries, loading, error, reload } = useMarket()
-  const workbench = useWorkbench()
-  const order = workbench.data.preferences.sidebarAppOrder
-  const ranks = new Map(order.map((id, index) => [id, index]))
-  const apps = entries
-    .filter((entry) => entry.enabled && entry.href)
-    .sort(
-      (a, b) =>
-        (ranks.get(a.id) ?? order.length) - (ranks.get(b.id) ?? order.length)
-    )
-  return {
-    apps,
-    hasCustomOrder: order.length > 0,
-    loading: loading || workbench.status === "loading",
-    error: workbench.status === "error" ? workbench.error : error,
-    reload: workbench.status === "error" ? loadWorkbench : reload,
-  }
 }

@@ -9,7 +9,6 @@ import {
   CheckCircle2Icon,
   CheckIcon,
   ClockIcon,
-  CodeXmlIcon,
   CopyIcon,
   MinusCircleIcon,
   PackageIcon,
@@ -21,7 +20,6 @@ import {
   SearchIcon,
   SlidersHorizontalIcon,
   TerminalIcon,
-  UploadIcon,
   XCircleIcon,
   XIcon,
 } from "lucide-react"
@@ -93,13 +91,18 @@ import { useAppContext } from "./app-detail-layout"
 import { ConfigComparison, ConfigSnapshot } from "./config-comparison"
 import { RolloutPipeline } from "./publication-pipeline"
 import { ReleaseVersionDialog } from "./release-version-field"
-import { SourcePanel, sourceLabels } from "./source-panel"
+import {
+  DeploymentHistoryLink,
+  ReleaseActions,
+  SourceCard,
+  SourcePanel,
+  sourceLabels,
+} from "./source-panel"
 import { RegionError } from "./region-error"
 import { AppStatusBadge, DeploymentStatusBadge } from "./status-badges"
 
 const SOURCE_LABEL: Record<string, string> = {
   ...sourceLabels,
-  [RELEASE_SOURCE.BUILD]: "工作区构建",
   [RELEASE_SOURCE.UPLOAD]: "手动上传",
   [RELEASE_SOURCE.CATALOG]: "应用市场",
 }
@@ -621,9 +624,7 @@ function ReleaseItem({ item }: { item: Release }) {
           nativeButton={false}
           className="@md/history:min-w-24"
           size="sm"
-          variant={
-            pending ? (app.buildEnabled ? "outline" : "default") : "ghost"
-          }
+          variant={pending ? "outline" : "ghost"}
           render={<Link to={`/apps/${app.id}/configure/${item.id}`} />}
         >
           {item.live ? "修改配置" : pending ? "继续配置" : "配置部署"}
@@ -637,7 +638,7 @@ function ReleaseItem({ item }: { item: Release }) {
         }
       >
         <dl className="grid grid-cols-2 gap-4 border-t border-dashed pt-3 @lg/history:grid-cols-[repeat(auto-fit,minmax(9rem,1fr))] [&_dd]:flex [&_dd]:min-h-6 [&_dd]:items-center [&_dt]:text-xs [&_dt]:text-muted-foreground">
-          {item.live && app.buildEnabled && (
+          {item.live && (
             <div>
               <dt>运行状态</dt>
               <dd>
@@ -1071,7 +1072,7 @@ function DeploymentsPage() {
             <AlertDialogDescription>
               将重新启用版本 {target?.releaseVersion} 和配置快照 #
               {target?.configNumber}
-              ，包括当时的密钥、网络、操作和跨应用调用授权。
+              ，包括当时的密钥、网络和应用权限。
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>
@@ -1092,7 +1093,7 @@ function DeploymentsPage() {
   )
 }
 
-/** 将已有版本的搜索和导入操作与来源构建分开。 */
+/** 所有应用共享版本列表和配置流程，按来源提供实际可用的发布操作。 */
 function ReleasesPage() {
   const { app, reload, pickRelease } = useAppContext()
   const { refreshMarket } = useMarket()
@@ -1142,31 +1143,13 @@ function ReleasesPage() {
   }
 
   const releaseCount = releases.data?.length ?? 0
-  const hasReleases = releaseCount > 0
-  const build = app.project && (
-    <Button
-      size="sm"
-      variant={hasReleases || app.buildEnabled ? "outline" : "default"}
-      nativeButton={false}
-      render={<Link to={`/apps/${app.id}/development`} />}
-    >
-      <CodeXmlIcon aria-hidden="true" />
-      开发与构建
-    </Button>
+  const latest = releases.data?.[0]
+  const pending = releases.data?.find(
+    (item) => item.number === app.pendingRelease
   )
-  const upload = !app.catalogReleaseId && (
-    <Button
-      type="button"
-      size="sm"
-      variant={
-        hasReleases || app.project || app.buildEnabled ? "outline" : "default"
-      }
-      onClick={pickRelease}
-    >
-      <UploadIcon aria-hidden="true" />
-      上传部署包
-    </Button>
-  )
+  const source =
+    latest?.source ??
+    (app.catalogReleaseId ? RELEASE_SOURCE.CATALOG : RELEASE_SOURCE.UPLOAD)
   const check = app.system && (
     <Tooltip>
       <TooltipTrigger
@@ -1186,18 +1169,15 @@ function ReleasesPage() {
         ) : (
           <PackageSearchIcon aria-hidden="true" />
         )}
-        {busy ? "检查中…" : app.buildEnabled ? "导入系统包" : "检查并登记"}
+        {busy ? "检查中…" : "导入系统包"}
       </TooltipTrigger>
       <TooltipContent>
         检查已构建的系统包，有更新时登记版本，当前部署保持不变
       </TooltipContent>
     </Tooltip>
   )
-  // 没有版本时，将创建入口移到空状态，避免主操作重复出现。
   const sourceActions = (
     <>
-      {build}
-      {upload}
       {import.meta.env.DEV && !app.buildEnabled && app.system && (
         <Tooltip>
           <TooltipTrigger
@@ -1238,16 +1218,81 @@ function ReleasesPage() {
     await releases.reload()
   }
 
-  const versions = (
-    <VersionPanel
-      title={app.buildEnabled ? "已有版本" : "可部署版本"}
-      secondary={app.buildEnabled}
-      resource={releases}
-      emptyTitle="还没有可部署的版本"
-      tools={
-        hasReleases && (
+  return (
+    <div className="flex min-w-0 flex-col gap-6">
+      <h1 className="sr-only">版本发布</h1>
+      {app.buildEnabled ? (
+        <SourcePanel key={app.id} withVersions onComplete={showBuildResult} />
+      ) : (
+        <SourceCard
+          summary={
+            releases.data ? (
+              <>
+                <CardTitle className="flex min-w-0 items-center gap-2">
+                  <PackageIcon aria-hidden="true" className="size-4 shrink-0" />
+                  {SOURCE_LABEL[source] ?? source}
+                  <span className="truncate text-sm font-normal text-muted-foreground">
+                    {app.slug}
+                  </span>
+                </CardTitle>
+                {app.lastDeployment ? (
+                  <DeploymentHistoryLink deployment={app.lastDeployment} />
+                ) : (
+                  latest && (
+                    <div className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
+                      <HistoryIcon aria-hidden="true" className="size-3" />
+                      最近登记 {latest.version}
+                      <time dateTime={latest.createdAt}>
+                        {formatDateTime(latest.createdAt)}
+                      </time>
+                    </div>
+                  )
+                )}
+              </>
+            ) : releases.error ? (
+              <CardTitle>部署来源</CardTitle>
+            ) : (
+              <Skeleton className="h-6 w-44" />
+            )
+          }
+          actions={
+            <ReleaseActions
+              allowUpload={Boolean(pending)}
+              primary={
+                pending ? (
+                  <Button
+                    size="sm"
+                    nativeButton={false}
+                    render={
+                      <Link to={`/apps/${app.id}/configure/${pending.id}`} />
+                    }
+                  >
+                    配置新版本
+                  </Button>
+                ) : (
+                  <Button
+                    size="sm"
+                    type="button"
+                    disabled={!releases.data}
+                    aria-haspopup={app.catalogReleaseId ? undefined : "dialog"}
+                    onClick={pickRelease}
+                  >
+                    配置新版本
+                  </Button>
+                )
+              }
+            />
+          }
+        />
+      )}
+      <VersionPanel
+        title="已有版本"
+        secondary
+        resource={releases}
+        emptyTitle="还没有可部署的版本"
+        tools={
           <>
-            {(releaseCount > 1 || query) && (
+            {latest && (
               <InputGroup className="min-w-0 flex-1 basis-36 @max-xl/history:order-last @max-xl/history:basis-full @xl/history:w-60 @xl/history:flex-none">
                 <InputGroupAddon>
                   <SearchIcon aria-hidden="true" />
@@ -1263,37 +1308,28 @@ function ReleasesPage() {
             )}
             {sourceActions}
           </>
-        )
-      }
-      action={sourceActions}
-    >
-      {(items, controls) => (
-        <>
-          <div className="flex min-w-0 flex-wrap items-center gap-2">
-            {app.buildEnabled && (
+        }
+        action={null}
+      >
+        {(items, controls) => (
+          <>
+            <div className="flex min-w-0 flex-wrap items-center gap-2">
               <h2 className="mr-auto flex items-center gap-2 text-sm font-medium">
                 已有版本
                 <Badge variant="outline">{releaseCount}</Badge>
               </h2>
-            )}
-            {controls}
-          </div>
-          <ReleaseList
-            key={query}
-            items={items}
-            query={query}
-            clear={() => setQuery("")}
-          />
-        </>
-      )}
-    </VersionPanel>
-  )
-  return app.buildEnabled ? (
-    <SourcePanel key={app.id} onComplete={showBuildResult}>
-      {versions}
-    </SourcePanel>
-  ) : (
-    versions
+              {controls}
+            </div>
+            <ReleaseList
+              key={query}
+              items={items}
+              query={query}
+              clear={() => setQuery("")}
+            />
+          </>
+        )}
+      </VersionPanel>
+    </div>
   )
 }
 

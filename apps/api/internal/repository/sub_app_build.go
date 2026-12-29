@@ -54,9 +54,11 @@ func (b *SubAppBuild) Log(message string) {
 // TableName maps manual build attempts to the application schema.
 func (SubAppBuild) TableName() string { return "omw_sub_app_build" }
 
-// CreateBuild reserves the sole active build slot for this installation.
+// CreateBuild reserves an active slot or records a completed synchronous workspace build.
 func (r *SubAppBuildRepository) CreateBuild(ctx context.Context, b *SubAppBuild) error {
-	b.Steps = []BuildStep{{Phase: b.Phase, At: b.CreatedAt}}
+	if b.FinishedAt == nil {
+		b.Steps = []BuildStep{{Phase: b.Phase, At: b.CreatedAt}}
+	}
 	return subAppError(r.db.WithContext(ctx).Create(b).Error)
 }
 
@@ -73,6 +75,13 @@ func (r *SubAppBuildRepository) SaveBuild(ctx context.Context, b *SubAppBuild) e
 		return subapp_domain.ErrConflict
 	}
 	return nil
+}
+
+// Build reads one attempt within its installation, including attempts outside the recent history.
+func (r *SubAppBuildRepository) Build(ctx context.Context, appID, buildID int64) (SubAppBuild, error) {
+	var job SubAppBuild
+	err := r.db.WithContext(ctx).Where("app_id=? AND id=?", appID, buildID).Take(&job).Error
+	return job, subAppError(err)
 }
 
 // Builds returns recent attempts including any running build.

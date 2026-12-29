@@ -60,6 +60,7 @@ import {
 import { Checkbox } from "@/components/ui/checkbox"
 import { Field, FieldLabel } from "@/components/ui/field"
 import { Label } from "@/components/ui/label"
+import { Textarea } from "@/components/ui/textarea"
 import { Input } from "@/components/ui/input"
 
 import { Skeleton } from "@/components/ui/skeleton"
@@ -68,6 +69,7 @@ import { Spinner } from "@/components/ui/spinner"
 import { subAppsApi } from "../api/subapps-api"
 import {
   DATABASE_URL,
+  MAX_EGRESS_TARGETS,
   configTarget,
   databaseTarget,
   envIssues,
@@ -295,8 +297,8 @@ export function WizardBody(props: WizardProps) {
   const editor = useRef<HTMLDivElement>(null)
   // 旧制品可声明独立于数据库的固定目标，只能由用户逐项选择。
   const fixedHosts = reusable ? [] : (manifest.egress ?? [])
-  const hasActions = Boolean(manifest.scopes?.length || manifest.uses?.length)
-  const hasPermissions = hasActions || fixedHosts.length > 0
+  const hasScopes = Boolean(manifest.scopes?.length)
+  const hasPermissions = hasScopes || fixedHosts.length > 0
   const heading = useRef<HTMLHeadingElement>(null)
   const configuring = !!build
   useEffect(() => {
@@ -319,24 +321,35 @@ export function WizardBody(props: WizardProps) {
   const customDatabase =
     (!!database?.value && detected === undefined) ||
     (database?.keep && !initial.egress[0])
-  // 只有旧快照可能另有已授权的连接。编辑数据库时只替换首项，不改动其他服务。
+  // 数据库占首项。其余目标保留编辑时的空行，仅在校验和提交时规范化。
   const hasDatabase = !!(database?.keep || database?.value)
   const databaseHost = detected ?? (hasDatabase ? form.egress[0] : undefined)
   const savedTargets = form.egress.slice(hasDatabase ? 1 : 0)
-  const targets =
-    manifest.deploymentEgress && databaseHost
-      ? [
-          databaseHost,
-          ...savedTargets.filter((target) => target !== databaseHost),
-        ]
-      : form.egress
+  const targets = manifest.deploymentEgress
+    ? [
+        ...(databaseHost ? [databaseHost] : []),
+        ...savedTargets
+          .map((target) => target.trim().toLowerCase())
+          .filter(Boolean),
+      ]
+    : form.egress
+  const targetError = !manifest.deploymentEgress
+    ? undefined
+    : targets.length > MAX_EGRESS_TARGETS
+      ? "网络目标不能超过 " + MAX_EGRESS_TARGETS + " 个"
+      : new Set(targets).size !== targets.length
+        ? "请删除重复的网络目标"
+        : targets.some((target) => !validTarget(target))
+          ? "请填写有效的主机和端口，每行一个"
+          : undefined
   const databaseError =
     detected === ""
       ? "数据库地址无效"
       : customDatabase && !validTarget(form.egress[0] ?? "")
         ? "请填写数据库主机和端口"
         : undefined
-  const incomplete = keyErrors.size > 0 || missing.length > 0 || !!databaseError
+  const incomplete =
+    keyErrors.size > 0 || missing.length > 0 || !!databaseError || !!targetError
 
   const resourceFields = RESOURCE_FIELDS.map((field) => {
     const value = form.resources[field.key]
@@ -383,7 +396,7 @@ export function WizardBody(props: WizardProps) {
   const envSummary = incomplete
     ? keyErrors.size
       ? "请检查变量名"
-      : (databaseError ?? missing.length + " 项必填未填")
+      : (databaseError ?? targetError ?? missing.length + " 项必填未填")
     : form.env.length
       ? filled + " / " + form.env.length + " 已填"
       : "未添加"
@@ -397,8 +410,6 @@ export function WizardBody(props: WizardProps) {
   const grants = [
     manifest.scopes?.length &&
       form.scopes.length + " / " + manifest.scopes.length + " 项权限",
-    manifest.uses?.length &&
-      form.uses.length + " / " + manifest.uses.length + " 项调用",
     fixedHosts.length &&
       form.egress.length + " / " + fixedHosts.length + " 个固定目标",
   ]
@@ -415,8 +426,10 @@ export function WizardBody(props: WizardProps) {
       const section = editor.current?.querySelector<HTMLElement>(
         '[data-section="' + step + '"]'
       )
-      const invalid = section?.querySelector<HTMLInputElement>(
-        'input[aria-invalid="true"],input:invalid'
+      const invalid = section?.querySelector<
+        HTMLInputElement | HTMLTextAreaElement
+      >(
+        'input[aria-invalid="true"],input:invalid,textarea[aria-invalid="true"]'
       )
       const target =
         invalid ??
@@ -797,6 +810,42 @@ export function WizardBody(props: WizardProps) {
                     />
                   </Field>
                 )}
+                {manifest.deploymentEgress && (
+                  <Field data-invalid={!!targetError}>
+                    <FieldLabel htmlFor="service-targets">
+                      其他服务的主机和端口（选填）
+                    </FieldLabel>
+                    <Textarea
+                      id="service-targets"
+                      rows={2}
+                      autoComplete="off"
+                      spellCheck={false}
+                      disabled={busy}
+                      placeholder={
+                        "cache.example.com:6379\nevents.example.com:4222"
+                      }
+                      aria-invalid={!!targetError}
+                      aria-describedby="targets-help"
+                      value={savedTargets.join("\n")}
+                      onChange={(event) => {
+                        const lines = event.target.value.split("\n")
+                        setForm({
+                          ...form,
+                          egress: hasDatabase
+                            ? [form.egress[0] ?? "", ...lines]
+                            : lines,
+                        })
+                      }}
+                    />
+                    <span
+                      id="targets-help"
+                      className="text-xs text-muted-foreground"
+                    >
+                      {targetError ??
+                        "每行一个 TCP 目标。连接串和凭据请填在环境变量中。"}
+                    </span>
+                  </Field>
+                )}
                 {message && (
                   <Alert variant="destructive" role="alert">
                     <AlertDescription>{message}</AlertDescription>
@@ -913,10 +962,9 @@ export function WizardBody(props: WizardProps) {
                       访问 <span className="font-mono">{host}</span>
                     </Label>
                   ))}
-                  {hasActions && (
+                  {hasScopes && (
                     <PermissionScopes
                       manifest={manifest}
-                      availableUses={draft.availableUses}
                       form={form}
                       busy={busy}
                       onChange={setForm}
@@ -976,14 +1024,12 @@ export function WizardBody(props: WizardProps) {
 
               {!permissionsOnly &&
                 manifest.deploymentEgress &&
-                savedTargets.length > 0 && (
+                targets.length > 0 && (
                   <div className="flex flex-col gap-1 py-3">
                     <span className="text-xs font-medium text-muted-foreground">
-                      沿用的网络授权
+                      网络出口
                     </span>
-                    <span className="wrap-anywhere">
-                      {savedTargets.join("、")}
-                    </span>
+                    <span className="wrap-anywhere">{targets.join("、")}</span>
                   </div>
                 )}
               {!permissionsOnly && api && (
@@ -1017,7 +1063,7 @@ export function WizardBody(props: WizardProps) {
                 <div className="flex items-start justify-between gap-4 py-3">
                   <div className="flex min-w-0 flex-1 flex-col gap-2">
                     <span className="text-xs font-medium text-muted-foreground">
-                      {permissionsOnly ? "权限变更" : "权限与调用授权"}
+                      {permissionsOnly ? "权限变更" : "应用权限"}
                     </span>
                     <span className="font-medium">{grants} 已授权</span>
                     {!!manifest.scopes?.length && (
@@ -1053,22 +1099,6 @@ export function WizardBody(props: WizardProps) {
                           )
                         })}
                       </ul>
-                    )}
-                    {!permissionsOnly && !!manifest.uses?.length && (
-                      <p className="text-xs wrap-anywhere text-muted-foreground">
-                        后台调用：
-                        {form.uses
-                          .map(
-                            (grant) =>
-                              grant.appId +
-                              " / " +
-                              grant.mode +
-                              " (" +
-                              grant.effect +
-                              ")"
-                          )
-                          .join("、") || "无"}
-                      </p>
                     )}
                   </div>
                   <Button

@@ -81,8 +81,8 @@ type AppDetailResponse struct {
 	BuildEnabled       bool            `json:"buildEnabled,omitempty"`
 	BuildSource        json.RawMessage `json:"buildSource,omitempty"`
 	LiveRevision       string          `json:"liveRevision,omitempty"`
-	Project            json.RawMessage `json:"project,omitempty"`
-	CatalogReleaseID   *int64          `json:"catalogReleaseId,string,omitempty"`
+
+	CatalogReleaseID *int64 `json:"catalogReleaseId,string,omitempty"`
 	AppSummaryResponse
 	LiveDeploymentID int64                   `json:"liveDeploymentId,string"`
 	LiveManifest     *subapp_domain.Manifest `json:"liveManifest"`

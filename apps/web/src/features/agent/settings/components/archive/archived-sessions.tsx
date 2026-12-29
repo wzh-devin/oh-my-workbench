@@ -23,6 +23,8 @@ import { Input } from "@/components/ui/input"
 import { Skeleton } from "@/components/ui/skeleton"
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
 import { formatDateTime } from "@/lib/format-date-time"
+import { useAuth } from "@/features/auth/hooks/auth-context"
+import { composerPreferencesKey } from "@/features/agent/workspace/model/agent-state"
 import {
   chatApi,
   type SessionSummary,
@@ -60,7 +62,9 @@ export function ArchivedSessions() {
   )
 }
 
+/** 管理已归档的会话及其本机偏好。 */
 function ArchivedSessionsPanel() {
+  const { user } = useAuth()
   const archived = useSessionHistory({ archived: true })
   const [search, setSearch] = useState("")
   const [restoringId, setRestoringId] = useState<string | null>(null)
@@ -89,12 +93,20 @@ function ArchivedSessionsPanel() {
     }
   }
 
+  /** 仅在永久删除成功后清理偏好，归档和恢复保留原选择。 */
   const handlePermanentDelete = async (session: SessionSummary) => {
     if (deleting) return
     setDeleting(true)
     const controller = new AbortController()
     try {
       await chatApi.remove(session.id, controller.signal)
+      if (user) {
+        try {
+          localStorage.removeItem(composerPreferencesKey(user.id, session.id))
+        } catch {
+          toast.warning("未能清理此会话的本机偏好")
+        }
+      }
       archived.removeLocal(session.id)
       toast.success(`已永久删除“${session.title}”`)
       setDeletingSession(null)

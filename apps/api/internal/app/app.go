@@ -31,7 +31,7 @@ import (
 	"github.com/devin/oh-my-workbench/api/migrations"
 )
 
-// Run starts the platform after migrations and recovery, then drains workers on shutdown.
+// Run wires platform services, starts workers after recovery and drains them on shutdown.
 func Run() error {
 	conf := config.Get()
 	db, pool, err := database.InitDatabase(&conf)
@@ -113,6 +113,9 @@ func Run() error {
 		Storage:        storageClient,
 		Sandbox:        sandboxProvider,
 	}
+	if sandboxProvider != nil {
+		workspaceRuntime.Inventory = workspaceService.InventoryAction
+	}
 	chatService := agent_chat.NewService(repos, agentService, runtimeClient).
 		WithWorkspaceRuntime(workspaceRuntime).
 		WithRunConcurrency(conf.AgentRunConcurrency)
@@ -141,9 +144,9 @@ func Run() error {
 	if err := chatService.RecoverRuns(ctx); err != nil {
 		return err
 	}
-	allowCalls := conf.SubAppDomain != "" && conf.DeployerSocket != "" && conf.SubAppActionHost != ""
+	// Cross-app calls are paused. Keep the private listener off even on hosts with legacy grants.
 	subApps, err := subapp_service.NewService(repos, subapp_service.Options{
-		Parent: ctx, AllowCalls: allowCalls, WorkspaceStorage: storageClient,
+		Parent: ctx, AllowCalls: false, WorkspaceStorage: storageClient,
 		SystemRoot: conf.SystemAppRoot, BuilderSocket: conf.BuilderSocket, BuilderApps: conf.BuilderApps,
 		CatalogURL: conf.SubAppCatalogURL, DeployerSocket: conf.DeployerSocket, Root: conf.SubAppRoot, Domain: conf.SubAppDomain, Scheme: originScheme(conf.WorkbenchOrigin), EncryptionKey: runtime.CredentialEncryptionKey,
 		Registry: appruntime.Registry{Repositories: conf.SubAppImageRepositories},
@@ -169,14 +172,6 @@ func Run() error {
 	workers.Go(func() { appGateway.RunFlush(ctx) })
 	if conf.SubAppDomain != "" {
 		workers.Go(func() { subApps.RunHealth(ctx) })
-		if allowCalls {
-			workers.Go(func() {
-				if err := appGateway.RunActions(ctx, conf.SubAppActionHost); err != nil {
-					slog.Error("application actions listener stopped", "error", err)
-					stop()
-				}
-			})
-		}
 		workers.Go(func() {
 			if err := appGateway.RunOutbound(ctx); err != nil {
 				slog.Error("application outbound listener stopped", "error", err)

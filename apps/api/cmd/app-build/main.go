@@ -307,6 +307,10 @@ func build(dir, out, registry, expected, packageURL string, check buildCheck) er
 		return errors.New("Dockerfile 必须是常规文件")
 	}
 	repo := registry + "/" + p.ID
+	// Workspace IDs are dynamic. Only the dedicated repository is admitted by node policy.
+	if registry == subapp.WorkspaceRepository {
+		repo = registry
+	}
 	tag := repo + ":build-" + rand.Text()
 	manifest, err := p.Manifest(tag)
 	if err != nil {

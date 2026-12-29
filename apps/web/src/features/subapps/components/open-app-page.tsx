@@ -9,19 +9,16 @@ import { Skeleton } from "@/components/ui/skeleton"
 import { Spinner } from "@/components/ui/spinner"
 
 import { subAppsApi } from "../api/subapps-api"
-import { useMarket } from "../model/market"
-import { MARKET_PATH } from "../model/types"
+import { useAppNavigation } from "../model/navigation"
 import { useResource } from "../model/use-resource"
 import { RegionError } from "./region-error"
 
 /** 从已启用的安装记录解析入口，书签和历史导航也使用当前发布的页面路径。 */
 export function EmbeddedAppPage() {
   const { installation } = useParams()
-  const { entries, loading, error, reload } = useMarket()
-  const entry = entries.find(
-    (item) => item.external && item.installation === installation
-  )
-  if (!entry?.external || !entry.enabled || !entry.href) {
+  const { entries, loading, error, reload } = useAppNavigation()
+  const entry = entries.find((item) => item.installation === installation)
+  if (!entry) {
     if (loading)
       return (
         <Skeleton
@@ -32,7 +29,7 @@ export function EmbeddedAppPage() {
       )
     if (error)
       return <RegionError message={error} onRetry={() => void reload()} />
-    return <Navigate to={MARKET_PATH} replace />
+    return <Navigate to="/apps" replace />
   }
 
   // 切换应用或重新发布时销毁旧文档，目录的普通刷新不打断正在编辑的内容。
@@ -42,11 +39,7 @@ export function EmbeddedAppPage() {
       app={entry.id}
       name={entry.name}
       installation={entry.installation}
-      returnPath={
-        new URL(entry.href, window.location.origin).searchParams.get(
-          "return"
-        ) ?? "/"
-      }
+      returnPath={entry.path}
     />
   )
 }

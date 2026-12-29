@@ -24,7 +24,6 @@ type Config struct {
 	SubAppCatalogURL                                                           string
 	SystemAppRoot                                                              string
 	DeployerSocket                                                             string
-	SubAppActionHost                                                           string
 	CookieSecure                                                               bool
 	WorkerID                                                                   int64
 	DatabaseURL                                                                string
@@ -103,7 +102,6 @@ func read() Config {
 	conf.SystemAppRoot = os.Getenv("SYSTEM_APP_ROOT")
 	conf.SubAppCatalogURL = os.Getenv("SUB_APP_CATALOG_URL")
 	conf.DeployerSocket = os.Getenv("DEPLOYER_SOCKET")
-	conf.SubAppActionHost = os.Getenv("SUB_APP_ACTION_HOST")
 	conf.SubAppImageRepositories = ImageRepositories()
 	if conf.SubAppRoot == "" {
 		conf.SubAppRoot = "data/sub-apps"

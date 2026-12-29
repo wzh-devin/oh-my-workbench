@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"net/url"
 	"os"
 	"path/filepath"
 	"strings"
@@ -51,6 +52,7 @@ type Service struct {
 	deployments  *protocol.Client[protocol.AppSpec]
 	identityJWKS []byte
 	directory    actionDirectory
+	creation     sync.Mutex
 	publication  sync.Mutex
 	routes       Publisher
 	ready        bool
@@ -140,12 +142,85 @@ func (s *Service) List(ctx context.Context) (subapp_resp.AppListResponse, error)
 	return subapp_resp.AppListResponse{Gateway: subapp_resp.GatewayResponse{BuilderApps: s.opts.BuilderApps, Enabled: s.opts.Domain != "", Domain: s.opts.Domain}, Items: items}, nil
 }
 
+// Installed projects My Apps as either live page routes or market installation records.
+// Navigation always uses the serving release, even when a different catalog package is pending.
+func (s *Service) Installed(ctx context.Context, navigation bool) ([]subapp_resp.MarketEntryResponse, error) {
+	entries := make([]subapp_resp.MarketEntryResponse, 0, len(s.opts.SystemApps))
+	// Keep switches in their original order across the first install and later retries.
+	slots := make(map[string]int)
+	if !navigation {
+		for _, system := range s.opts.SystemApps {
+			slots[system.ID] = len(entries)
+			entries = append(entries, subapp_resp.MarketEntryResponse{ID: system.ID, Name: system.Name, Summary: system.Summary, Icon: system.Icon, External: true, System: true})
+		}
+	}
+	apps, err := s.repo.SubApp.Apps(ctx)
+	if err != nil {
+		return nil, err
+	}
+	for _, app := range apps {
+		system := s.systemApp(app.Slug)
+		entry := subapp_resp.MarketEntryResponse{
+			System: system != nil, ID: app.Slug, Name: app.Name, Summary: app.ReleaseDescription,
+			Icon: app.Icon, External: true, Installation: fmt.Sprint(app.ID), Published: app.CurrentDeploymentID != nil,
+		}
+		if navigation {
+			if !entry.Published || app.Stopped {
+				continue
+			}
+			entry.ReleaseID, entry.InstalledDigest, entry.Version = fmt.Sprint(app.DisplayReleaseID), app.DisplayDigest, app.DisplayVersion
+		} else {
+			if app.CatalogReleaseID == nil {
+				continue
+			}
+			entry.ReleaseID, entry.InstalledDigest, entry.Version = fmt.Sprint(*app.CatalogReleaseID), app.CatalogDigest, app.CatalogVersion
+		}
+		// Older releases can have a saved catalog summary but no manifest description.
+		if entry.Summary == "" {
+			entry.Summary = app.Summary
+		}
+		if entry.Published && !app.Stopped {
+			manifest, err := s.repo.SubApp.ServingManifest(ctx, app.Slug, app.ID, *app.CurrentDeploymentID)
+			if err != nil {
+				return nil, err
+			}
+			entry.Enabled = true
+			entry.Deployment = fmt.Sprint(*app.CurrentDeploymentID)
+			s.directory.mu.RLock()
+			if current := s.directory.apps[app.ID]; current != nil && current.deployment == *app.CurrentDeploymentID {
+				entry.Capabilities = map[string]string{}
+				for _, op := range current.app.Actions {
+					if name := op.Binding.Capability; name != "" {
+						entry.Capabilities[name] = string(op.Effect)
+					}
+				}
+			}
+			s.directory.mu.RUnlock()
+			if nav := manifest.Navigation; nav != nil {
+				entry.Href = "/apps/open?" + url.Values{"app": {app.Slug}, "installation": {entry.Installation}, "return": {nav.Path}}.Encode()
+			}
+		}
+		if navigation && entry.Href == "" {
+			continue
+		}
+		if slot, ok := slots[app.Slug]; ok {
+			entries[slot] = entry
+		} else {
+			entries = append(entries, entry)
+		}
+	}
+	return entries, nil
+}
+
 // summary reports build and deployment progress separately from the live version and its probes.
 func (s *Service) summary(app repository.SubApp, stat repository.SubAppStats) subapp_resp.AppSummaryResponse {
 	item := subapp_resp.AppSummaryResponse{
 		System: s.systemApp(app.Slug) != nil, ID: app.ID, Slug: app.Slug, Name: app.Name, Icon: app.Icon, Summary: app.Summary,
 		URL: s.AppURL(app.Slug), LiveRelease: stat.LiveRelease, LiveVersion: stat.LiveVersion, LiveConfig: stat.LiveConfig,
 		ActiveBuildPhase: stat.ActiveBuildPhase, Requests24h: stat.Requests24h, Version: app.Version, UpdatedAt: app.UpdatedAt,
+	}
+	if item.Summary == "" {
+		item.Summary = app.ReleaseDescription
 	}
 	if stat.LatestRelease > stat.LiveRelease {
 		item.PendingRelease = stat.LatestRelease
@@ -192,7 +267,7 @@ func (s *Service) summary(app repository.SubApp, stat repository.SubAppStats) su
 	return item
 }
 
-// Get returns the header of the app tabs.
+// Get returns the selected build source and the revision actually serving the app.
 func (s *Service) Get(ctx context.Context, id int64) (subapp_resp.AppDetailResponse, error) {
 	app, err := s.repo.SubApp.App(ctx, id)
 	if err != nil {
@@ -202,13 +277,25 @@ func (s *Service) Get(ctx context.Context, id int64) (subapp_resp.AppDetailRespo
 	if err != nil {
 		return subapp_resp.AppDetailResponse{}, err
 	}
-	detail := subapp_resp.AppDetailResponse{Project: app.Project, CatalogReleaseID: app.CatalogReleaseID, AppSummaryResponse: s.summary(app, stats[app.ID]), CreatedAt: app.CreatedAt}
+	detail := subapp_resp.AppDetailResponse{CatalogReleaseID: app.CatalogReleaseID, AppSummaryResponse: s.summary(app, stats[app.ID]), CreatedAt: app.CreatedAt}
 	detail.NextReleaseVersion, err = s.repo.SubApp.NextReleaseVersion(ctx, id)
 	if err != nil {
 		return detail, err
 	}
+	source, err := configuredSource(app)
+	if err != nil {
+		return detail, err
+	}
 	detail.BuildEnabled = s.buildEnabled(app)
-	detail.BuildSource = app.BuildSource
+	if source.Kind == subapp_domain.SourceBuild {
+		detail.BuildEnabled = s.opts.WorkspaceStorage != nil
+	}
+	if source.Kind != "" {
+		detail.BuildSource, err = json.Marshal(source)
+		if err != nil {
+			return detail, err
+		}
+	}
 	if app.CurrentDeploymentID != nil {
 		live, err := s.repo.SubApp.Live(ctx, app.ID)
 		if err != nil {
@@ -228,28 +315,40 @@ func (s *Service) Get(ctx context.Context, id int64) (subapp_resp.AppDetailRespo
 					return detail, err
 				}
 				detail.LiveRevision = input.Revision
+			} else if live[0].Release.Source == subapp_domain.SourceBuild && manifest.Components.API == nil {
+				detail.LiveRevision = "sha256:" + live[0].Release.Digest
 			}
 		}
 	}
 	return detail, nil
 }
 
-// Create adds an app before its first release.
-func (s *Service) Create(ctx context.Context, userID int64, input subapp_req.CreateAppRequest) (subapp_resp.AppDetailResponse, error) {
+// newApp validates the shared application identity before any workspace writes.
+func (s *Service) newApp(input subapp_req.CreateAppRequest) (repository.SubApp, error) {
 	slug := strings.ToLower(strings.TrimSpace(input.Slug))
 	if !subapp_domain.SlugPattern.MatchString(slug) || strings.Contains(slug, "--") {
-		return subapp_resp.AppDetailResponse{}, fmt.Errorf("%w：子域名需要 3–32 位小写字母、数字或连字符，以字母开头", subapp_domain.ErrInvalid)
+		return repository.SubApp{}, fmt.Errorf("%w：子域名需要 3–32 位小写字母、数字或连字符，以字母开头", subapp_domain.ErrInvalid)
 	}
 	if subapp_domain.ReservedSlugs[slug] || s.systemApp(slug) != nil {
-		return subapp_resp.AppDetailResponse{}, subapp_domain.ErrSlugReserved
+		return repository.SubApp{}, subapp_domain.ErrSlugReserved
 	}
 	name := strings.TrimSpace(input.Name)
 	if name == "" {
-		return subapp_resp.AppDetailResponse{}, fmt.Errorf("%w：请输入名称", subapp_domain.ErrInvalid)
+		return repository.SubApp{}, fmt.Errorf("%w：请输入名称", subapp_domain.ErrInvalid)
 	}
 	now := time.Now()
-	app := repository.SubApp{ID: idgen.Next(), Slug: slug, Name: name, Summary: strings.TrimSpace(input.Summary), CreatedBy: userID, Version: 1, CreatedAt: now, UpdatedAt: now}
-	if err := s.createProject(ctx, &app, input); err != nil {
+	app := repository.SubApp{ID: idgen.Next(), Slug: slug, Name: name, Summary: strings.TrimSpace(input.Summary), Version: 1, CreatedAt: now, UpdatedAt: now}
+	return app, nil
+}
+
+// Create adds an app before its first release.
+func (s *Service) Create(ctx context.Context, userID int64, input subapp_req.CreateAppRequest) (subapp_resp.AppDetailResponse, error) {
+	app, err := s.newApp(input)
+	if err != nil {
+		return subapp_resp.AppDetailResponse{}, err
+	}
+	app.CreatedBy = userID
+	if err := s.repo.SubApp.CreateApp(ctx, &app); err != nil {
 		if errors.Is(err, subapp_domain.ErrConflict) {
 			return subapp_resp.AppDetailResponse{}, subapp_domain.ErrSlugTaken
 		}

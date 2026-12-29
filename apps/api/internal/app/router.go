@@ -28,7 +28,7 @@ import (
 	"github.com/devin/oh-my-workbench/api/internal/shared/response"
 )
 
-// newRouter mounts platform routes and delegates application traffic to the gateway.
+// newRouter mounts platform routes and connects chat to granted operations and app monitoring.
 func newRouter(repos *repository.Store, proxySettings *settings_service.ProxyService, signingKey string, agentService *agent_service.Service, chatService *agent_chat.Service, workspaceService *workspace_service.Service, pluginService *plugin_service.Service, subApps *subapp_service.Service, appGateway *gateway.Gateway) *gin.Engine {
 	accountService := auth_service.NewService(repos, signingKey)
 	accountRouter := auth_router.NewRouter(accountService)
@@ -81,6 +81,11 @@ func newRouter(repos *repository.Store, proxySettings *settings_service.ProxySer
 	dashboard := workbench_service.NewService(repos, subApps.PublishedApps)
 	workbench_router.NewRouter(dashboard).RegisterRoutes(api.Group("/workbench", accountRouter.RequireSession))
 	chatService.PublishedApps = subApps.PublishedApps
+	chatService.AppSummaries = subApps.List
+	chatService.InspectApps = subApps.InspectionAction
+	chatService.CreateApp = subApps.CreationAction
+	chatService.PublishApp = subApps.PublicationAction
+	chatService.ManageApps = subApps.ManagementAction
 	accountRouter.RegisterRoutes(api.Group("/auth"))
 	if proxySettings != nil {
 		settings_router.NewProxyRouter(proxySettings).RegisterRoutes(api.Group("/settings/proxies", accountRouter.RequireSession))

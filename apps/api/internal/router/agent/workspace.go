@@ -14,7 +14,7 @@ func (h *Router) saveWorkspace(c *gin.Context) {
 	finish(c, value, err)
 }
 
-// listWorkspaceCatalog 仅在用户主动刷新时跳过公共目录缓存。
+// listWorkspaceCatalog 仅在用户主动刷新时跳过目录缓存。
 func (h *Router) listWorkspaceCatalog(c *gin.Context) {
 	var input agent_req.WorkspaceProviderRequest
 	if !read(c, &input) {

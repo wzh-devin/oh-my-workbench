@@ -1,6 +1,7 @@
 /** 工作区文件与沙箱命令工具名。 */
 export const WORKSPACE_TOOL_NAME = {
   DISCOVER: "workspace_tools",
+  LOAD_SANDBOX: "load_sandbox",
   READ: "read",
   READ_IMAGE: "read_image",
   SEARCH: "search",
@@ -9,13 +10,21 @@ export const WORKSPACE_TOOL_NAME = {
   WRITE_FILE: "write_file",
   DELETE_FILE: "delete_file",
   RUN_COMMAND: "run_command",
-  PACKAGES: "sandbox_packages",
+  MANAGE_SANDBOX_PACKAGES: "manage_sandbox_packages",
   // Persisted chat events use these names to render calls made before the tool migration.
+  PACKAGES: "sandbox_packages",
   LIST_FILES: "list_files",
   READ_FILE: "read_file",
   EDIT_FILE: "edit_file",
   OFFICE_PARSE: "office_parse",
 } as const
+
+/** Resolve persisted calls and pending approvals without registering a second executable tool. */
+export function currentToolName(name: string): string {
+  return name === WORKSPACE_TOOL_NAME.PACKAGES
+    ? WORKSPACE_TOOL_NAME.MANAGE_SANDBOX_PACKAGES
+    : name
+}
 
 export type WorkspaceToolName =
   (typeof WORKSPACE_TOOL_NAME)[keyof typeof WORKSPACE_TOOL_NAME]
@@ -168,11 +177,16 @@ export const SERVICE_ACTION = {
   KILL: "kill",
 } as const
 
-/** 工作台内置应用的工具协议，业务动作名由 Go 目录生成。 */
+/** 工作台应用的工具协议，业务动作名由 Go 目录生成。 */
 export const APP_TOOL = {
   LOAD: "load_app",
+  INSPECT: "inspect_app",
+  MANAGE: "manage_app",
+  CREATE: "create_app",
+  PUBLISH: "publish_app",
   CALL: "call_app",
   LOAD_MODE: "app.load",
+  INSTALLED_PREFIX: "app.",
   PREFIX: "app_",
   ASSET_UPLOAD: "asset_upload",
   ASSET_UPLOAD_MODE: "asset.upload",

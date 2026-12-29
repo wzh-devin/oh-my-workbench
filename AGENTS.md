@@ -7,6 +7,11 @@ These rules apply to the whole repository. Frontend rules for `apps/web/` live i
 - Use a single agent by default. Use multiple agents only when the user explicitly requests them. Commit only after the user has reviewed the changes and explicitly requested a commit. Create a Git worktree only at the user's explicit request.
 - Complete the requested change and preserve unrelated behavior. Consider the users, developers and agents affected by the change.
 
+## Task framing
+
+- When a request could describe different problems or missing domain terminology makes the scope unclear, read and follow [reframe](.agents/skills/reframe/SKILL.md).
+- When the goal is clear but a complex task still needs an approach or measurable acceptance criteria, read and follow [sharpen](.agents/skills/sharpen/SKILL.md).
+
 ## Engineering standards
 
 - **Design.** Follow the project architecture, language idioms and existing contracts. Choose the simplest design that meets the requirement. Use an established design pattern when it clarifies ownership, removes meaningful duplication or isolates a real source of change. Explain consequential trade-offs when they matter to a review.

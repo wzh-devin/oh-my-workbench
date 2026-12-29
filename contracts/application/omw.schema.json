@@ -1,11 +1,20 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "title": "Workbench container project v1",
+  "title": "Workbench project v1",
   "type": "object",
   "additionalProperties": false,
-  "required": ["schemaVersion", "id", "name", "runtime"],
+  "required": ["schemaVersion", "id", "name"],
+  "oneOf": [
+    {"required": ["runtime"], "not": {"required": ["template"]}},
+    {
+      "required": ["template"],
+      "propertyNames": {"enum": ["schemaVersion", "id", "name", "description", "icon", "navigation", "template"]},
+      "properties": {"navigation": {"properties": {"path": {"const": "/"}}}}
+    }
+  ],
   "properties": {
     "schemaVersion": {"const": 1},
+    "template": {"const": "static"},
     "id": {
       "type": "string",
       "pattern": "^(?!.*--)[a-z][a-z0-9-]{1,30}[a-z0-9]$",

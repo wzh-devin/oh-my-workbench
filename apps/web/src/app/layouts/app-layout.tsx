@@ -4,13 +4,13 @@ import { AppShell } from "@/components/app-shell/app-shell"
 import { RequireAuth } from "@/features/auth/components/require-auth"
 import { WorkspaceProvider } from "@/components/workspace/workspace-provider"
 import { AgentWorkspaceProvider, AgentPanel } from "@/features/agent/workspace"
-import { MarketProvider } from "@/features/subapps/model/market"
+import { AppDirectoryProvider } from "@/features/subapps/model/market"
 
-/** Share one application catalog across all authenticated routes and the agent panel. */
+/** Share My Apps navigation and market data across authenticated routes and the agent panel. */
 export function AppLayout() {
   return (
     <RequireAuth>
-      <MarketProvider>
+      <AppDirectoryProvider>
         <WorkspaceProvider>
           <AgentWorkspaceProvider>
             <AppShell>
@@ -19,7 +19,7 @@ export function AppLayout() {
             <AgentPanel />
           </AgentWorkspaceProvider>
         </WorkspaceProvider>
-      </MarketProvider>
+      </AppDirectoryProvider>
     </RequireAuth>
   )
 }

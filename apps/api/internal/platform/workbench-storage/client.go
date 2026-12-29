@@ -7,8 +7,11 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"io/fs"
+	"maps"
 	"net/http"
 	"net/url"
+	"slices"
 	"strings"
 	"time"
 )
@@ -257,4 +260,31 @@ func parseStorageError(statusCode int, body io.Reader) error {
 		}
 		return fmt.Errorf("%w: status %d: %s", ErrUnavailable, statusCode, msg)
 	}
+}
+
+// CreateFiles preflights a project as one add-only patch, never replacing workspace files.
+func (c *Client) CreateFiles(ctx context.Context, rootKey string, files map[string]string) error {
+	var patch strings.Builder
+	patch.WriteString("*** Begin Patch\n")
+	for _, name := range slices.Sorted(maps.Keys(files)) {
+		if !fs.ValidPath(name) || strings.ContainsAny(name, "\r\n") {
+			return ErrInvalidRequest
+		}
+		fmt.Fprintf(&patch, "*** Add File: %s\n", name)
+		for _, line := range strings.Split(strings.TrimSuffix(files[name], "\n"), "\n") {
+			patch.WriteString("+" + line + "\n")
+		}
+	}
+	patch.WriteString("*** End Patch")
+	var response struct {
+		Complete bool `json:"complete"`
+	}
+	endpoint := "/workspaces/" + url.PathEscape(rootKey) + "/patch"
+	if err := c.doJSON(ctx, http.MethodPost, endpoint, map[string]string{"patch": patch.String()}, &response); err != nil {
+		return err
+	}
+	if !response.Complete {
+		return ErrUnavailable
+	}
+	return nil
 }

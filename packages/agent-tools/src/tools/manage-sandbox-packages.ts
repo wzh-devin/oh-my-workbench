@@ -54,14 +54,14 @@ const schema = Type.Object(
 )
 
 /** Reuse installed packages without prompting. Ask only when a real mutation is needed. */
-export function sandboxPackages(
+export function manageSandboxPackages(
   executor: SandboxExecutor,
   mode: ApprovalMode,
   approve?: ApprovalRequester
 ): AgentTool<typeof schema> {
   return {
-    name: WORKSPACE_TOOL_NAME.PACKAGES,
-    label: "沙箱工具与依赖",
+    name: WORKSPACE_TOOL_NAME.MANAGE_SANDBOX_PACKAGES,
+    label: "管理沙箱工具与依赖",
     parameters: schema,
     executionMode: "sequential",
     description:
@@ -113,7 +113,7 @@ export function sandboxPackages(
         const decision = await approve(
           {
             toolCallId,
-            toolName: WORKSPACE_TOOL_NAME.PACKAGES,
+            toolName: WORKSPACE_TOOL_NAME.MANAGE_SANDBOX_PACKAGES,
             argsJson: JSON.stringify({ ...request, reason: params.reason }),
           },
           signal

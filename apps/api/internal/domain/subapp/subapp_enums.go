@@ -37,6 +37,40 @@ const (
 	StageRuntime = "runtime"
 )
 
+// Application output streams in runtime logs and archived deployment consoles.
+const (
+	LogStdout = "stdout"
+	LogStderr = "stderr"
+)
+
+// Management operations use the same names in tool parameters and receipts.
+const (
+	ManageStart       = "start"
+	ManageStop        = "stop"
+	ManageRestart     = "restart"
+	ManageBuild       = "build"
+	ManagePublish     = "build_and_publish"
+	ManageDeploy      = "deploy"
+	ManageRedeploy    = "redeploy"
+	ManageRollback    = "rollback"
+	ManageConfigure   = "configure"
+	ManagePermissions = "permissions"
+)
+
+// App-center views exposed to read-only inspection of a referenced installation.
+const (
+	InspectOverview    = "overview"
+	InspectSource      = "source"
+	InspectLogs        = "logs"
+	InspectHealth      = "health"
+	InspectEvents      = "events"
+	InspectDeployments = "deployments"
+	InspectBuilds      = "builds"
+	InspectReleases    = "releases"
+	InspectConfigs     = "configs"
+	InspectPermissions = "permissions"
+)
+
 // Instance states of a server app's container as seen by the API.
 const (
 	InstanceNone     = "none"
@@ -102,8 +136,11 @@ const (
 
 // Starter templates create isolated source workspaces.
 const (
-	TemplateStatic = "static"
-	TemplateNode   = "node"
+	TemplateFullstack   = "fullstack"
+	WorkspaceRepository = "omw.local/workspace/apps"
+	MaxWorkspaceArchive = 64 << 20
+	NodeBuildWorkspace  = "workspace"
+	TemplateStatic      = "static"
 )
 
 // Release sources.

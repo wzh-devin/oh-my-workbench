@@ -357,11 +357,7 @@ func (s *Service) ListCatalog(ctx context.Context, providerID int64) ([]agent_re
 	if err != nil {
 		return nil, err
 	}
-	snapshot, err := s.savedProviderSnapshot(ctx, record)
-	if err != nil {
-		return nil, err
-	}
-	models, err := s.runtime.ListModels(ctx, snapshot)
+	rows, err := s.providerCatalog(ctx, record, providerCatalogKey(record), false)
 	if cancelErr := ctx.Err(); cancelErr != nil {
 		return nil, cancelErr
 	}
@@ -375,7 +371,7 @@ func (s *Service) ListCatalog(ctx context.Context, providerID int64) ([]agent_re
 	if current.ConfigRevision != record.ConfigRevision {
 		return nil, agent_domain.ErrConflict
 	}
-	return validatedCatalog(models)
+	return rows, nil
 }
 
 // validatedCatalog 统一检查服务商返回和 Redis 读取的模型目录。

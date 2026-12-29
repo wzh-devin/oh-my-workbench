@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react"
+import { useEffect, useMemo, useState } from "react"
 import { useCodexLogin } from "./use-codex-login"
 import type { PROVIDER_PRESETS } from "../model/provider-presets"
 import { toast } from "sonner"
@@ -7,6 +7,7 @@ import {
   type CatalogModel,
   type Model,
   type ModelDetail,
+  type ProviderDetail,
   type WorkspaceModelInput,
   type WorkspaceProviderInput,
 } from "../api/model-api"
@@ -78,6 +79,19 @@ function publicCatalogInput(
   }
 }
 
+/** 只引用已保存版本，自动读取目录和编辑单个模型时不带上界面里的连接草稿。 */
+function savedProviderInput(record: ProviderDetail): WorkspaceProviderInput {
+  return {
+    id: record.id,
+    version: record.version,
+    name: record.name,
+    presetId: record.presetId,
+    enabled: record.enabled,
+    config: {},
+    credential: { operation: "keep" },
+  }
+}
+
 /** 同一份连接草稿用于获取目录、检查连接和启用模型。只在用户确认时保存密钥。 */
 export function useProviderCatalog(
   service: ServiceEntry,
@@ -101,7 +115,7 @@ export function useProviderCatalog(
   )
   const [apiKey, setKey] = useState("")
   const [drafts, setDrafts] = useState(new Map<string, CatalogModel>())
-  const [remote, setRemote] = useState<CatalogModel[]>()
+  const [draftCatalog, setDraftCatalog] = useState<CatalogModel[]>()
   const [catalogError, setCatalogError] = useState("")
   const [saveError, setSaveError] = useState("")
   const [target, setTarget] = useState<{ id: string; enabled: boolean }>()
@@ -118,36 +132,6 @@ export function useProviderCatalog(
   const official = preset && baseUrl === preset.baseUrl
   const publicPreset =
     official && preset.id === "openrouter" ? preset : undefined
-  const { openRouterCatalog, setOpenRouterCatalog } = state
-  const [publicError, setPublicError] = useState("")
-  const previewing =
-    !!publicPreset && !openRouterCatalog && !publicError && !remote
-  // 公开目录只用于浏览。切换地址后不把官方候选模型带到用户的代理上。
-  useEffect(() => {
-    if (!publicPreset || !previewing) return
-    const controller = new AbortController()
-    void modelApi
-      .workspaceCatalog(publicCatalogInput(publicPreset), controller.signal)
-      .then((items) => {
-        if (!controller.signal.aborted) setOpenRouterCatalog(items)
-      })
-      .catch((error: unknown) => {
-        if (!controller.signal.aborted)
-          setPublicError(
-            error instanceof Error ? error.message : "获取模型列表失败"
-          )
-      })
-    return () => controller.abort()
-  }, [publicPreset, previewing, setOpenRouterCatalog])
-  // 首次读取时本地记录只提供开关状态，不能提前作为完整目录展示。
-  const rows = previewing
-    ? []
-    : catalogRows(
-        service,
-        remote ?? (publicPreset ? openRouterCatalog : undefined) ?? [],
-        !!official,
-        drafts
-      )
   const key = apiKey.trim()
   const auth =
     record?.config.authType ??
@@ -181,10 +165,48 @@ export function useProviderCatalog(
   // 修改地址时必须重新输入密钥，避免把存量凭据发送到另一个站点。
   const ready =
     auth === "none" || !!key || (!changed && record?.credentialConfigured)
+  const { catalogs, rememberCatalog } = state
+  // 自动读取始终使用已保存的连接，绝不把正在输入的密钥或地址发给服务商。
+  const saved = record && ready && !changed && !key ? record : undefined
+  const preview = useMemo(() => {
+    if (saved)
+      return {
+        key: saved.id + ":" + saved.configRevision,
+        input: savedProviderInput(saved),
+      }
+    if (publicPreset)
+      return { key: publicPreset.id, input: publicCatalogInput(publicPreset) }
+  }, [saved, publicPreset])
+  const remote =
+    draftCatalog ?? (preview ? catalogs.get(preview.key) : undefined)
+  const [previewError, setPreviewError] = useState("")
+  const previewing = !!preview && !remote && !previewError
+  useEffect(() => {
+    if (!previewing || !preview) return
+    const controller = new AbortController()
+    const { signal } = controller
+    void modelApi
+      .workspaceCatalog(preview.input, signal)
+      .then((items) => {
+        if (!signal.aborted) rememberCatalog(preview.key, items)
+      })
+      .catch((error: unknown) => {
+        if (!signal.aborted)
+          setPreviewError(
+            error instanceof Error ? error.message : "获取模型列表失败"
+          )
+      })
+    return () => controller.abort()
+  }, [preview, previewing, rememberCatalog])
+  // 首次读取时本地记录只提供开关状态，不能提前作为完整目录展示。
+  const rows = previewing
+    ? []
+    : catalogRows(service, remote ?? [], !!official, drafts)
   /** 连接变化后使旧账号的目录、连接检查和失败重试失效。 */
   function resetFeedback(resetDrafts = false) {
     if (resetDrafts) setDrafts(new Map())
-    setRemote(undefined)
+    setDraftCatalog(undefined)
+    setPreviewError("")
     setCatalogError("")
     setSaveError("")
     setCheckResult(undefined)
@@ -201,10 +223,14 @@ export function useProviderCatalog(
     if (!result) return
     if ("error" in result) setCatalogError(result.error)
     else {
-      if (publicPreset && !ready) setOpenRouterCatalog(result.data)
-      else setRemote(result.data)
-      setPublicError("")
-      if (!result.data.length) toast.info("服务商未返回模型")
+      if (!result.data.length) {
+        toast.info("服务商未返回模型")
+        return
+      }
+      if (preview && (saved || !ready))
+        rememberCatalog(preview.key, result.data)
+      else setDraftCatalog(result.data)
+      setPreviewError("")
     }
   }
   /** 仅检查连接，模型可用性在启用时由服务端验证。 */
@@ -263,17 +289,8 @@ export function useProviderCatalog(
       enabled: original?.enabled ?? false,
       checks: ["generation"],
     }
-    const savedProvider: WorkspaceProviderInput = {
-      id: record.id,
-      version: record.version,
-      name: record.name,
-      presetId: record.presetId,
-      enabled: record.enabled,
-      config: {},
-      credential: { operation: "keep" },
-    }
     const result = await saveAction.run((signal) =>
-      modelApi.saveWorkspace(savedProvider, [input], [], signal)
+      modelApi.saveWorkspace(savedProviderInput(record), [input], [], signal)
     )
     if (!result) return "保存已取消"
     if ("error" in result) return result.error
@@ -334,6 +351,9 @@ export function useProviderCatalog(
       setDrafts(remaining)
     }
     if (enabled) {
+      if (draftCatalog)
+        rememberCatalog(record.id + ":" + record.configRevision, draftCatalog)
+      setDraftCatalog(undefined)
       setKey("")
       setAddress(baseUrl === preset?.baseUrl ? "" : baseUrl)
     }
@@ -367,7 +387,7 @@ export function useProviderCatalog(
     checking: check.pending,
     checkResult,
     canBrowse: !!publicPreset,
-    catalogError: catalogError || (publicPreset && !remote ? publicError : ""),
+    catalogError: catalogError || previewError,
     loading: catalog.pending,
     previewing,
     save,

@@ -118,11 +118,9 @@ export const routes: RouteObject[] = [
                 }),
               },
               {
+                // Keep old bookmarks usable after moving development into the workspace.
                 path: "development",
-                lazy: async () => ({
-                  Component: (await import("@/features/subapps"))
-                    .AppDevelopment,
-                }),
+                element: <Navigate to=".." replace />,
               },
               {
                 path: "versions",

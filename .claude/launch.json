@@ -1,0 +1,7 @@
+{
+  "version": "0.0.1",
+  "configurations": [
+    { "name": "subapp-preview-api", "runtimeExecutable": "/private/tmp/claude-501/s/218314799933/scratchpad/run-preview-api.sh", "runtimeArgs": [], "port": 11991 },
+    { "name": "subapp-preview-web", "runtimeExecutable": "pnpm", "runtimeArgs": ["--filter", "@workbench/web", "exec", "vite", "--host", "127.0.0.1", "--port", "3100"], "env": { "API_PROXY_TARGET": "http://127.0.0.1:11991" }, "port": 3100 }
+  ]
+}

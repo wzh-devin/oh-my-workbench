@@ -134,7 +134,6 @@ export function diagnosticText(
   const d = entry.deployment
   const text = [
     `应用 ${app.name} (${app.slug}) · 安装编号 ${app.id}`,
-    app.project && `项目目录 ${app.project.root}`,
     logText(entry),
     entry.context && consoleText(entry),
     d &&

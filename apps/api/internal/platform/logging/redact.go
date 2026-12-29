@@ -18,7 +18,8 @@ var secretText = regexp.MustCompile(`(?i)(password|passwd|token|secret|credentia
 var authHeader = regexp.MustCompile(`(?i)\b(authorization|cookie|set-cookie)\s*:\s*[^\r\n]+`)
 var bearer = regexp.MustCompile(`(?i)\bBearer\s+[a-z0-9._~+/=-]+`)
 
-func sensitive(name string) bool {
+// SensitiveKey identifies credential fields that must never be treated as public values.
+func SensitiveKey(name string) bool {
 	name = strings.Map(func(r rune) rune {
 		if unicode.IsLetter(r) || unicode.IsDigit(r) {
 			return unicode.ToLower(r)
@@ -49,6 +50,7 @@ func decodeJSON(data []byte) (any, error) {
 	return value, err
 }
 
+// redact masks structured credential fields and embedded sensitive text before logging.
 func redact(value any, depth int) any {
 	if depth > 16 {
 		return "[OMITTED: nesting limit]"
@@ -56,7 +58,7 @@ func redact(value any, depth int) any {
 	switch value := value.(type) {
 	case map[string]any:
 		for key, item := range value {
-			if sensitive(key) {
+			if SensitiveKey(key) {
 				value[key] = redacted
 			} else {
 				value[key] = redact(item, depth+1)
@@ -75,7 +77,7 @@ func redact(value any, depth int) any {
 			if parsed.RawQuery != "" {
 				query := parsed.Query()
 				for key := range query {
-					if sensitive(key) {
+					if SensitiveKey(key) {
 						query.Set(key, redacted)
 					}
 				}

@@ -41,6 +41,7 @@ type StorageClient interface {
 	ListTree(ctx context.Context, rootKey, relPath string) ([]workbench_storage.FileEntry, error)
 	ReadFile(ctx context.Context, rootKey, relPath string) (string, error)
 	ReadFileBytes(ctx context.Context, rootKey, relPath string) ([]byte, string, error)
+	CreateFiles(ctx context.Context, rootKey string, files map[string]string) error
 	WriteFile(ctx context.Context, rootKey, relPath, content string) error
 	WriteFileBytes(ctx context.Context, rootKey, relPath string, data []byte) error
 }
@@ -100,13 +101,6 @@ func (s *Service) SetDefault(ctx context.Context, id int64, version int) error {
 
 // Create 先通知 workspace-storage 初始化目录，再落库；落库失败时自动回滚清理远端目录。
 func (s *Service) Create(ctx context.Context, name string) (repository.AgentWorkspace, error) {
-	return s.CreateWithFiles(ctx, name, nil, func(record repository.AgentWorkspace) error {
-		return s.store.AgentWorkspace.Create(ctx, record)
-	})
-}
-
-// CreateWithFiles provisions an unpublished workspace, then commits its metadata and any owner together.
-func (s *Service) CreateWithFiles(ctx context.Context, name string, files map[string]string, persist func(repository.AgentWorkspace) error) (repository.AgentWorkspace, error) {
 	trimmedName := strings.TrimSpace(name)
 	if trimmedName == "" || len([]rune(trimmedName)) > 100 {
 		return repository.AgentWorkspace{}, ErrInvalidName
@@ -134,16 +128,7 @@ func (s *Service) CreateWithFiles(ctx context.Context, name string, files map[st
 		UpdatedAt: now,
 	}
 
-	var err error
-	for file, content := range files {
-		if err = s.storage.WriteFile(ctx, rootKey, file, content); err != nil {
-			break
-		}
-	}
-	if err == nil {
-		err = persist(record)
-	}
-	if err != nil {
+	if err := s.store.AgentWorkspace.Create(ctx, record); err != nil {
 		// 数据库写入失败，回滚删除刚刚初始化的远端工作区目录
 		cleanupCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 		defer cancel()

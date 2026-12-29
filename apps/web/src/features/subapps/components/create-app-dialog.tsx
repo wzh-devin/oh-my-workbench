@@ -1,4 +1,5 @@
 import { useState, type FormEvent } from "react"
+import { cn } from "cn"
 import { toast } from "sonner"
 
 import { Button } from "@/components/ui/button"
@@ -30,15 +31,11 @@ import {
   type SubAppDetail,
 } from "../model/types"
 import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group"
-import { WorkspacePicker } from "./workspace-picker"
 
 const SLUG_PATTERN = /^[a-z][a-z0-9-]{1,30}[a-z0-9]$/
 
 const options = {
   [PROJECT_SOURCE.CONTAINER]: ["容器应用", "连接 Git、Docker 镜像或本地源码"],
-  [PROJECT_SOURCE.STATIC]: ["静态网站模板", "编辑页面后直接打包"],
-  [PROJECT_SOURCE.NODE]: ["Node.js 构建模板", "在沙箱中构建静态网站"],
-  [PROJECT_SOURCE.WORKSPACE]: ["已有工作区", "使用现有目录与源码"],
   [PROJECT_SOURCE.UPLOAD]: ["上传部署包", "使用 ZIP 或 tar.gz 制品"],
 }
 
@@ -56,8 +53,8 @@ export function CreateAppDialog({
   builderApps: string[]
   onCreated: (app: SubAppDetail, container: boolean) => void
 }) {
-  const [source, setSource] = useState<ProjectSource>(PROJECT_SOURCE.STATIC)
-  const [workspaceId, setWorkspaceId] = useState("")
+  const canBuild = builderApps.length > 0
+  const [source, setSource] = useState<ProjectSource>(PROJECT_SOURCE.UPLOAD)
   const [error, setError] = useState("")
   const [slug, setSlug] = useState("")
   const [name, setName] = useState("")
@@ -66,7 +63,7 @@ export function CreateAppDialog({
   const slugInvalid =
     slug !== "" && (!SLUG_PATTERN.test(slug) || slug.includes("--"))
 
-  /** Allocate a fresh template or link existing files without overwriting them. */
+  /** Create a manual installation for a package upload or a configured container source. */
   const submit = async (event: FormEvent) => {
     event.preventDefault()
     setError("")
@@ -74,12 +71,6 @@ export function CreateAppDialog({
     try {
       const app = await subAppsApi.create({
         slug,
-        template:
-          source === PROJECT_SOURCE.STATIC || source === PROJECT_SOURCE.NODE
-            ? source
-            : undefined,
-        workspaceId:
-          source === PROJECT_SOURCE.WORKSPACE ? workspaceId : undefined,
         name: name.trim(),
         summary: summary.trim(),
       })
@@ -87,9 +78,8 @@ export function CreateAppDialog({
       setSlug("")
       setName("")
       setSummary("")
-      setSource(PROJECT_SOURCE.STATIC)
-      setWorkspaceId("")
-      onCreated(app, source === PROJECT_SOURCE.CONTAINER)
+      setSource(PROJECT_SOURCE.UPLOAD)
+      onCreated(app, canBuild && source === PROJECT_SOURCE.CONTAINER)
     } catch (err: unknown) {
       setError(err instanceof Error ? err.message : "创建失败")
     } finally {
@@ -108,65 +98,67 @@ export function CreateAppDialog({
       }}
     >
       <DialogContent
-        className="max-h-[calc(100dvh-2rem)] overflow-y-auto sm:max-w-3xl"
+        className={cn(
+          "max-h-[calc(100dvh-2rem)] overflow-y-auto",
+          canBuild && "sm:max-w-3xl"
+        )}
         showCloseButton={!pending}
       >
         <form onSubmit={submit} className="flex flex-col gap-6">
           <DialogHeader>
             <DialogTitle>新建应用</DialogTitle>
             <DialogDescription>
-              创建后可以继续配置，确认发布前不会上线。
+              {canBuild
+                ? "选择应用来源，创建后继续配置。"
+                : "创建后上传 ZIP 或 tar.gz 部署包，再配置上线。"}
             </DialogDescription>
           </DialogHeader>
-          <div className="grid min-w-0 items-start gap-6 sm:grid-cols-2">
-            <FieldGroup>
-              <FieldSet>
-                <FieldLegend variant="label">应用来源</FieldLegend>
-                <RadioGroup
-                  aria-label="应用来源"
-                  className="grid-cols-1"
-                  value={source}
-                  onValueChange={(value) => {
-                    setSource(value as ProjectSource)
-                    setError("")
-                  }}
-                  disabled={pending}
-                >
-                  {Object.entries(options)
-                    .filter(
-                      ([key]) =>
-                        key !== PROJECT_SOURCE.CONTAINER ||
-                        builderApps.length > 0
-                    )
-                    .map(([value, [title, description]]) => (
-                      <FieldLabel key={value} htmlFor={"source-" + value}>
-                        <Field orientation="horizontal">
-                          <RadioGroupItem
-                            value={value}
-                            id={"source-" + value}
-                          />
-                          <FieldContent>
-                            <FieldTitle>{title}</FieldTitle>
-                            <FieldDescription>{description}</FieldDescription>
-                          </FieldContent>
-                        </Field>
-                      </FieldLabel>
-                    ))}
-                </RadioGroup>
-              </FieldSet>
-              {source === PROJECT_SOURCE.CONTAINER && (
-                <FieldDescription>
-                  节点允许构建的应用标识为 {builderApps.join("、")}
-                  。创建后在服务概览设置来源。
-                </FieldDescription>
-              )}
-              {source === PROJECT_SOURCE.WORKSPACE && (
-                <WorkspacePicker
-                  value={workspaceId}
-                  onChange={setWorkspaceId}
-                />
-              )}
-            </FieldGroup>
+          <div
+            className={cn(
+              "grid min-w-0 items-start gap-6",
+              canBuild && "sm:grid-cols-2"
+            )}
+          >
+            {canBuild && (
+              <FieldGroup>
+                <FieldSet>
+                  <FieldLegend variant="label">应用来源</FieldLegend>
+                  <RadioGroup
+                    aria-label="应用来源"
+                    className="grid-cols-1"
+                    value={source}
+                    onValueChange={(value) => {
+                      setSource(value as ProjectSource)
+                      setError("")
+                    }}
+                    disabled={pending}
+                  >
+                    {Object.entries(options).map(
+                      ([value, [title, description]]) => (
+                        <FieldLabel key={value} htmlFor={"source-" + value}>
+                          <Field orientation="horizontal">
+                            <RadioGroupItem
+                              value={value}
+                              id={"source-" + value}
+                            />
+                            <FieldContent>
+                              <FieldTitle>{title}</FieldTitle>
+                              <FieldDescription>{description}</FieldDescription>
+                            </FieldContent>
+                          </Field>
+                        </FieldLabel>
+                      )
+                    )}
+                  </RadioGroup>
+                </FieldSet>
+                {source === PROJECT_SOURCE.CONTAINER && (
+                  <FieldDescription>
+                    节点允许构建的应用标识为 {builderApps.join("、")}
+                    。创建后在服务概览设置来源。
+                  </FieldDescription>
+                )}
+              </FieldGroup>
+            )}
             <FieldGroup>
               <div className="grid items-start gap-4">
                 <Field>
@@ -239,7 +231,6 @@ export function CreateAppDialog({
               disabled={
                 (source === PROJECT_SOURCE.CONTAINER &&
                   !builderApps.includes(slug)) ||
-                (source === PROJECT_SOURCE.WORKSPACE && !workspaceId) ||
                 pending ||
                 slugInvalid ||
                 !slug ||
@@ -250,9 +241,7 @@ export function CreateAppDialog({
                 ? "创建中…"
                 : source === PROJECT_SOURCE.CONTAINER
                   ? "创建并设置来源"
-                  : source === PROJECT_SOURCE.UPLOAD
-                    ? "创建并选择部署包"
-                    : "创建并开发"}
+                  : "创建并选择部署包"}
             </Button>
           </DialogFooter>
         </form>

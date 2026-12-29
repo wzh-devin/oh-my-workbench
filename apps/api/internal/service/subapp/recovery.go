@@ -147,7 +147,11 @@ func (s *Service) stop(ctx context.Context, id int64, deleting bool) error {
 
 // SetStopped reopens access only after the original release passes the same proofs as a new deployment.
 func (s *Service) SetStopped(ctx context.Context, id int64, stopped bool) (resp.AppDetailResponse, error) {
-	if err := s.changeAdmission(ctx, id, stopped); err != nil {
+	operation := domain.ManageStart
+	if stopped {
+		operation = domain.ManageStop
+	}
+	if err := s.changeAdmission(ctx, id, operation, 0); err != nil {
 		return resp.AppDetailResponse{}, err
 	}
 	// Get reads the published route and must acquire publication after the mutation releases it.
@@ -155,45 +159,59 @@ func (s *Service) SetStopped(ctx context.Context, id int64, stopped bool) (resp.
 }
 
 // changeAdmission serializes route and instance changes with other deployment operations.
-func (s *Service) changeAdmission(ctx context.Context, id int64, stopped bool) error {
-
+func (s *Service) changeAdmission(ctx context.Context, id int64, operation string, version int) error {
 	if !s.publication.TryLock() {
 		return domain.ErrDraining
 	}
 	defer s.publication.Unlock()
-	if stopped {
-		if err := s.stop(ctx, id, false); err != nil {
-			return err
-		}
-	} else {
-		if !s.ready {
-			return domain.ErrComponentsPending
-		}
-		rows, err := s.repo.SubApp.Live(ctx, id)
+	if version != 0 {
+		app, err := s.repo.SubApp.App(ctx, id)
 		if err != nil {
 			return err
 		}
-		if len(rows) != 1 {
-			return domain.ErrNotDeployed
-		}
-		if rows[0].App.Stopped {
-			d, err := s.prepare(ctx, rows[0], nil, nil)
-			if err == nil {
-				_, err = s.replace(ctx, id, &d)
-			}
-			if err == nil {
-				err = s.setAdmission(ctx, id, false)
-			}
-			if err == nil {
-				err = s.publishActions(rows[0])
-			}
-			if err != nil {
-				s.ready = false
-				return err
-			}
+		if app.Version != version {
+			return domain.ErrConflict
 		}
 	}
-	return nil
+	if operation == domain.ManageStop {
+		return s.stop(ctx, id, false)
+	}
+	if !s.ready {
+		return domain.ErrComponentsPending
+	}
+	if operation == domain.ManageRestart {
+		// Reopen the same deployment under one publication lock even if the chat disconnects after stop.
+		restart, cancel := context.WithTimeout(context.WithoutCancel(ctx), 3*time.Minute)
+		defer cancel()
+		ctx = restart
+		if err := s.stop(ctx, id, false); err != nil {
+			return err
+		}
+	}
+	rows, err := s.repo.SubApp.Live(ctx, id)
+	if err != nil {
+		return err
+	}
+	if len(rows) != 1 {
+		return domain.ErrNotDeployed
+	}
+	if !rows[0].App.Stopped {
+		return nil
+	}
+	d, err := s.prepare(ctx, rows[0], nil, nil)
+	if err == nil {
+		_, err = s.replace(ctx, id, &d)
+	}
+	if err == nil {
+		err = s.setAdmission(ctx, id, false)
+	}
+	if err == nil {
+		err = s.publishActions(rows[0])
+	}
+	if err != nil {
+		s.ready = false
+	}
+	return err
 }
 
 // sleepIdle first diverts requests to the wake handler, then waits for independent drain evidence.

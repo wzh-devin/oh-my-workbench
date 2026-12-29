@@ -47,12 +47,10 @@ import {
   TooltipTrigger,
 } from "@/components/ui/tooltip"
 import { formatDateTime } from "@/lib/format-date-time"
-import { EFFECT_ORDER, STAGE_LABEL, formatRelative } from "../model/format"
+import { STAGE_LABEL, formatRelative } from "../model/format"
 import {
-  ACTION_EFFECT,
   ENV_STAGE,
   VERSION_TAB,
-  type ActionEffect,
   type EnvValue,
   type Manifest,
   type SubAppConfig,
@@ -74,22 +72,9 @@ const RESOURCE_LIMIT = {
 
 type BadgeVariant = NonNullable<BadgeProps["variant"]>
 
-const EFFECT_BADGE_VARIANT: Record<ActionEffect, BadgeVariant> = {
-  [ACTION_EFFECT.READ]: "info-light",
-  [ACTION_EFFECT.SENSITIVE]: "info-light",
-  [ACTION_EFFECT.UPLOAD]: "warning-light",
-  [ACTION_EFFECT.WRITE]: "warning-light",
-  [ACTION_EFFECT.DESTRUCTIVE]: "destructive-light",
-}
-
-const EFFECT_LABEL = new Map(
-  EFFECT_ORDER.map(({ value, label }) => [value, label])
-)
-
 type PermissionRow = {
   name: string
   enabled: boolean
-  effect?: ActionEffect
   label?: string
   previousLabel?: string
   changed: boolean
@@ -534,12 +519,6 @@ function PermissionItem({
   row: PermissionRow
   comparing: boolean
 }) {
-  const effectLabel = row.effect
-    ? (EFFECT_LABEL.get(row.effect) ?? row.effect)
-    : undefined
-  const badgeVariant: BadgeVariant =
-    row.enabled && row.effect ? EFFECT_BADGE_VARIANT[row.effect] : "outline"
-
   return (
     <Popover>
       <PopoverTrigger
@@ -570,7 +549,7 @@ function PermissionItem({
             value={row.label}
             previous={row.previousLabel}
             changed={comparing && row.changed}
-            badgeVariant={row.label ? badgeVariant : undefined}
+            badgeVariant={row.label ? "outline" : undefined}
           />
         </div>
       </PopoverTrigger>
@@ -592,11 +571,6 @@ function PermissionItem({
             label="权限名称"
             className="text-foreground"
           />
-          {effectLabel && row.effect && (
-            <Badge variant={EFFECT_BADGE_VARIANT[row.effect]}>
-              {effectLabel}
-            </Badge>
-          )}
         </div>
       </PopoverContent>
     </Popover>
@@ -786,25 +760,6 @@ function variableRows(current: SubAppConfig, base?: SubAppConfig) {
   })
 }
 
-/** 按权限范围和跨应用授权对齐，保留已移除的授权以便回看。 */
-function collectPermissions(config: SubAppConfig) {
-  const rows = new Map<
-    string,
-    { enabled: boolean; effect?: ActionEffect; label: string }
-  >()
-  for (const name of config.scopes) {
-    rows.set("范围 / " + name, { enabled: true, label: "已授权" })
-  }
-  for (const grant of config.uses ?? []) {
-    rows.set(`${grant.appId} / ${grant.mode}`, {
-      enabled: true,
-      effect: grant.effect,
-      label: EFFECT_LABEL.get(grant.effect) ?? grant.effect,
-    })
-  }
-  return rows
-}
-
 /** 汇总两个配置版本之间的差异总数，用于对比工具栏的即时提示。 */
 function countConfigDiffs(current: SubAppConfig, base: SubAppConfig) {
   let diffs = variableRows(current, base).filter((row) => row.changed).length
@@ -817,13 +772,11 @@ function countConfigDiffs(current: SubAppConfig, base: SubAppConfig) {
     diffs += 1
   }
 
-  const currentPerms = collectPermissions(current)
-  const basePerms = collectPermissions(base)
-  const allPermNames = new Set([...currentPerms.keys(), ...basePerms.keys()])
-  for (const name of allPermNames) {
-    if (currentPerms.get(name)?.label !== basePerms.get(name)?.label) diffs += 1
+  const enabled = new Set(current.scopes)
+  const previous = new Set(base.scopes)
+  for (const scope of new Set([...enabled, ...previous])) {
+    if (enabled.has(scope) !== previous.has(scope)) diffs += 1
   }
-
   return diffs
 }
 
@@ -1000,33 +953,23 @@ export function ConfigSnapshot({
   manifest?: Manifest
   onlyChanged?: boolean
 }) {
+  // Include previously granted scopes even if a newer manifest no longer declares them.
   const permissionMeta = new Map(
-    manifest?.scopes?.map((scope) => ["范围 / " + scope.name, scope])
+    manifest?.scopes?.map((scope) => [scope.name, scope])
   )
-  for (const use of manifest?.uses ?? []) {
-    permissionMeta.set(use.appId + " / " + use.mode, {
-      name: use.mode,
-      title: use.reason,
-    })
-  }
-  const grants = collectPermissions(current)
-  const oldGrants = base && collectPermissions(base)
-  const names = new Set([
-    ...permissionMeta.keys(),
-    ...grants.keys(),
-    ...(oldGrants?.keys() ?? []),
-  ])
+  const grants = new Set(current.scopes)
+  const oldGrants = new Set(base?.scopes)
+  const names = new Set([...permissionMeta.keys(), ...grants, ...oldGrants])
   const permissionRows: PermissionRow[] = Array.from(names, (name) => {
-    const cur = grants.get(name)
-    const prev = oldGrants?.get(name)
+    const enabled = grants.has(name)
+    const previous = oldGrants.has(name)
     const meta = permissionMeta.get(name)
     return {
-      name,
-      enabled: Boolean(cur?.enabled),
-      effect: cur?.effect,
-      label: cur?.label ?? (meta ? "未授权" : undefined),
-      previousLabel: prev?.label,
-      changed: Boolean(base) && cur?.label !== prev?.label,
+      name: "范围 / " + name,
+      enabled,
+      label: enabled ? "已授权" : meta ? "未授权" : undefined,
+      previousLabel: previous ? "已授权" : undefined,
+      changed: Boolean(base) && enabled !== previous,
       title: meta?.title,
       description: meta?.description,
     }

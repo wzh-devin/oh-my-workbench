@@ -142,9 +142,9 @@ export function AgentComposerPlusMenu({
   )
 }
 
-/** 工具栏左侧审批权限选择器：复用与模型选择器同源的 Base UI Menu 过渡、单滑块悬停高亮与图标交叉淡入动效。 */
+/** 选择并保存当前会话的审批权限。 */
 export function AgentApprovalPicker() {
-  const { active, dispatch } = useAgentWorkspace()
+  const { active, updateComposerPreferences } = useAgentWorkspace()
   const reduced = Boolean(useReducedMotion())
   const [hoveredValue, setHoveredValue] = useState<ApprovalMode | null>(null)
   if (!active) return null
@@ -210,7 +210,7 @@ export function AgentApprovalPicker() {
               value={approvalMode}
               onValueChange={(value) => {
                 if (value === "ask" || value === "auto" || value === "full") {
-                  dispatch({ type: "approvalMode", id: active.id, value })
+                  updateComposerPreferences(active.id, { approvalMode: value })
                 }
               }}
               className={pickerStyles.list}
@@ -268,7 +268,7 @@ export function AgentApprovalPicker() {
   )
 }
 
-/** 草稿可选工作区，已保存会话显示服务器绑定，右侧提供快捷引用。 */
+/** 草稿可选工作区，已保存会话显示服务器绑定，右侧提供目录前四个应用的快捷引用。 */
 export function AgentComposerTray() {
   const {
     active,
@@ -391,7 +391,7 @@ export function AgentComposerTray() {
         <span className="hidden sm:inline">快捷引用</span>
         <div className={styles.quickAppIcons}>
           <AppDirectoryStatus />
-          {apps.map((view) => {
+          {apps.slice(0, 4).map((view) => {
             const isAttached = attachedPages.has(view.href)
             return (
               <Tooltip key={view.href}>

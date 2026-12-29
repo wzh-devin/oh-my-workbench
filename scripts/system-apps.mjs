@@ -25,6 +25,7 @@ export function prepareSystemApps(state, appIds, imageRepositories = "") {
   )
     throw new Error("DEV_SYSTEM_APP_IDS 包含无效的应用标识")
   const repositories = [
+    "omw.local/workspace/apps",
     ...ids.map((id) => "omw.local/system/" + id),
     ...imageRepositories
       .split(",")

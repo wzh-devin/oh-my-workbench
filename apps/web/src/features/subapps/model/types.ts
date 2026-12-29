@@ -29,6 +29,35 @@ export const APP_ICON = {
 } as const
 export type AppIconName = (typeof APP_ICON)[keyof typeof APP_ICON]
 
+/** Only authenticated routes for active pages are eligible for embedded navigation. */
+export const navigationSchema = z.array(
+  z
+    .object({
+      id: z.string().regex(/^[a-z][a-z0-9-]{2,31}$/),
+      name: z.string().min(1),
+      icon: z.string().optional(),
+      installation: z.string().regex(/^[1-9]\d*$/),
+      deployment: z.string().regex(/^[1-9]\d*$/),
+      enabled: z.literal(true),
+      href: z.string().startsWith("/apps/open?"),
+    })
+    .transform((entry, ctx) => {
+      const query = new URLSearchParams(entry.href.slice("/apps/open?".length))
+      const path = query.get("return")
+      if (
+        query.get("app") !== entry.id ||
+        query.get("installation") !== entry.installation ||
+        !path?.startsWith("/") ||
+        path.startsWith("//")
+      ) {
+        ctx.addIssue({ code: "custom", message: "应用入口无效" })
+        return z.NEVER
+      }
+      return { ...entry, path }
+    })
+)
+export type NavigationApp = z.infer<typeof navigationSchema>[number]
+
 const externalApp = z.object({
   summary: z.string().trim().optional(),
   icon: z.string().optional(),
@@ -223,7 +252,6 @@ export type Manifest = ManifestBase & {
   components:
     | { web: WebComponent; api?: ApiComponent }
     | { web?: never; api: ApiComponent }
-  uses?: { appId: string; mode: string; reason: string }[]
 }
 
 export const BUILD_PHASE = {
@@ -313,20 +341,11 @@ export type AppMonitor = z.infer<typeof monitorSchema>
 
 export const PROJECT_SOURCE = {
   CONTAINER: "container",
-  STATIC: "static",
-  NODE: "node",
-  WORKSPACE: "workspace",
   UPLOAD: "upload",
 } as const
 export type ProjectSource = (typeof PROJECT_SOURCE)[keyof typeof PROJECT_SOURCE]
-export type AppProject = {
-  workspaceId: string
-  root: string
-  command: string
-  output: string
-  environment: import("@/features/agent/workspace/api/workspace-api").SandboxSettings["environment"]
-}
 export const CONTAINER_SOURCE = {
+  WORKSPACE: "build",
   GIT: "git",
   LOCAL: "local",
   IMAGE: "image",
@@ -334,6 +353,11 @@ export const CONTAINER_SOURCE = {
 export type ContainerKind =
   (typeof CONTAINER_SOURCE)[keyof typeof CONTAINER_SOURCE]
 const containerSourceSchema = z.discriminatedUnion("kind", [
+  z.object({
+    kind: z.literal(CONTAINER_SOURCE.WORKSPACE),
+    workspaceId: z.string(),
+    root: z.string(),
+  }),
   z.object({
     kind: z.literal(CONTAINER_SOURCE.GIT),
     repository: z.string(),
@@ -379,10 +403,16 @@ export type ContainerBuild = z.infer<typeof containerBuildSchema>
 export type SubAppDetail = SubAppSummary & {
   nextReleaseVersion: string
   buildEnabled?: boolean
-  buildSource?: ContainerSource
+  // 旧工作区版本首次检查时由服务端查找项目目录。
+  buildSource?:
+    | ContainerSource
+    | {
+        kind: typeof CONTAINER_SOURCE.WORKSPACE
+        workspaceId?: never
+        root?: never
+      }
   liveReleaseId?: string
   liveRevision?: string
-  project?: AppProject
   catalogReleaseId?: string
   liveDeploymentId: string
   liveManifest: Manifest | null
@@ -403,7 +433,7 @@ export const DEPLOY_STEP = {
 export type DeployStep = (typeof DEPLOY_STEP)[keyof typeof DEPLOY_STEP]
 
 export const RELEASE_SOURCE = {
-  BUILD: "build",
+  BUILD: CONTAINER_SOURCE.WORKSPACE,
   UPLOAD: "upload",
   CATALOG: "catalog",
 } as const
@@ -435,14 +465,6 @@ export type EnvValue = {
   hasValue: boolean
 }
 
-export type UseGrant = {
-  appId: string
-  installationId: string
-  mode: string
-  contract: string
-  effect: ActionEffect
-}
-
 export type SubAppConfig = {
   scopes: string[]
   releaseId: string
@@ -451,7 +473,6 @@ export type SubAppConfig = {
   env: EnvValue[]
   egress: string[] | null
   resources: Resources
-  uses: UseGrant[] | null
   live: boolean
   createdAt: string
 }
@@ -462,13 +483,12 @@ export type DeployDraft = {
   base: SubAppConfig | null
   live: Release | null
   defaults: Resources
-  availableUses: UseGrant[]
   runtimeIssue: string
 }
 
 export type BuildDraft = Pick<
   DeployDraft,
-  "base" | "defaults" | "availableUses" | "runtimeIssue"
+  "base" | "defaults" | "runtimeIssue"
 > & {
   revision: string
   manifest: Manifest
@@ -579,5 +599,4 @@ export type ConfigInput = {
   env: EnvValueInput[]
   egress: string[]
   resources: Resources
-  uses: UseGrant[]
 }

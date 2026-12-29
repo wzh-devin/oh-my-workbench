@@ -40,7 +40,7 @@ import { read } from "./tools/read.ts"
 import { readImage } from "./tools/read-image.ts"
 import { search } from "./tools/search.ts"
 import { applyPatch } from "./tools/apply-patch.ts"
-import { sandboxPackages } from "./tools/sandbox-packages.ts"
+import { manageSandboxPackages } from "./tools/manage-sandbox-packages.ts"
 import { job } from "./tools/job.ts"
 import { deleteFile } from "./tools/delete-file.ts"
 
@@ -157,7 +157,7 @@ export function createWorkspaceTools(
       ...(executor.supportsJobs
         ? [
             job(executor),
-            sandboxPackages(
+            manageSandboxPackages(
               executor,
               cfg.approvalMode ?? APPROVAL_MODE.ASK,
               cfg.requestApproval

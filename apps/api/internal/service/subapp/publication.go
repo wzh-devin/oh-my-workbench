@@ -123,11 +123,13 @@ func (s *Service) prepare(ctx context.Context, live repository.SubAppLive, previ
 		return d, nil
 	}
 	cmd := protocol.AppSpec{IdentityJWKS: s.identityJWKS, Manifest: canonical, WebDigest: r.WebDigest, Pin: r.ImagePin, Env: map[string]string{}}
-	var uses []domain.UseGrant
-	if err := json.Unmarshal(live.Config.Uses, &uses); err != nil {
-		return d, err
+	if s.opts.AllowCalls {
+		var uses []domain.UseGrant
+		if err := json.Unmarshal(live.Config.Uses, &uses); err != nil {
+			return d, err
+		}
+		cmd.AllowCalls = len(uses) > 0
 	}
-	cmd.AllowCalls = s.opts.AllowCalls && len(uses) > 0
 	var env []envItem
 	if err := json.Unmarshal(live.Config.Env, &env); err != nil {
 		return d, err
@@ -181,6 +183,8 @@ func (s *Service) prepare(ctx context.Context, live repository.SubAppLive, previ
 	}
 	d.InstanceID = i.Container
 	d.Access = i.Access
+	// A recovered instance may still carry its former grant. Never republish its private call route.
+	d.Access.Actions = d.Access.Actions && s.opts.AllowCalls
 	// A manifest or a matching slug alone must not let a third-party image authorize LAN access.
 	systemRelease := r.Source == domain.SourceCatalog && live.App.CatalogReleaseID != nil && *live.App.CatalogReleaseID == r.ID
 	localBuild := r.Source == domain.SourceLocal && s.buildEnabled(live.App)
@@ -312,6 +316,21 @@ func (s *Service) candidate(ctx context.Context, user, id int64, in req.PublishR
 		app, err := lockForDeployment(ctx, tx, id)
 		if err != nil {
 			return err
+		}
+		// An approval must not replace a different deployment or a newly edited live grant.
+		if in.ExpectedVersion != 0 {
+			if app.Version != in.ExpectedVersion {
+				return domain.ErrConflict
+			}
+			if app.CurrentDeploymentID != nil {
+				current, err := tx.SubApp.Deployment(ctx, id, *app.CurrentDeploymentID)
+				if err != nil {
+					return err
+				}
+				if current.EffectiveConfigID() != in.ExpectedConfigID {
+					return domain.ErrConflict
+				}
+			}
 		}
 		live.App = app
 		d := &live.Deployment

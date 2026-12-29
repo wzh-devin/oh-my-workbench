@@ -8,6 +8,7 @@ import type { PromptContext, PromptSection } from "./sections/types.ts"
 import { workspaceSection } from "./sections/workspace.ts"
 
 export type { PromptContext } from "./sections/types.ts"
+export { appStatusBlock } from "./sections/apps.ts"
 export { appendApprovedPlanSteps } from "./blocks/approved-steps.ts"
 export { summaryBlock } from "./blocks/summary.ts"
 export { skillBlock } from "./blocks/skill.ts"

@@ -72,6 +72,7 @@ import { useAppContext } from "./app-detail-layout"
 import { ServiceMonitor } from "./service-monitor"
 import { SourcePanel } from "./source-panel"
 import { RegionError } from "./region-error"
+import { AppSummaryHelp } from "./app-icon"
 import { AppStatusBadge } from "./status-badges"
 
 const preciseClock = new Intl.DateTimeFormat("zh-CN", {
@@ -253,7 +254,10 @@ function DeploymentCard({
   return (
     <Card className="min-w-0">
       <CardHeader className="flex flex-wrap items-center justify-between gap-2">
-        <CardTitle>当前部署</CardTitle>
+        <div className="flex items-center gap-1">
+          <CardTitle>当前部署</CardTitle>
+          <AppSummaryHelp app={app} />
+        </div>
         <Button
           size="sm"
           variant="ghost"
@@ -264,11 +268,6 @@ function DeploymentCard({
         </Button>
       </CardHeader>
       <CardContent className="flex min-w-0 flex-col gap-3">
-        {app.summary && (
-          <p className="text-sm wrap-anywhere text-muted-foreground">
-            {app.summary}
-          </p>
-        )}
         <dl className="grid grid-cols-[auto_minmax(0,1fr)] gap-x-3 gap-y-3 text-sm tabular-nums [&_dd]:text-right [&_dd]:wrap-anywhere [&_dt]:text-muted-foreground">
           <dt>线上版本</dt>
           <dd className="font-medium">{app.liveVersion}</dd>
@@ -495,7 +494,12 @@ export function AppOverview() {
     )
   }
 
-  if (app.liveRelease === 0 && !app.catalogReleaseId && !app.system) {
+  if (
+    app.liveRelease === 0 &&
+    !app.catalogReleaseId &&
+    !app.system &&
+    app.pendingRelease
+  ) {
     return (
       <Card>
         <Empty>
@@ -503,19 +507,9 @@ export function AppOverview() {
             <EmptyMedia variant="icon">
               <RocketIcon aria-hidden="true" />
             </EmptyMedia>
-            <EmptyTitle>
-              {app.pendingRelease
-                ? "已有待发布版本"
-                : app.project
-                  ? "源码已关联"
-                  : "选择应用来源"}
-            </EmptyTitle>
+            <EmptyTitle>已有待发布版本</EmptyTitle>
             <EmptyDescription>
-              {app.pendingRelease
-                ? "在可部署版本中选择要上线的制品。"
-                : app.project
-                  ? "编辑工作区源码，构建成功后即可配置发布。"
-                  : "可以关联工作区进行开发，也可以直接上传现有制品。"}
+              在可部署版本中选择要上线的制品。
             </EmptyDescription>
           </EmptyHeader>
           <EmptyContent className="flex-row flex-wrap justify-center">
@@ -523,11 +517,11 @@ export function AppOverview() {
               nativeButton={false}
               render={
                 <Link
-                  to={`/apps/${app.id}/${app.pendingRelease ? "versions?tab=" + VERSION_TAB.RELEASES : "development"}`}
+                  to={`/apps/${app.id}/versions?tab=${VERSION_TAB.RELEASES}`}
                 />
               }
             >
-              {app.pendingRelease ? "配置发布" : "开发与构建"}
+              配置发布
             </Button>
             <Button type="button" variant="outline" onClick={pickRelease}>
               上传制品

@@ -11,11 +11,16 @@ import type { ToolPart } from "@/components/ai-elements/tool"
 /** 工具过程与审批卡共用显示名称。 */
 export const TOOL_TITLES: Record<string, string> = {
   [APP_TOOL.LOAD]: "加载应用",
+  [APP_TOOL.INSPECT]: "查询应用运行信息",
+  [APP_TOOL.MANAGE]: "管理应用",
+  [APP_TOOL.CREATE]: "创建应用",
+  [APP_TOOL.PUBLISH]: "发布工作区应用",
   [APP_TOOL.CALL]: "调用应用操作",
   [SKILL_TOOL.LOAD]: "加载技能",
   [MCP_TOOL.SEARCH]: "查找 MCP 工具",
   [MCP_TOOL.CALL]: "调用 MCP 工具",
   [WORKSPACE_TOOL_NAME.DISCOVER]: "加载工作区工具",
+  [WORKSPACE_TOOL_NAME.LOAD_SANDBOX]: "查看沙箱环境",
   [WORKSPACE_TOOL_NAME.READ]: "读取",
   [WORKSPACE_TOOL_NAME.READ_IMAGE]: "读取图片",
   [WORKSPACE_TOOL_NAME.SEARCH]: "搜索工作区",
@@ -26,7 +31,7 @@ export const TOOL_TITLES: Record<string, string> = {
   [WORKSPACE_TOOL_NAME.WRITE_FILE]: "写入文件",
   [WORKSPACE_TOOL_NAME.EDIT_FILE]: "编辑文件",
   [WORKSPACE_TOOL_NAME.DELETE_FILE]: "删除文件",
-  [WORKSPACE_TOOL_NAME.PACKAGES]: "沙箱工具与依赖",
+  [WORKSPACE_TOOL_NAME.MANAGE_SANDBOX_PACKAGES]: "管理沙箱工具与依赖",
   [WORKSPACE_TOOL_NAME.RUN_COMMAND]: "执行命令",
   [WORKSPACE_TOOL_NAME.OFFICE_PARSE]: "解析文档",
 }
@@ -131,6 +136,15 @@ export type AgentSession = z.infer<typeof sessionSchema>
 export type AgentMessage = AgentSession["messages"][number]
 export type AgentState = z.infer<typeof workspaceSchema>
 
+export const composerPreferencesSchema = sessionSchema
+  .pick({ model: true, reasoningEffort: true, approvalMode: true })
+  .partial()
+export type ComposerPreferences = z.infer<typeof composerPreferencesSchema>
+
+/** 按登录用户和会话隔离本机偏好，永久删除会话时使用同一个键清理。 */
+export const composerPreferencesKey = (userId: string, sessionId: string) =>
+  `workbench.agent.composer.${userId}.${sessionId}`
+
 /** 面向后端接口的标准待审批请求结构，供审批确认卡片消费。 */
 export type AgentApprovalRequest = {
   id: string
@@ -192,14 +206,17 @@ export const localSessionLimitReached = (state: AgentState) =>
 /** 保留统一运行态判断入口，后续接入流式工具与审批状态时在此收敛。 */
 export const isAgentMessageRunning = (_message: AgentMessage) => false
 
-/** 新会话只携带用户显式选择的来源，不继承其他会话上下文。 */
-export const createSession = (id: string): AgentSession => ({
+/** 只用输入偏好初始化会话，消息、附件和计划模式保持独立。 */
+export const createSession = (
+  id: string,
+  preferences: ComposerPreferences = {}
+): AgentSession => ({
   id,
   title: "新任务",
   draft: "",
-  model: "",
-  reasoningEffort: "medium",
-  approvalMode: "ask",
+  model: preferences.model ?? "",
+  reasoningEffort: preferences.reasoningEffort ?? "medium",
+  approvalMode: preferences.approvalMode ?? "ask",
   references: [],
   messages: [],
   document: null,
@@ -207,10 +224,12 @@ export const createSession = (id: string): AgentSession => ({
 
 export const DRAFT_SESSION_ID = "draft-new"
 
-/** 初始默认进入空白草稿对话，右侧直接展示聊天输入框，发送首条消息时自动创建后端会话。 */
-export const initialWorkspace = (): AgentState => ({
+/** 空白草稿沿用当前账号最近的输入偏好，发送首条消息时再建会话。 */
+export const initialWorkspace = (
+  preferences?: ComposerPreferences
+): AgentState => ({
   activeId: DRAFT_SESSION_ID,
-  sessions: [createSession(DRAFT_SESSION_ID)],
+  sessions: [createSession(DRAFT_SESSION_ID, preferences)],
 })
 
 type AgentAction =
@@ -229,12 +248,11 @@ type AgentAction =
     }
   | { type: "select" | "delete" | "pin"; id: string }
   | {
-      type: "draft" | "model" | "document"
+      type: "draft" | "document"
       id: string
       value: string
     }
-  | { type: "reasoning"; id: string; value: ReasoningEffort }
-  | { type: "approvalMode"; id: string; value: ApprovalMode }
+  | { type: "preferences"; id: string; value: ComposerPreferences }
   | { type: "planMode"; id: string; value: boolean }
   | {
       type: "updatePlan"
@@ -250,7 +268,7 @@ type AgentAction =
   | { type: "clearReferences"; id: string }
   | { type: "restoreReferences"; id: string; references: AgentReference[] }
 
-/** 会话变更按 ID 定位，异步文件读取不会把内容附到后来切换的会话。 */
+/** 按会话 ID 更新输入偏好、消息和附件，避免异步结果影响后来切换的会话。 */
 export const agentReducer = (
   state: AgentState,
   action: AgentAction
@@ -336,12 +354,8 @@ export const agentReducer = (
           }
         case "draft":
           return { ...session, draft: action.value.slice(0, AGENT_DRAFT_LIMIT) }
-        case "model":
-          return { ...session, model: action.value }
-        case "reasoning":
-          return { ...session, reasoningEffort: action.value }
-        case "approvalMode":
-          return { ...session, approvalMode: action.value }
+        case "preferences":
+          return { ...session, ...action.value }
         case "pin":
           return { ...session, pinned: !session.pinned }
         case "planMode":

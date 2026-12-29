@@ -8,6 +8,7 @@ import {
   MCP_TOOL,
   READ_KIND,
   SKILL_TOOL,
+  currentToolName,
   WORKSPACE_TOOL_NAME,
 } from "@workbench/agent-tools/enums"
 import {
@@ -77,7 +78,7 @@ export function projectToolCall(
   blocked?: Map<string, AgentToolCall>
 ): AgentToolCall | undefined {
   if (part.type !== "tool_call" || !part.toolCallId) return undefined
-  const name = part.toolName ?? "tool"
+  const name = currentToolName(part.toolName ?? "tool")
   const states = {
     preparing: "input-streaming",
     running: "input-available",
@@ -102,7 +103,8 @@ export function projectToolCall(
     ? args.paths.filter((path): path is string => typeof path === "string")
     : []
   const packageDetail =
-    name === WORKSPACE_TOOL_NAME.PACKAGES && typeof args.name === "string"
+    name === WORKSPACE_TOOL_NAME.MANAGE_SANDBOX_PACKAGES &&
+    typeof args.name === "string"
       ? [args.manager, args.name, args.version, args.project]
           .filter(Boolean)
           .join(" · ")
@@ -206,7 +208,7 @@ export function projectToolCall(
     if (
       name === WORKSPACE_TOOL_NAME.RUN_COMMAND ||
       name === WORKSPACE_TOOL_NAME.APPLY_PATCH ||
-      name === WORKSPACE_TOOL_NAME.PACKAGES ||
+      name === WORKSPACE_TOOL_NAME.MANAGE_SANDBOX_PACKAGES ||
       name === WORKSPACE_TOOL_NAME.JOB
     )
       knownFiles?.clear()
@@ -223,7 +225,7 @@ export function projectToolCall(
     (value) => value === recordedStatus
   )
   let title = TOOL_TITLES[name] ?? name
-  if (name === WORKSPACE_TOOL_NAME.PACKAGES) {
+  if (name === WORKSPACE_TOOL_NAME.MANAGE_SANDBOX_PACKAGES) {
     title =
       args.action === PACKAGE_ACTION.SCAN
         ? "检查沙箱工具"
@@ -257,15 +259,27 @@ export function projectToolCall(
         ? mcpActionMode(mcpName, appLabels)
         : undefined
   if (name === APP_TOOL.LOAD && typeof args.appId === "string") {
-    const app = appLabels?.get(args.appId) ?? args.appId
-    title = Array.isArray(args.modes)
-      ? `加载操作 · ${args.modes.map((mode) => appLabels?.get(mode) ?? mode).join("、")}`
-      : `加载应用 · ${app}`
+    const app = appLabels?.get(args.appId)
+    const modes = Array.isArray(args.modes) ? args.modes : []
+    const titles = modes.map((mode) => appLabels?.get(mode))
+    const prefix = `${app} · `
+    if (!modes.length) {
+      title = app ? `加载应用 · ${app}` : "加载应用"
+    } else if (titles.includes(undefined)) {
+      title = app ? `加载操作 · ${app}` : "加载应用操作"
+    } else if (app && titles.every((label) => label?.startsWith(prefix))) {
+      // Show a shared app name once when several operations are loaded together.
+      title = `加载操作 · ${app} · ${titles.map((label) => label?.slice(prefix.length)).join("、")}`
+    } else {
+      title = `加载操作 · ${titles.join("、")}`
+    }
   } else if (name === SKILL_TOOL.LOAD && typeof args.skill === "string") {
     // The file path shows as the detail.
     title = `${typeof args.path === "string" ? "读取技能文件" : "加载技能"} · ${appLabels?.get(args.skill) ?? args.skill}`
   } else if (appMode) {
-    title = appLabels?.get(appMode) ?? appMode
+    title =
+      appLabels?.get(appMode) ??
+      (appMode.startsWith(APP_TOOL.INSTALLED_PREFIX) ? "应用操作" : appMode)
   } else if (mcpName) {
     title = mcpName
   }

@@ -1,7 +1,8 @@
-import { type ReactNode, useEffect, useRef, useState } from "react"
+import { type ReactNode, type Ref, useEffect, useRef, useState } from "react"
 import { Link } from "react-router"
 import {
   Settings2Icon,
+  UploadIcon,
   ArrowRightIcon,
   CircleArrowUpIcon,
   CheckIcon,
@@ -52,13 +53,14 @@ import { useMarket } from "../model/market"
 import {
   type BuildDraft,
   type ContainerBuild,
-  type ContainerSource,
+  type SubAppDetail,
   BUILD_PHASE,
   VERSION_TAB,
   CONTAINER_SOURCE,
 } from "../model/types"
 import { useAppContext } from "./app-detail-layout"
 import { BuildSourceForm, SourceIcon, sourceLabels } from "./build-source-form"
+import { DeploymentStatusBadge } from "./status-badges"
 import { RegionError } from "./region-error"
 
 export { sourceLabels }
@@ -132,7 +134,10 @@ function SourceCheckResult({
 }
 
 /** 卡片简写本地目录和仓库地址，历史记录和配置向导保留完整来源。 */
-function sourceLocation(source: ContainerSource, compact = false) {
+function sourceLocation(
+  source: NonNullable<SubAppDetail["buildSource"]>,
+  compact = false
+) {
   switch (source.kind) {
     case CONTAINER_SOURCE.GIT:
       return [
@@ -146,6 +151,8 @@ function sourceLocation(source: ContainerSource, compact = false) {
       ].join(" · ")
     case CONTAINER_SOURCE.IMAGE:
       return source.image
+    case CONTAINER_SOURCE.WORKSPACE:
+      return source.root ?? "自动查找项目目录"
     case CONTAINER_SOURCE.LOCAL:
       return compact
         ? source.root.slice(source.root.lastIndexOf("/") + 1)
@@ -237,12 +244,125 @@ function BuildHistory({
   )
 }
 
-/** 来源区以配置新版本为主操作，保留本页跟踪的构建输出和后续操作。 */
-export function SourcePanel({
+/** 统一发布主操作和下拉菜单，仅在主操作另有来源时提供手动上传。 */
+export function ReleaseActions({
+  primary,
   children,
+  menuRef,
+  disabled,
+  allowUpload,
+}: {
+  primary: ReactNode
+  children?: ReactNode
+  menuRef?: Ref<HTMLButtonElement>
+  disabled?: boolean
+  allowUpload: boolean
+}) {
+  const { app, pickRelease } = useAppContext()
+  return (
+    <ButtonGroup aria-label="发布操作" className="shrink-0">
+      {primary}
+      <ButtonGroupSeparator />
+      <DropdownMenu>
+        <DropdownMenuTrigger
+          render={
+            <Button
+              ref={menuRef}
+              type="button"
+              size="icon-sm"
+              aria-label="更多发布操作"
+              disabled={disabled}
+            />
+          }
+        >
+          <ChevronDownIcon aria-hidden />
+        </DropdownMenuTrigger>
+        <DropdownMenuContent align="end" className="w-52">
+          {children}
+          {allowUpload && !app.catalogReleaseId && (
+            <DropdownMenuItem aria-haspopup="dialog" onClick={pickRelease}>
+              <UploadIcon aria-hidden />
+              上传部署包
+            </DropdownMenuItem>
+          )}
+          <DropdownMenuItem
+            render={
+              <Link
+                to={`/apps/${app.id}/versions?tab=${VERSION_TAB.CONFIGS}`}
+              />
+            }
+          >
+            <HistoryIcon aria-hidden />
+            配置历史
+          </DropdownMenuItem>
+        </DropdownMenuContent>
+      </DropdownMenu>
+    </ButtonGroup>
+  )
+}
+
+/** 没有构建记录时仍可从来源卡片查看最近一次部署。 */
+export function DeploymentHistoryLink({
+  deployment,
+}: {
+  deployment: NonNullable<SubAppDetail["lastDeployment"]>
+}) {
+  return (
+    <div className="flex min-w-0">
+      <Button
+        variant="ghost"
+        size="xs"
+        nativeButton={false}
+        className="-ms-2 max-w-full gap-2 text-muted-foreground"
+        render={<Link to={`?tab=${VERSION_TAB.HISTORY}`} />}
+      >
+        <HistoryIcon aria-hidden />
+        部署记录
+        <DeploymentStatusBadge status={deployment.status} />
+        <time
+          className="truncate font-normal tabular-nums"
+          dateTime={deployment.createdAt}
+          title={formatDateTime(deployment.createdAt)}
+        >
+          {formatRelative(deployment.createdAt)}
+        </time>
+        <ChevronRightIcon aria-hidden />
+      </Button>
+    </div>
+  )
+}
+
+/** 所有发布来源共用同一张卡片，来源只提供摘要、操作和可选的构建进度。 */
+export function SourceCard({
+  summary,
+  actions,
+  children,
+}: {
+  summary: ReactNode
+  actions: ReactNode
+  children?: ReactNode
+}) {
+  return (
+    <section className="@container/source min-w-0" aria-label="从部署来源发布">
+      <Card>
+        <CardHeader className="flex min-w-0 flex-col gap-3 @xl/source:flex-row @xl/source:items-center @xl/source:justify-between">
+          <div className="flex max-w-full min-w-0 flex-col gap-1.5 @xl/source:flex-1">
+            {summary}
+          </div>
+          {actions}
+        </CardHeader>
+        {children}
+      </Card>
+    </section>
+  )
+}
+
+/** 工作区与外部来源共用检查、配置、构建和发布操作。 */
+export function SourcePanel({
+  withVersions = false,
   onComplete,
 }: {
-  children?: ReactNode
+  withVersions?: boolean
   onComplete?: (job: ContainerBuild) => Promise<void>
 }) {
   const { app, reload } = useAppContext()
@@ -386,155 +506,141 @@ export function SourcePanel({
   const showPipeline = running || failed || (latest && tracked === latest.id)
   const needsAttention = showPipeline || (awaiting && !activeRelease)
   return (
-    <div className="flex min-w-0 flex-col gap-6">
-      <section
-        className="@container/source flex min-w-0 flex-col gap-4"
-        aria-label="从部署来源发布"
-      >
-        {children && <h1 className="sr-only">版本发布</h1>}
-        <Card>
-          <CardHeader className="flex min-w-0 flex-col gap-3 @xl/source:flex-row @xl/source:items-center @xl/source:justify-between">
-            <div className="flex max-w-full min-w-0 flex-col gap-1.5">
-              {canConfigure ? (
-                <CardTitle className="flex min-w-0 items-center gap-2">
-                  <SourceIcon kind={source.kind} className="size-4 shrink-0" />
-                  <span className="shrink-0">{sourceLabels[source.kind]}</span>
-                  <Popover>
-                    <PopoverTrigger
-                      type="button"
-                      openOnHover
-                      aria-label={`查看完整来源 ${location}`}
-                      className="min-w-0 truncate text-sm font-normal text-muted-foreground underline-offset-4 transition-colors hover:text-foreground hover:underline focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
-                    >
-                      {sourceLocation(source, true)}
-                    </PopoverTrigger>
-                    <PopoverContent
-                      align="start"
-                      className="max-w-[calc(100vw-2rem)] font-mono text-xs wrap-anywhere"
-                    >
-                      {location}
-                    </PopoverContent>
-                  </Popover>
-                  <span
-                    role="status"
-                    className="inline-flex shrink-0 empty:hidden"
-                  >
-                    {revision && (
-                      <span className="inline-flex motion-safe:animate-in motion-safe:duration-200 motion-safe:ease-[cubic-bezier(0.22,1,0.36,1)] motion-safe:fade-in-0">
-                        <SourceCheckResult
-                          revision={revision}
-                          liveRevision={app.liveRevision}
-                        />
-                      </span>
-                    )}
-                  </span>
-                </CardTitle>
-              ) : (
-                <>
-                  <CardTitle>
-                    {needsPath ? "选择源码目录" : "选择部署来源"}
-                  </CardTitle>
-                  <p className="text-sm text-muted-foreground">
-                    {needsPath
-                      ? "旧配置只保存了相对路径。请重新选择源码目录。"
-                      : "连接 Git 仓库、Docker 镜像或本地源码，保存后即可配置新版本。"}
-                  </p>
-                </>
-              )}
-              {latest && (
-                <div
-                  ref={pipeline}
-                  tabIndex={-1}
-                  aria-label="构建结果"
-                  role="region"
-                  className="flex min-w-0"
-                >
-                  <BuildHistory jobs={data}>
-                    <span role="status" className="inline-flex">
-                      <Badge
-                        variant={
-                          running || (awaiting && !activeRelease)
-                            ? "info-light"
-                            : failed
-                              ? "destructive-light"
-                              : unchanged
-                                ? "outline"
-                                : "success-light"
-                        }
-                      >
-                        {activeRelease ? "已发布" : buildPhaseLabel(latest)}
-                      </Badge>
-                    </span>
-                  </BuildHistory>
-                </div>
-              )}
-            </div>
-            {canConfigure ? (
-              <ButtonGroup aria-label="发布操作" className="shrink-0">
-                <Button
+    <SourceCard
+      summary={
+        <>
+          {canConfigure ? (
+            <CardTitle className="flex min-w-0 items-center gap-2">
+              <SourceIcon kind={source.kind} className="size-4 shrink-0" />
+              <span className="shrink-0">{sourceLabels[source.kind]}</span>
+              <Popover>
+                <PopoverTrigger
                   type="button"
-                  size="sm"
-                  disabled={blocked}
-                  ref={configureButton}
-                  onClick={() => void run(SOURCE_ACTION.CONFIGURE)}
+                  openOnHover
+                  aria-label={`查看完整来源 ${location}`}
+                  className="min-w-0 truncate text-sm font-normal text-muted-foreground underline-offset-4 transition-colors hover:text-foreground hover:underline focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
                 >
-                  {pending ? (
-                    <>
-                      <Spinner
-                        aria-hidden
-                        className="motion-reduce:animate-none"
-                      />
-                      {pending === SOURCE_ACTION.CONFIGURE
-                        ? "读取配置中…"
-                        : pending === SOURCE_ACTION.CHECK
-                          ? "检查中…"
-                          : "提交中…"}
-                    </>
-                  ) : (
-                    "配置新版本"
-                  )}
-                </Button>
-                <ButtonGroupSeparator />
-                <DropdownMenu>
-                  <DropdownMenuTrigger
-                    render={
-                      <Button
-                        ref={sourceButton}
-                        type="button"
-                        size="icon-sm"
-                        aria-label="更多发布操作"
-                        disabled={blocked}
-                      />
+                  {sourceLocation(source, true)}
+                </PopoverTrigger>
+                <PopoverContent
+                  align="start"
+                  className="max-w-[calc(100vw-2rem)] font-mono text-xs wrap-anywhere"
+                >
+                  {location}
+                </PopoverContent>
+              </Popover>
+              <span role="status" className="inline-flex shrink-0 empty:hidden">
+                {revision && (
+                  <span className="inline-flex motion-safe:animate-in motion-safe:duration-200 motion-safe:ease-[cubic-bezier(0.22,1,0.36,1)] motion-safe:fade-in-0">
+                    <SourceCheckResult
+                      revision={revision}
+                      liveRevision={app.liveRevision}
+                    />
+                  </span>
+                )}
+              </span>
+            </CardTitle>
+          ) : (
+            <>
+              <CardTitle>
+                {needsPath ? "选择源码目录" : "选择部署来源"}
+              </CardTitle>
+              <p className="text-sm text-muted-foreground">
+                {needsPath
+                  ? "旧配置只保存了相对路径。请重新选择源码目录。"
+                  : "连接 Git 仓库、Docker 镜像或本地源码，保存后即可配置新版本。"}
+              </p>
+            </>
+          )}
+          {withVersions && !latest && app.lastDeployment && (
+            <DeploymentHistoryLink deployment={app.lastDeployment} />
+          )}
+          {latest && (
+            <div
+              ref={pipeline}
+              tabIndex={-1}
+              aria-label="构建结果"
+              role="region"
+              className="flex min-w-0"
+            >
+              <BuildHistory jobs={data}>
+                <span role="status" className="inline-flex">
+                  <Badge
+                    variant={
+                      running || (awaiting && !activeRelease)
+                        ? "info-light"
+                        : failed
+                          ? "destructive-light"
+                          : unchanged
+                            ? "outline"
+                            : "success-light"
                     }
                   >
-                    <ChevronDownIcon aria-hidden />
-                  </DropdownMenuTrigger>
-                  <DropdownMenuContent align="end" className="w-52">
-                    <DropdownMenuItem
-                      onClick={() => void run(SOURCE_ACTION.CHECK)}
-                    >
-                      <RefreshCwIcon aria-hidden />
-                      检查来源更新
-                    </DropdownMenuItem>
-                    <DropdownMenuItem
-                      aria-haspopup="dialog"
-                      onClick={() => setEditing(true)}
-                    >
-                      <Settings2Icon aria-hidden />
-                      修改来源
-                    </DropdownMenuItem>
-                    <DropdownMenuSeparator />
-                    <DropdownMenuItem
-                      aria-haspopup="dialog"
-                      onClick={() => setBuildVersion(app.nextReleaseVersion)}
-                    >
-                      <PackageIcon aria-hidden />
-                      {image ? "仅拉取镜像，不部署" : "仅构建版本，不部署"}
-                    </DropdownMenuItem>
-                  </DropdownMenuContent>
-                </DropdownMenu>
-              </ButtonGroup>
-            ) : (
+                    {activeRelease ? "已发布" : buildPhaseLabel(latest)}
+                  </Badge>
+                </span>
+              </BuildHistory>
+            </div>
+          )}
+        </>
+      }
+      actions={
+        canConfigure ? (
+          <ReleaseActions
+            menuRef={sourceButton}
+            disabled={blocked}
+            allowUpload
+            primary={
+              <Button
+                type="button"
+                size="sm"
+                disabled={blocked}
+                ref={configureButton}
+                onClick={() => void run(SOURCE_ACTION.CONFIGURE)}
+              >
+                {pending ? (
+                  <>
+                    <Spinner
+                      aria-hidden
+                      className="motion-reduce:animate-none"
+                    />
+                    {pending === SOURCE_ACTION.CONFIGURE
+                      ? "读取配置中…"
+                      : pending === SOURCE_ACTION.CHECK
+                        ? "检查中…"
+                        : "提交中…"}
+                  </>
+                ) : (
+                  "配置新版本"
+                )}
+              </Button>
+            }
+          >
+            <DropdownMenuItem onClick={() => void run(SOURCE_ACTION.CHECK)}>
+              <RefreshCwIcon aria-hidden />
+              检查来源更新
+            </DropdownMenuItem>
+            <DropdownMenuItem
+              aria-haspopup="dialog"
+              onClick={() => setEditing(true)}
+            >
+              <Settings2Icon aria-hidden />
+              修改来源
+            </DropdownMenuItem>
+            <DropdownMenuSeparator />
+            <DropdownMenuItem
+              aria-haspopup="dialog"
+              onClick={() => setBuildVersion(app.nextReleaseVersion)}
+            >
+              <PackageIcon aria-hidden />
+              {image ? "仅拉取镜像，不部署" : "仅构建版本，不部署"}
+            </DropdownMenuItem>
+          </ReleaseActions>
+        ) : (
+          <ReleaseActions
+            allowUpload
+            disabled={blocked}
+            primary={
               <Button
                 ref={sourceButton}
                 type="button"
@@ -546,147 +652,144 @@ export function SourcePanel({
                 <Settings2Icon aria-hidden data-icon="inline-start" />
                 {needsPath ? "选择源码目录" : "设置来源"}
               </Button>
-            )}
-          </CardHeader>
-          <ReleaseVersionDialog
-            title={image ? "仅拉取镜像" : "仅构建版本"}
-            action={image ? "拉取镜像" : "开始构建"}
-            version={buildVersion}
-            onChange={setBuildVersion}
-            busy={!!pending}
-            finalFocus={sourceButton}
-            onSubmit={() => void run(SOURCE_ACTION.BUILD)}
+            }
           />
-          <Dialog
-            open={editing}
-            onOpenChange={(open) => {
-              if (!saving) setEditing(open)
+        )
+      }
+    >
+      <ReleaseVersionDialog
+        title={image ? "仅拉取镜像" : "仅构建版本"}
+        action={image ? "拉取镜像" : "开始构建"}
+        version={buildVersion}
+        onChange={setBuildVersion}
+        busy={!!pending}
+        finalFocus={sourceButton}
+        onSubmit={() => void run(SOURCE_ACTION.BUILD)}
+      />
+      <Dialog
+        open={editing}
+        onOpenChange={(open) => {
+          if (!saving) setEditing(open)
+        }}
+      >
+        <DialogContent
+          className="flex max-h-[calc(100dvh-2rem)] min-w-0 flex-col sm:max-w-lg"
+          showCloseButton={!saving}
+          finalFocus={sourceButton}
+        >
+          <BuildSourceForm
+            saving={saving}
+            setSaving={setSaving}
+            onSaved={() => {
+              setChecked(undefined)
+              setEditing(false)
+              setError(undefined)
             }}
-          >
-            <DialogContent
-              className="flex max-h-[calc(100dvh-2rem)] min-w-0 flex-col sm:max-w-lg"
-              showCloseButton={!saving}
-              finalFocus={sourceButton}
-            >
-              <BuildSourceForm
-                saving={saving}
-                setSaving={setSaving}
-                onSaved={() => {
-                  setChecked(undefined)
-                  setEditing(false)
-                  setError(undefined)
-                }}
+          />
+        </DialogContent>
+      </Dialog>
+      {(loadError || error || (!data && loading) || needsAttention) && (
+        <CardFooter className="flex-col items-stretch gap-3">
+          {loadError && (
+            <RegionError message={loadError} onRetry={() => void refresh()} />
+          )}
+          {error &&
+            (error.operation === SOURCE_ACTION.BUILD ? (
+              // 请求可能已到达节点，先同步构建记录，避免在网络中断时重复提交。
+              <Alert variant="destructive">
+                <AlertDescription>{error.message}</AlertDescription>
+                <AlertAction>
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    disabled={loading}
+                    onClick={() => {
+                      setError(undefined)
+                      void refresh()
+                    }}
+                  >
+                    刷新构建记录
+                  </Button>
+                </AlertAction>
+              </Alert>
+            ) : (
+              <RegionError
+                message={error.message}
+                onRetry={() => void run(error.operation)}
               />
-            </DialogContent>
-          </Dialog>
-          {(loadError || error || (!data && loading) || needsAttention) && (
-            <CardFooter className="flex-col items-stretch gap-3">
-              {loadError && (
-                <RegionError
-                  message={loadError}
-                  onRetry={() => void refresh()}
+            ))}
+          {!data && loading && (
+            <div role="status" aria-label="正在读取构建记录">
+              <Skeleton className="h-6 w-full" />
+            </div>
+          )}
+          {latest && needsAttention && (
+            <>
+              <div
+                role="status"
+                className="flex min-w-0 flex-wrap items-center gap-2 text-sm empty:hidden"
+              >
+                {latest.message && !showPipeline && (
+                  <span className="min-w-0 flex-1 wrap-anywhere">
+                    {latest.message}
+                  </span>
+                )}
+                {failed &&
+                  latest.steps.some(
+                    (step) => step.phase === BUILD_PHASE.DEPLOYING
+                  ) && (
+                    <Button
+                      size="sm"
+                      variant="outline"
+                      nativeButton={false}
+                      render={
+                        <Link
+                          to={`/apps/${app.id}/versions?tab=${VERSION_TAB.HISTORY}`}
+                        />
+                      }
+                    >
+                      查看部署记录
+                    </Button>
+                  )}
+                {/* 版本发布页在目标行继续，概览页没有版本列表才显示单独入口。 */}
+                {!withVersions &&
+                  latest.releaseId &&
+                  awaiting &&
+                  !activeRelease && (
+                    <Button
+                      size="sm"
+                      variant="outline"
+                      nativeButton={false}
+                      render={
+                        <Link
+                          to={`/apps/${app.id}/configure/${latest.releaseId}`}
+                        />
+                      }
+                    >
+                      继续配置
+                      <ArrowRightIcon aria-hidden />
+                    </Button>
+                  )}
+              </div>
+              {showPipeline && (
+                <BuildPipeline
+                  key={latest.id}
+                  job={latest}
+                  onDismiss={
+                    !running && !failed
+                      ? () => {
+                          setTracked(undefined)
+                          pipeline.current?.focus({ preventScroll: true })
+                        }
+                      : undefined
+                  }
                 />
               )}
-              {error &&
-                (error.operation === SOURCE_ACTION.BUILD ? (
-                  // 请求可能已到达节点，先同步构建记录，避免在网络中断时重复提交。
-                  <Alert variant="destructive">
-                    <AlertDescription>{error.message}</AlertDescription>
-                    <AlertAction>
-                      <Button
-                        type="button"
-                        variant="outline"
-                        size="sm"
-                        disabled={loading}
-                        onClick={() => {
-                          setError(undefined)
-                          void refresh()
-                        }}
-                      >
-                        刷新构建记录
-                      </Button>
-                    </AlertAction>
-                  </Alert>
-                ) : (
-                  <RegionError
-                    message={error.message}
-                    onRetry={() => void run(error.operation)}
-                  />
-                ))}
-              {!data && loading && (
-                <div role="status" aria-label="正在读取构建记录">
-                  <Skeleton className="h-6 w-full" />
-                </div>
-              )}
-              {latest && needsAttention && (
-                <>
-                  <div
-                    role="status"
-                    className="flex min-w-0 flex-wrap items-center gap-2 text-sm empty:hidden"
-                  >
-                    {latest.message && !showPipeline && (
-                      <span className="min-w-0 flex-1 wrap-anywhere">
-                        {latest.message}
-                      </span>
-                    )}
-                    {failed &&
-                      latest.steps.some(
-                        (step) => step.phase === BUILD_PHASE.DEPLOYING
-                      ) && (
-                        <Button
-                          size="sm"
-                          variant="outline"
-                          nativeButton={false}
-                          render={
-                            <Link
-                              to={`/apps/${app.id}/versions?tab=${VERSION_TAB.HISTORY}`}
-                            />
-                          }
-                        >
-                          查看部署记录
-                        </Button>
-                      )}
-                    {/* 版本发布页在目标行继续，概览页没有版本列表才显示单独入口。 */}
-                    {!children &&
-                      latest.releaseId &&
-                      awaiting &&
-                      !activeRelease && (
-                        <Button
-                          size="sm"
-                          variant="outline"
-                          nativeButton={false}
-                          render={
-                            <Link
-                              to={`/apps/${app.id}/configure/${latest.releaseId}`}
-                            />
-                          }
-                        >
-                          继续配置
-                          <ArrowRightIcon aria-hidden />
-                        </Button>
-                      )}
-                  </div>
-                  {showPipeline && (
-                    <BuildPipeline
-                      key={latest.id}
-                      job={latest}
-                      onDismiss={
-                        !running && !failed
-                          ? () => {
-                              setTracked(undefined)
-                              pipeline.current?.focus({ preventScroll: true })
-                            }
-                          : undefined
-                      }
-                    />
-                  )}
-                </>
-              )}
-            </CardFooter>
+            </>
           )}
-        </Card>
-      </section>
-      {children}
-    </div>
+        </CardFooter>
+      )}
+    </SourceCard>
   )
 }

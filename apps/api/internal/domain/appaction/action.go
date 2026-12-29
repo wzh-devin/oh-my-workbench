@@ -18,27 +18,36 @@ type Effect string
 const Destructive Effect = "destructive"
 
 const (
-	Read            Effect = "read"
-	Sensitive       Effect = "sensitive"
-	Write           Effect = "write"
-	Upload          Effect = "upload"
-	ToolPrefix             = "app_"
-	InstalledPrefix        = "installed_"
-	LoadMode               = "app.load"
-	AwaitingUser           = "awaiting_user"
-	PageSize               = 10
+	Read                 Effect = "read"
+	Sensitive            Effect = "sensitive"
+	Write                Effect = "write"
+	Upload               Effect = "upload"
+	ToolPrefix                  = "app_"
+	InstalledPrefix             = "app."
+	LoadMode                    = "app.load"
+	SandboxInventoryMode        = "sandbox.inventory"
+	AppInspectionMode           = "app.inspect"
+	AppCreationMode             = "app.create"
+	AppCreationTool             = "create_app"
+	AppPublicationMode          = "app.publish"
+	AppPublicationTool          = "publish_app"
+	AppManagementMode           = "app.manage"
+	AppManagementTool           = "manage_app"
+	AwaitingUser                = "awaiting_user"
+	PageSize                    = 10
 )
 
 type App struct {
-	CatalogKey   string                              `json:"catalogKey,omitempty"`
-	Lifetime     func() *workbench_domain.Activation `json:"-"`
-	Instructions string                              `json:"-"`
-	ID           string                              `json:"id"`
-	Name         string                              `json:"name"`
-	Href         string                              `json:"href"`
-	Summary      string                              `json:"summary"`
-	Keywords     string                              `json:"keywords"`
-	Actions      []Action                            `json:"actions"`
+	InstallationID int64                               `json:"-"`
+	CatalogKey     string                              `json:"catalogKey,omitempty"`
+	Lifetime       func() *workbench_domain.Activation `json:"-"`
+	Instructions   string                              `json:"-"`
+	ID             string                              `json:"id"`
+	Name           string                              `json:"name"`
+	Href           string                              `json:"href"`
+	Summary        string                              `json:"summary"`
+	Keywords       string                              `json:"keywords"`
+	Actions        []Action                            `json:"actions"`
 	// Preload lists read modes whose schemas are disclosed where the conversation first references the app,
 	// so a plain question needs no load_app round trip.
 	Preload []string `json:"-"`
@@ -117,14 +126,16 @@ type ActionBinding struct {
 }
 
 type Action struct {
-	Binding     ActionBinding              `json:"-"`
-	AppMode     string                     `json:"appMode"`
-	Title       string                     `json:"title"`
-	ToolName    string                     `json:"-"`
-	Description string                     `json:"-"`
-	Schema      string                     `json:"-"`
-	Effect      Effect                     `json:"-"`
-	Bind        func(string) (Call, error) `json:"-"`
+	// Prepare resolves a stateful operation against the current installation before requesting approval.
+	Prepare     func(context.Context, string) (Call, error) `json:"-"`
+	Binding     ActionBinding                               `json:"-"`
+	AppMode     string                                      `json:"appMode"`
+	Title       string                                      `json:"title"`
+	ToolName    string                                      `json:"-"`
+	Description string                                      `json:"-"`
+	Schema      string                                      `json:"-"`
+	Effect      Effect                                      `json:"-"`
+	Bind        func(string) (Call, error)                  `json:"-"`
 }
 
 // Outcomes are persisted without arguments, credentials or application results.
@@ -227,25 +238,36 @@ func valid(value any, spec map[string]any) bool {
 	return true
 }
 
+// Arguments derives a closed schema and its matching decoder from the same tool input.
+func Arguments[T any]() (string, func(string) (T, map[string]any, error)) {
+	spec := schema(reflect.TypeFor[T]())
+	encoded, err := json.Marshal(spec)
+	if err != nil {
+		panic(err)
+	}
+	return string(encoded), func(raw string) (T, map[string]any, error) {
+		var args T
+		var input map[string]any
+		if len(raw) > 32<<10 || json.Unmarshal([]byte(raw), &args) != nil || json.Unmarshal([]byte(raw), &input) != nil || input == nil || !valid(input, spec) {
+			return args, nil, ErrArguments
+		}
+		return args, input, nil
+	}
+}
+
 // Define binds the typed application handler to one immutable mode and a redacted approval preview.
 func Define[T any](appMode, title, description string, effect Effect, run func(context.Context, Actor, T) (Result, error)) Action {
 	if run == nil {
 		panic("missing application handler: " + appMode)
 	}
-	typ := reflect.TypeFor[T]()
-	spec := schema(typ)
-	encoded, err := json.Marshal(spec)
-	if err != nil {
-		panic(err)
-	}
-	fields := reflect.VisibleFields(typ)
+	encoded, decode := Arguments[T]()
+	fields := reflect.VisibleFields(reflect.TypeFor[T]())
 	return Action{
-		AppMode: appMode, ToolName: ToolPrefix + strings.ReplaceAll(appMode, ".", "_"), Title: title, Description: description, Effect: effect, Schema: string(encoded),
+		AppMode: appMode, ToolName: ToolPrefix + strings.ReplaceAll(appMode, ".", "_"), Title: title, Description: description, Effect: effect, Schema: encoded,
 		Bind: func(raw string) (Call, error) {
-			var args T
-			var input map[string]any
-			if len(raw) > 32<<10 || json.Unmarshal([]byte(raw), &args) != nil || json.Unmarshal([]byte(raw), &input) != nil || input == nil || !valid(input, spec) {
-				return Call{}, ErrArguments
+			args, input, err := decode(raw)
+			if err != nil {
+				return Call{}, err
 			}
 			call := Call{Execute: func(ctx context.Context, actor Actor) (Result, error) { return run(ctx, actor, args) }}
 			if effect != Read {

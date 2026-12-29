@@ -4,6 +4,7 @@ import {
   runtimeLogsSchema,
   monitorSchema,
   marketSchema,
+  navigationSchema,
   catalogSchema,
   installationSchema,
 } from "../model/types"
@@ -11,7 +12,6 @@ import type {
   BuildDraft,
   ContainerSource,
   AppMonitor,
-  AppProject,
   ConfigInput,
   DeployDraft,
   Deployment,
@@ -147,6 +147,9 @@ export const subAppsApi = {
       method: "POST",
       body: target,
     }),
+  /** Read the active pages of My Apps regardless of release source. */
+  navigation: async (signal: AbortSignal) =>
+    navigationSchema.parse(await request<unknown>("/navigation", { signal })),
   /** Read the complete catalog, including disabled entries. */
   market: async (signal: AbortSignal) =>
     marketSchema.parse(await request<unknown>("/market", { signal })),
@@ -172,58 +175,8 @@ export const subAppsApi = {
   },
 
   /** 新建应用，子域名创建后不可修改。 */
-  create: (input: {
-    slug: string
-    name: string
-    summary: string
-    template?: string
-    workspaceId?: string
-  }) => request<SubAppDetail>("", { method: "POST", body: input }),
-
-  /** Save the reviewed source and profile separately from production configuration. */
-  saveProject: (id: string, version: number, project: AppProject) =>
-    request<{ ok: true }>(`/${id}/project`, {
-      method: "POST",
-      body: { version, project },
-    }),
-
-  /** Decode complete NDJSON frames, including when a UTF-8 sequence crosses a network chunk. */
-  build: async (
-    id: string,
-    version: number,
-    releaseVersion: string,
-    signal: AbortSignal,
-    log: (text: string) => void
-  ): Promise<Release> => {
-    const res = await fetch(`/api/sub-apps/${id}/build`, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ version, releaseVersion }),
-      signal,
-    })
-    if (!res.ok || !res.body) throw new Error("构建请求失败，请重试")
-    const reader = res.body.pipeThrough(new TextDecoderStream()).getReader()
-    let pending = ""
-    try {
-      for (;;) {
-        const { done, value } = await reader.read()
-        if (done) throw new Error("构建连接中断，请在版本控制中核对结果")
-        const lines = (pending + value).split("\n")
-        pending = lines.pop()!
-        for (const line of lines) {
-          const frame = JSON.parse(line)
-          if (frame.type === "error") throw new Error(frame.data)
-          if (frame.type === "release" && frame.release?.id)
-            return frame.release
-          if (typeof frame.data !== "string")
-            throw new Error("无法读取构建日志")
-          log(frame.type === "step" ? `\n› ${frame.data}` : frame.data)
-        }
-      }
-    } finally {
-      reader.releaseLock()
-    }
-  },
+  create: (input: { slug: string; name: string; summary: string }) =>
+    request<SubAppDetail>("", { method: "POST", body: input }),
 
   get: (id: string, signal?: AbortSignal) =>
     request<SubAppDetail>(`/${id}`, { signal }),

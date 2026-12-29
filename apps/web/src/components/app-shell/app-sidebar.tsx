@@ -1,7 +1,8 @@
 "use client"
 
 import { useTaskCapabilities } from "@/features/workbench/model/tasks"
-import { saveSidebarAppOrder, useMarket } from "@/features/subapps/model/market"
+import { saveSidebarAppOrder } from "@/features/subapps/model/navigation"
+import { useMarket } from "@/features/subapps/model/market"
 import { useState, type ReactNode } from "react"
 
 import {

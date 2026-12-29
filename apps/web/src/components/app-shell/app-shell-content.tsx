@@ -3,7 +3,7 @@
 import { useViewMotion } from "@workbench/ui/use-view-motion"
 import { type ReactNode } from "react"
 import { AppIcon } from "@/features/subapps/components/app-icon"
-import { useSidebarApps } from "@/features/subapps/model/market"
+import { useSidebarApps } from "@/features/subapps/model/navigation"
 
 import { useLocation, useMatch } from "react-router"
 import { AGENT_SETTINGS_ITEMS } from "@/features/agent/settings"

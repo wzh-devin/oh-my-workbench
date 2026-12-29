@@ -1,6 +1,6 @@
 import { useViewMotion } from "@workbench/ui/use-view-motion"
-import { useLayoutEffect, useMemo, useRef } from "react"
-import { WORKSPACE_TOOL_NAME } from "@workbench/agent-tools/enums"
+import { useEffect, useLayoutEffect, useMemo, useRef } from "react"
+import { APP_TOOL, WORKSPACE_TOOL_NAME } from "@workbench/agent-tools/enums"
 import {
   FilePenLineIcon,
   FileSpreadsheetIcon,
@@ -130,8 +130,17 @@ export function AgentConversation({
   onOpenDocument: () => void
   compact?: boolean
 }) {
-  const { active, apps, mentionApps, dispatch, live, resolvedWorkspaceId } =
-    useAgentWorkspace()
+  const {
+    active,
+    apps,
+    appsLoading,
+    appsError,
+    retryApps,
+    mentionApps,
+    dispatch,
+    live,
+    resolvedWorkspaceId,
+  } = useAgentWorkspace()
   // 操作标识随工具回执持久化，显示名始终取当前应用目录（含已安装的技能与 MCP）。
   const appLabels = useMemo(() => {
     const labels = new Map<string, string>()
@@ -225,6 +234,30 @@ export function AgentConversation({
       filePaths: paths,
     }
   }, [active?.saved, messages, appLabels])
+  // Agent deployments can add operations while chat stays open. Retry once per reply to avoid polling a removed app.
+  const refreshedReply = useRef<string | undefined>(undefined)
+  const latestReply = messages.at(-1)?.id
+  const missingLabel =
+    latestReply &&
+    timelinesByMessageId
+      .get(latestReply)
+      ?.processItems.some(
+        (item) =>
+          item.kind === "tool" &&
+          item.tool.appMode?.startsWith(APP_TOOL.INSTALLED_PREFIX) &&
+          !appLabels.has(item.tool.appMode)
+      )
+  useEffect(() => {
+    if (
+      !missingLabel ||
+      appsLoading ||
+      appsError ||
+      refreshedReply.current === latestReply
+    )
+      return
+    refreshedReply.current = latestReply
+    retryApps()
+  }, [latestReply, missingLabel, appsLoading, appsError, retryApps])
   const activeRunId = isLiveSession ? live.activeRun?.id : undefined
   const executionIndex = activeRunId
     ? live.messages.findIndex(

@@ -12,7 +12,6 @@ import { toast } from "sonner"
 import {
   CheckIcon,
   ChevronsUpDownIcon,
-  CodeXmlIcon,
   ExternalLinkIcon,
   HistoryIcon,
   PackageIcon,
@@ -264,8 +263,6 @@ export function AppDetailLayout() {
     ? { app, reload, pickRelease, versionTab }
     : null
 
-  const editable = !!app && !app.catalogReleaseId && !app.system
-  const showWorkspace = editable && !app.buildSource
   const links = [
     {
       id: "overview",
@@ -279,16 +276,6 @@ export function AppDetailLayout() {
       icon: <TerminalIcon aria-hidden="true" />,
       href: base + "/events",
     },
-    ...(showWorkspace
-      ? [
-          {
-            id: "development",
-            label: "开发构建",
-            icon: <CodeXmlIcon aria-hidden="true" />,
-            href: base + "/development",
-          },
-        ]
-      : []),
     {
       id: VERSION_TAB.RELEASES,
       label: "版本发布",

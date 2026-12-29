@@ -81,7 +81,7 @@ import {
 } from "../model/types"
 import { useResource } from "../model/use-resource"
 import { RegionError } from "./region-error"
-import { AppIcon } from "./app-icon"
+import { AppIcon, AppSummaryHelp } from "./app-icon"
 import {
   APP_GRID_ROW_CLASS,
   HealthCell,
@@ -245,12 +245,15 @@ function createColumns({
             <AppIcon app={row.original} />
           </IconTile>
           <div className="flex min-w-0 flex-col gap-0.5">
-            <Link
-              to={"/apps/" + row.original.id}
-              className="truncate text-left font-medium text-foreground transition-colors hover:underline"
-            >
-              {row.original.name}
-            </Link>
+            <div className="flex min-w-0 items-center gap-1">
+              <Link
+                to={"/apps/" + row.original.id}
+                className="truncate text-left font-medium text-foreground transition-colors hover:underline"
+              >
+                {row.original.name}
+              </Link>
+              <AppSummaryHelp app={row.original} />
+            </div>
             <span className="truncate text-xs text-muted-foreground">
               {domain ? `${row.original.slug}.${domain}` : row.original.slug}
             </span>
@@ -623,6 +626,7 @@ export function DeploymentsView({
                                     {app.name}
                                   </Link>
                                 </CardTitle>
+                                <AppSummaryHelp app={app} />
                                 <AppStatusBadge status={app.status} />
                               </div>
                               <CardDescription
@@ -653,11 +657,6 @@ export function DeploymentsView({
                         </CardHeader>
 
                         <CardContent className="grid min-w-0 gap-4">
-                          {app.summary && (
-                            <p className="line-clamp-2 text-sm text-muted-foreground">
-                              {app.summary}
-                            </p>
-                          )}
                           <div className="grid min-w-0 gap-1.5">
                             <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-muted-foreground tabular-nums">
                               <span className="inline-flex items-center gap-1.5">
@@ -867,10 +866,11 @@ function DeploymentInspectorBody({
             <div className="flex min-w-0 flex-col gap-1">
               <div className="flex flex-wrap items-center gap-2">
                 <SheetTitle>{app.name}</SheetTitle>
+                <AppSummaryHelp app={app} />
                 <AppStatusBadge status={app.status} />
               </div>
               <SheetDescription>
-                {app.statusDetail || app.summary?.trim() || hostLabel}
+                {app.statusDetail || hostLabel}
               </SheetDescription>
             </div>
           </div>

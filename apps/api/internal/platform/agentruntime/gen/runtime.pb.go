@@ -705,7 +705,7 @@ func (x *AppTool) GetReadOnly() bool {
 	return false
 }
 
-// Built-in workbench apps referenced in this conversation, never sent verbatim to the model.
+// Workbench apps referenced in this conversation, never sent verbatim to the model.
 type AppManifest struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	AppId         string                 `protobuf:"bytes,1,opt,name=app_id,json=appId,proto3" json:"app_id,omitempty"`
@@ -1329,8 +1329,21 @@ type ExecuteRunRequest struct {
 	HistoryTruncated bool                 `protobuf:"varint,15,opt,name=history_truncated,json=historyTruncated,proto3" json:"history_truncated,omitempty"`
 	Skills           []*SkillManifest     `protobuf:"bytes,16,rep,name=skills,proto3" json:"skills,omitempty"`
 	McpServers       []*McpServerManifest `protobuf:"bytes,17,rep,name=mcp_servers,json=mcpServers,proto3" json:"mcp_servers,omitempty"`
-	unknownFields    protoimpl.UnknownFields
-	sizeCache        protoimpl.SizeCache
+	// Discovery only. Only apps in the separate apps field can be loaded or called.
+	AppDirectory []*AppDirectoryEntry `protobuf:"bytes,18,rep,name=app_directory,json=appDirectory,proto3" json:"app_directory,omitempty"`
+	// Current platform observations for structured app references, separate from action grants.
+	AppStatusJson string `protobuf:"bytes,19,opt,name=app_status_json,json=appStatusJson,proto3" json:"app_status_json,omitempty"`
+	// Read app-center diagnostics independently of business operations and workspace leases.
+	AppInspection *AppTool `protobuf:"bytes,20,opt,name=app_inspection,json=appInspection,proto3" json:"app_inspection,omitempty"`
+	// Mutations of scoped installations. Only supplied in execution mode.
+	AppManagement *AppTool `protobuf:"bytes,21,opt,name=app_management,json=appManagement,proto3" json:"app_management,omitempty"`
+	// Creation is scoped to the active workspace and needs no prior installation.
+	AppCreation *AppTool `protobuf:"bytes,22,opt,name=app_creation,json=appCreation,proto3" json:"app_creation,omitempty"`
+	// Management becomes available only after publication when the session has no references.
+	AwaitAppPublication bool     `protobuf:"varint,23,opt,name=await_app_publication,json=awaitAppPublication,proto3" json:"await_app_publication,omitempty"`
+	AppPublication      *AppTool `protobuf:"bytes,24,opt,name=app_publication,json=appPublication,proto3" json:"app_publication,omitempty"`
+	unknownFields       protoimpl.UnknownFields
+	sizeCache           protoimpl.SizeCache
 }
 
 func (x *ExecuteRunRequest) Reset() {
@@ -1478,6 +1491,55 @@ func (x *ExecuteRunRequest) GetSkills() []*SkillManifest {
 func (x *ExecuteRunRequest) GetMcpServers() []*McpServerManifest {
 	if x != nil {
 		return x.McpServers
+	}
+	return nil
+}
+
+func (x *ExecuteRunRequest) GetAppDirectory() []*AppDirectoryEntry {
+	if x != nil {
+		return x.AppDirectory
+	}
+	return nil
+}
+
+func (x *ExecuteRunRequest) GetAppStatusJson() string {
+	if x != nil {
+		return x.AppStatusJson
+	}
+	return ""
+}
+
+func (x *ExecuteRunRequest) GetAppInspection() *AppTool {
+	if x != nil {
+		return x.AppInspection
+	}
+	return nil
+}
+
+func (x *ExecuteRunRequest) GetAppManagement() *AppTool {
+	if x != nil {
+		return x.AppManagement
+	}
+	return nil
+}
+
+func (x *ExecuteRunRequest) GetAppCreation() *AppTool {
+	if x != nil {
+		return x.AppCreation
+	}
+	return nil
+}
+
+func (x *ExecuteRunRequest) GetAwaitAppPublication() bool {
+	if x != nil {
+		return x.AwaitAppPublication
+	}
+	return false
+}
+
+func (x *ExecuteRunRequest) GetAppPublication() *AppTool {
+	if x != nil {
+		return x.AppPublication
 	}
 	return nil
 }
@@ -2505,8 +2567,10 @@ type WorkspaceBinding struct {
 	StorageToken   string                 `protobuf:"bytes,4,opt,name=storage_token,json=storageToken,proto3" json:"storage_token,omitempty"`
 	SandboxBaseUrl string                 `protobuf:"bytes,5,opt,name=sandbox_base_url,json=sandboxBaseUrl,proto3" json:"sandbox_base_url,omitempty"`
 	SandboxToken   string                 `protobuf:"bytes,6,opt,name=sandbox_token,json=sandboxToken,proto3" json:"sandbox_token,omitempty"`
-	unknownFields  protoimpl.UnknownFields
-	sizeCache      protoimpl.SizeCache
+	// Read the saved package inventory without acquiring a sandbox lease.
+	SandboxInventory *AppTool `protobuf:"bytes,7,opt,name=sandbox_inventory,json=sandboxInventory,proto3" json:"sandbox_inventory,omitempty"`
+	unknownFields    protoimpl.UnknownFields
+	sizeCache        protoimpl.SizeCache
 }
 
 func (x *WorkspaceBinding) Reset() {
@@ -2579,6 +2643,13 @@ func (x *WorkspaceBinding) GetSandboxToken() string {
 		return x.SandboxToken
 	}
 	return ""
+}
+
+func (x *WorkspaceBinding) GetSandboxInventory() *AppTool {
+	if x != nil {
+		return x.SandboxInventory
+	}
+	return nil
 }
 
 type RunToolStart struct {
@@ -3123,6 +3194,67 @@ func (x *TraceSpanEvent) GetToolSchemasJson() []byte {
 	return nil
 }
 
+// Granted operations in this run's mode, without schemas or installation prefixes.
+type AppDirectoryEntry struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	AppId         string                 `protobuf:"bytes,1,opt,name=app_id,json=appId,proto3" json:"app_id,omitempty"`
+	Name          string                 `protobuf:"bytes,2,opt,name=name,proto3" json:"name,omitempty"`
+	Operations    []string               `protobuf:"bytes,3,rep,name=operations,proto3" json:"operations,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *AppDirectoryEntry) Reset() {
+	*x = AppDirectoryEntry{}
+	mi := &file_runtime_proto_msgTypes[40]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *AppDirectoryEntry) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*AppDirectoryEntry) ProtoMessage() {}
+
+func (x *AppDirectoryEntry) ProtoReflect() protoreflect.Message {
+	mi := &file_runtime_proto_msgTypes[40]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use AppDirectoryEntry.ProtoReflect.Descriptor instead.
+func (*AppDirectoryEntry) Descriptor() ([]byte, []int) {
+	return file_runtime_proto_rawDescGZIP(), []int{40}
+}
+
+func (x *AppDirectoryEntry) GetAppId() string {
+	if x != nil {
+		return x.AppId
+	}
+	return ""
+}
+
+func (x *AppDirectoryEntry) GetName() string {
+	if x != nil {
+		return x.Name
+	}
+	return ""
+}
+
+func (x *AppDirectoryEntry) GetOperations() []string {
+	if x != nil {
+		return x.Operations
+	}
+	return nil
+}
+
 var File_runtime_proto protoreflect.FileDescriptor
 
 const file_runtime_proto_rawDesc = "" +
@@ -3231,7 +3363,8 @@ const file_runtime_proto_rawDesc = "" +
 	"request_id\x18\x01 \x01(\tR\trequestId\x12\x19\n" +
 	"\bbase_url\x18\x02 \x01(\tR\abaseUrl\x12\x14\n" +
 	"\x05token\x18\x03 \x01(\tR\x05token\x12\x14\n" +
-	"\x05error\x18\x04 \x01(\tR\x05error\"\xcf\x06\n" +
+	"\x05error\x18\x04 \x01(\tR\x05error\"\x85\n" +
+	"\n" +
 	"\x11ExecuteRunRequest\x12\x15\n" +
 	"\x06run_id\x18\x01 \x01(\tR\x05runId\x12\x1d\n" +
 	"\n" +
@@ -3255,7 +3388,14 @@ const file_runtime_proto_rawDesc = "" +
 	"\x11history_truncated\x18\x0f \x01(\bR\x10historyTruncated\x129\n" +
 	"\x06skills\x18\x10 \x03(\v2!.workbench.agent.v1.SkillManifestR\x06skills\x12F\n" +
 	"\vmcp_servers\x18\x11 \x03(\v2%.workbench.agent.v1.McpServerManifestR\n" +
-	"mcpServers\"i\n" +
+	"mcpServers\x12J\n" +
+	"\rapp_directory\x18\x12 \x03(\v2%.workbench.agent.v1.AppDirectoryEntryR\fappDirectory\x12&\n" +
+	"\x0fapp_status_json\x18\x13 \x01(\tR\rappStatusJson\x12B\n" +
+	"\x0eapp_inspection\x18\x14 \x01(\v2\x1b.workbench.agent.v1.AppToolR\rappInspection\x12B\n" +
+	"\x0eapp_management\x18\x15 \x01(\v2\x1b.workbench.agent.v1.AppToolR\rappManagement\x12>\n" +
+	"\fapp_creation\x18\x16 \x01(\v2\x1b.workbench.agent.v1.AppToolR\vappCreation\x122\n" +
+	"\x15await_app_publication\x18\x17 \x01(\bR\x13awaitAppPublication\x12D\n" +
+	"\x0fapp_publication\x18\x18 \x01(\v2\x1b.workbench.agent.v1.AppToolR\x0eappPublication\"i\n" +
 	"\x11ContextCheckpoint\x12\x1f\n" +
 	"\vsummary_seq\x18\x01 \x01(\x03R\n" +
 	"summarySeq\x12\x18\n" +
@@ -3333,14 +3473,15 @@ const file_runtime_proto_rawDesc = "" +
 	"\x10CancelRunRequest\x12\x15\n" +
 	"\x06run_id\x18\x01 \x01(\tR\x05runId\"/\n" +
 	"\x11CancelRunResponse\x12\x1a\n" +
-	"\baccepted\x18\x01 \x01(\bR\baccepted\"\xee\x01\n" +
+	"\baccepted\x18\x01 \x01(\bR\baccepted\"\xb8\x02\n" +
 	"\x10WorkspaceBinding\x12!\n" +
 	"\fworkspace_id\x18\x01 \x01(\tR\vworkspaceId\x12\x19\n" +
 	"\broot_key\x18\x02 \x01(\tR\arootKey\x12(\n" +
 	"\x10storage_base_url\x18\x03 \x01(\tR\x0estorageBaseUrl\x12#\n" +
 	"\rstorage_token\x18\x04 \x01(\tR\fstorageToken\x12(\n" +
 	"\x10sandbox_base_url\x18\x05 \x01(\tR\x0esandboxBaseUrl\x12#\n" +
-	"\rsandbox_token\x18\x06 \x01(\tR\fsandboxToken\"\x88\x01\n" +
+	"\rsandbox_token\x18\x06 \x01(\tR\fsandboxToken\x12H\n" +
+	"\x11sandbox_inventory\x18\a \x01(\v2\x1b.workbench.agent.v1.AppToolR\x10sandboxInventory\"\x88\x01\n" +
 	"\fRunToolStart\x12 \n" +
 	"\ftool_call_id\x18\x01 \x01(\tR\n" +
 	"toolCallId\x12\x1b\n" +
@@ -3393,7 +3534,13 @@ const file_runtime_proto_rawDesc = "" +
 	"attrs_json\x18\r \x01(\fR\tattrsJson\x12!\n" +
 	"\fpayload_json\x18\x0e \x01(\fR\vpayloadJson\x12,\n" +
 	"\x12system_prompt_json\x18\x0f \x01(\fR\x10systemPromptJson\x12*\n" +
-	"\x11tool_schemas_json\x18\x10 \x01(\fR\x0ftoolSchemasJson2\xe2\x02\n" +
+	"\x11tool_schemas_json\x18\x10 \x01(\fR\x0ftoolSchemasJson\"^\n" +
+	"\x11AppDirectoryEntry\x12\x15\n" +
+	"\x06app_id\x18\x01 \x01(\tR\x05appId\x12\x12\n" +
+	"\x04name\x18\x02 \x01(\tR\x04name\x12\x1e\n" +
+	"\n" +
+	"operations\x18\x03 \x03(\tR\n" +
+	"operations2\xe2\x02\n" +
 	"\fModelRuntime\x12O\n" +
 	"\x06Health\x12!.workbench.agent.v1.HealthRequest\x1a\".workbench.agent.v1.HealthResponse\x12W\n" +
 	"\n" +
@@ -3419,7 +3566,7 @@ func file_runtime_proto_rawDescGZIP() []byte {
 	return file_runtime_proto_rawDescData
 }
 
-var file_runtime_proto_msgTypes = make([]protoimpl.MessageInfo, 40)
+var file_runtime_proto_msgTypes = make([]protoimpl.MessageInfo, 41)
 var file_runtime_proto_goTypes = []any{
 	(*HealthRequest)(nil),        // 0: workbench.agent.v1.HealthRequest
 	(*HealthResponse)(nil),       // 1: workbench.agent.v1.HealthResponse
@@ -3461,6 +3608,7 @@ var file_runtime_proto_goTypes = []any{
 	(*ToolApprovalRequest)(nil),  // 37: workbench.agent.v1.ToolApprovalRequest
 	(*ToolApprovalDecision)(nil), // 38: workbench.agent.v1.ToolApprovalDecision
 	(*TraceSpanEvent)(nil),       // 39: workbench.agent.v1.TraceSpanEvent
+	(*AppDirectoryEntry)(nil),    // 40: workbench.agent.v1.AppDirectoryEntry
 }
 var file_runtime_proto_depIdxs = []int32{
 	2,  // 0: workbench.agent.v1.ModelSnapshot.provider:type_name -> workbench.agent.v1.ProviderSnapshot
@@ -3479,42 +3627,48 @@ var file_runtime_proto_depIdxs = []int32{
 	19, // 13: workbench.agent.v1.ExecuteRunRequest.checkpoint:type_name -> workbench.agent.v1.ContextCheckpoint
 	11, // 14: workbench.agent.v1.ExecuteRunRequest.skills:type_name -> workbench.agent.v1.SkillManifest
 	13, // 15: workbench.agent.v1.ExecuteRunRequest.mcp_servers:type_name -> workbench.agent.v1.McpServerManifest
-	21, // 16: workbench.agent.v1.ContextMessage.parts:type_name -> workbench.agent.v1.ContextPart
-	23, // 17: workbench.agent.v1.RuntimeEvent.started:type_name -> workbench.agent.v1.RunStarted
-	24, // 18: workbench.agent.v1.RuntimeEvent.text_delta:type_name -> workbench.agent.v1.RunTextDelta
-	25, // 19: workbench.agent.v1.RuntimeEvent.message_end:type_name -> workbench.agent.v1.RunMessageEnd
-	26, // 20: workbench.agent.v1.RuntimeEvent.usage:type_name -> workbench.agent.v1.RunUsage
-	27, // 21: workbench.agent.v1.RuntimeEvent.completed:type_name -> workbench.agent.v1.RunCompleted
-	28, // 22: workbench.agent.v1.RuntimeEvent.failed:type_name -> workbench.agent.v1.RunFailed
-	29, // 23: workbench.agent.v1.RuntimeEvent.cancelled:type_name -> workbench.agent.v1.RunCancelled
-	33, // 24: workbench.agent.v1.RuntimeEvent.tool_start:type_name -> workbench.agent.v1.RunToolStart
-	35, // 25: workbench.agent.v1.RuntimeEvent.tool_update:type_name -> workbench.agent.v1.RunToolUpdate
-	36, // 26: workbench.agent.v1.RuntimeEvent.tool_end:type_name -> workbench.agent.v1.RunToolEnd
-	16, // 27: workbench.agent.v1.RuntimeEvent.sandbox_lease_request:type_name -> workbench.agent.v1.SandboxLeaseRequest
-	37, // 28: workbench.agent.v1.RuntimeEvent.tool_approval_request:type_name -> workbench.agent.v1.ToolApprovalRequest
-	34, // 29: workbench.agent.v1.RuntimeEvent.plan_step_update:type_name -> workbench.agent.v1.RunPlanStepUpdate
-	14, // 30: workbench.agent.v1.RuntimeEvent.app_tool_request:type_name -> workbench.agent.v1.AppToolRequest
-	19, // 31: workbench.agent.v1.RuntimeEvent.checkpoint:type_name -> workbench.agent.v1.ContextCheckpoint
-	39, // 32: workbench.agent.v1.RuntimeEvent.trace_span:type_name -> workbench.agent.v1.TraceSpanEvent
-	0,  // 33: workbench.agent.v1.ModelRuntime.Health:input_type -> workbench.agent.v1.HealthRequest
-	2,  // 34: workbench.agent.v1.ModelRuntime.ListModels:input_type -> workbench.agent.v1.ProviderSnapshot
-	2,  // 35: workbench.agent.v1.ModelRuntime.TestProvider:input_type -> workbench.agent.v1.ProviderSnapshot
-	3,  // 36: workbench.agent.v1.ModelRuntime.TestModel:input_type -> workbench.agent.v1.ModelSnapshot
-	8,  // 37: workbench.agent.v1.RunRuntime.ExecuteRun:input_type -> workbench.agent.v1.RunClientMessage
-	8,  // 38: workbench.agent.v1.RunRuntime.ExecutePlan:input_type -> workbench.agent.v1.RunClientMessage
-	30, // 39: workbench.agent.v1.RunRuntime.CancelRun:input_type -> workbench.agent.v1.CancelRunRequest
-	1,  // 40: workbench.agent.v1.ModelRuntime.Health:output_type -> workbench.agent.v1.HealthResponse
-	5,  // 41: workbench.agent.v1.ModelRuntime.ListModels:output_type -> workbench.agent.v1.CatalogResponse
-	7,  // 42: workbench.agent.v1.ModelRuntime.TestProvider:output_type -> workbench.agent.v1.TestResponse
-	7,  // 43: workbench.agent.v1.ModelRuntime.TestModel:output_type -> workbench.agent.v1.TestResponse
-	22, // 44: workbench.agent.v1.RunRuntime.ExecuteRun:output_type -> workbench.agent.v1.RuntimeEvent
-	22, // 45: workbench.agent.v1.RunRuntime.ExecutePlan:output_type -> workbench.agent.v1.RuntimeEvent
-	31, // 46: workbench.agent.v1.RunRuntime.CancelRun:output_type -> workbench.agent.v1.CancelRunResponse
-	40, // [40:47] is the sub-list for method output_type
-	33, // [33:40] is the sub-list for method input_type
-	33, // [33:33] is the sub-list for extension type_name
-	33, // [33:33] is the sub-list for extension extendee
-	0,  // [0:33] is the sub-list for field type_name
+	40, // 16: workbench.agent.v1.ExecuteRunRequest.app_directory:type_name -> workbench.agent.v1.AppDirectoryEntry
+	9,  // 17: workbench.agent.v1.ExecuteRunRequest.app_inspection:type_name -> workbench.agent.v1.AppTool
+	9,  // 18: workbench.agent.v1.ExecuteRunRequest.app_management:type_name -> workbench.agent.v1.AppTool
+	9,  // 19: workbench.agent.v1.ExecuteRunRequest.app_creation:type_name -> workbench.agent.v1.AppTool
+	9,  // 20: workbench.agent.v1.ExecuteRunRequest.app_publication:type_name -> workbench.agent.v1.AppTool
+	21, // 21: workbench.agent.v1.ContextMessage.parts:type_name -> workbench.agent.v1.ContextPart
+	23, // 22: workbench.agent.v1.RuntimeEvent.started:type_name -> workbench.agent.v1.RunStarted
+	24, // 23: workbench.agent.v1.RuntimeEvent.text_delta:type_name -> workbench.agent.v1.RunTextDelta
+	25, // 24: workbench.agent.v1.RuntimeEvent.message_end:type_name -> workbench.agent.v1.RunMessageEnd
+	26, // 25: workbench.agent.v1.RuntimeEvent.usage:type_name -> workbench.agent.v1.RunUsage
+	27, // 26: workbench.agent.v1.RuntimeEvent.completed:type_name -> workbench.agent.v1.RunCompleted
+	28, // 27: workbench.agent.v1.RuntimeEvent.failed:type_name -> workbench.agent.v1.RunFailed
+	29, // 28: workbench.agent.v1.RuntimeEvent.cancelled:type_name -> workbench.agent.v1.RunCancelled
+	33, // 29: workbench.agent.v1.RuntimeEvent.tool_start:type_name -> workbench.agent.v1.RunToolStart
+	35, // 30: workbench.agent.v1.RuntimeEvent.tool_update:type_name -> workbench.agent.v1.RunToolUpdate
+	36, // 31: workbench.agent.v1.RuntimeEvent.tool_end:type_name -> workbench.agent.v1.RunToolEnd
+	16, // 32: workbench.agent.v1.RuntimeEvent.sandbox_lease_request:type_name -> workbench.agent.v1.SandboxLeaseRequest
+	37, // 33: workbench.agent.v1.RuntimeEvent.tool_approval_request:type_name -> workbench.agent.v1.ToolApprovalRequest
+	34, // 34: workbench.agent.v1.RuntimeEvent.plan_step_update:type_name -> workbench.agent.v1.RunPlanStepUpdate
+	14, // 35: workbench.agent.v1.RuntimeEvent.app_tool_request:type_name -> workbench.agent.v1.AppToolRequest
+	19, // 36: workbench.agent.v1.RuntimeEvent.checkpoint:type_name -> workbench.agent.v1.ContextCheckpoint
+	39, // 37: workbench.agent.v1.RuntimeEvent.trace_span:type_name -> workbench.agent.v1.TraceSpanEvent
+	9,  // 38: workbench.agent.v1.WorkspaceBinding.sandbox_inventory:type_name -> workbench.agent.v1.AppTool
+	0,  // 39: workbench.agent.v1.ModelRuntime.Health:input_type -> workbench.agent.v1.HealthRequest
+	2,  // 40: workbench.agent.v1.ModelRuntime.ListModels:input_type -> workbench.agent.v1.ProviderSnapshot
+	2,  // 41: workbench.agent.v1.ModelRuntime.TestProvider:input_type -> workbench.agent.v1.ProviderSnapshot
+	3,  // 42: workbench.agent.v1.ModelRuntime.TestModel:input_type -> workbench.agent.v1.ModelSnapshot
+	8,  // 43: workbench.agent.v1.RunRuntime.ExecuteRun:input_type -> workbench.agent.v1.RunClientMessage
+	8,  // 44: workbench.agent.v1.RunRuntime.ExecutePlan:input_type -> workbench.agent.v1.RunClientMessage
+	30, // 45: workbench.agent.v1.RunRuntime.CancelRun:input_type -> workbench.agent.v1.CancelRunRequest
+	1,  // 46: workbench.agent.v1.ModelRuntime.Health:output_type -> workbench.agent.v1.HealthResponse
+	5,  // 47: workbench.agent.v1.ModelRuntime.ListModels:output_type -> workbench.agent.v1.CatalogResponse
+	7,  // 48: workbench.agent.v1.ModelRuntime.TestProvider:output_type -> workbench.agent.v1.TestResponse
+	7,  // 49: workbench.agent.v1.ModelRuntime.TestModel:output_type -> workbench.agent.v1.TestResponse
+	22, // 50: workbench.agent.v1.RunRuntime.ExecuteRun:output_type -> workbench.agent.v1.RuntimeEvent
+	22, // 51: workbench.agent.v1.RunRuntime.ExecutePlan:output_type -> workbench.agent.v1.RuntimeEvent
+	31, // 52: workbench.agent.v1.RunRuntime.CancelRun:output_type -> workbench.agent.v1.CancelRunResponse
+	46, // [46:53] is the sub-list for method output_type
+	39, // [39:46] is the sub-list for method input_type
+	39, // [39:39] is the sub-list for extension type_name
+	39, // [39:39] is the sub-list for extension extendee
+	0,  // [0:39] is the sub-list for field type_name
 }
 
 func init() { file_runtime_proto_init() }
@@ -3552,7 +3706,7 @@ func file_runtime_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_runtime_proto_rawDesc), len(file_runtime_proto_rawDesc)),
 			NumEnums:      0,
-			NumMessages:   40,
+			NumMessages:   41,
 			NumExtensions: 0,
 			NumServices:   2,
 		},

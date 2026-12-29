@@ -35,16 +35,14 @@ type AgentModelProviderRepository struct {
 	*Store
 }
 
-const openRouterCatalogKey = "agent:catalog:openrouter:public:v1"
-
-// OpenRouterCatalog 读取公开目录，缓存未命中时返回 nil。
-func (r *AgentModelProviderRepository) OpenRouterCatalog(ctx context.Context) ([]agent_dto.CatalogModel, error) {
+// CachedCatalog 按目录范围读取已校验的模型元数据，未命中时返回 nil。
+func (r *AgentModelProviderRepository) CachedCatalog(ctx context.Context, key string) ([]agent_dto.CatalogModel, error) {
 	if r.rdb == nil {
 		return nil, nil
 	}
 	ctx, cancel := context.WithTimeout(ctx, 250*time.Millisecond)
 	defer cancel()
-	data, err := r.rdb.Get(ctx, openRouterCatalogKey).Bytes()
+	data, err := r.rdb.Get(ctx, key).Bytes()
 	if errors.Is(err, redis.Nil) {
 		return nil, nil
 	}
@@ -58,8 +56,8 @@ func (r *AgentModelProviderRepository) OpenRouterCatalog(ctx context.Context) ([
 	return models, nil
 }
 
-// CacheOpenRouterCatalog 仅保存匿名模型元数据，不缓存服务商连接或工作区的开关。
-func (r *AgentModelProviderRepository) CacheOpenRouterCatalog(ctx context.Context, models []agent_dto.CatalogModel) error {
+// CacheCatalog 只保存上游模型元数据，连接凭据与工作区开关不进入缓存。
+func (r *AgentModelProviderRepository) CacheCatalog(ctx context.Context, key string, models []agent_dto.CatalogModel) error {
 	if r.rdb == nil {
 		return nil
 	}
@@ -69,7 +67,17 @@ func (r *AgentModelProviderRepository) CacheOpenRouterCatalog(ctx context.Contex
 	}
 	ctx, cancel := context.WithTimeout(ctx, 250*time.Millisecond)
 	defer cancel()
-	return r.rdb.Set(ctx, openRouterCatalogKey, data, time.Hour).Err()
+	return r.rdb.Set(ctx, key, data, time.Hour).Err()
+}
+
+// AdoptCatalog 将草稿目录及剩余有效期复制到已提交连接，不覆盖并发获取的新目录。
+func (r *AgentModelProviderRepository) AdoptCatalog(ctx context.Context, draftKey, savedKey string) error {
+	if r.rdb == nil {
+		return nil
+	}
+	ctx, cancel := context.WithTimeout(ctx, 250*time.Millisecond)
+	defer cancel()
+	return r.rdb.Copy(ctx, draftKey, savedKey, r.rdb.Options().DB, false).Err()
 }
 
 func (AgentModelProvider) TableName() string { return "omw_agent_model_provider" }

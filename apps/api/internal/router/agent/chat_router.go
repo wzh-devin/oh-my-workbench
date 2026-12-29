@@ -36,7 +36,10 @@ func (h *ChatRouter) RegisterRoutes(group *gin.RouterGroup) {
 	group.POST("/sessions/save", h.saveSession)
 	group.GET("/sessions", h.listSessions)
 	group.GET("/chat/models", h.listChatModels)
-	group.GET("/chat/apps", func(c *gin.Context) { response.Success(c, h.service.Apps()) })
+	group.GET("/chat/apps", func(c *gin.Context) {
+		apps, err := h.service.MentionApps(c.Request.Context())
+		finishChat(c, apps, err)
+	})
 	group.GET("/chat/usage", h.usageSummary)
 	group.GET("/sessions/:id", h.getSession)
 	group.POST("/sessions/:id/archive", h.archiveSession)
