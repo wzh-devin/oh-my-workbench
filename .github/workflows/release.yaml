@@ -6,7 +6,7 @@ on:
   workflow_dispatch:
     inputs:
       release_tag:
-        description: Latest published release to deploy through the SSH connection
+        description: Latest published workbench release to pull on the server
         required: true
         type: string
 
@@ -21,7 +21,7 @@ jobs:
   build:
     if: github.event_name == 'push' && github.event.deleted == false
     runs-on: ubuntu-24.04
-    timeout-minutes: 90
+    timeout-minutes: 60
     permissions:
       contents: read
       packages: write
@@ -61,11 +61,6 @@ jobs:
 
       - name: Set up Buildx
         uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4
-        with:
-          # Bake shares one runner across four Web builds and eight Go binaries.
-          buildkitd-config-inline: |
-            [worker.oci]
-              max-parallelism = 2
 
       - name: Log in to GHCR
         uses: docker/login-action@81c6f93d4bc991e510b342a00b419b3bb4efc5c6 # v4
@@ -87,31 +82,6 @@ jobs:
           cache-from: type=gha,scope=workspace-storage
           cache-to: type=gha,mode=max,scope=workspace-storage
 
-      - name: Build and push system applications
-        id: bake
-        uses: docker/bake-action@59cb1203cd42bcefd40a1b6d73b589e48c86040e # v7
-        env:
-          RELEASE_IMAGE: ${{ steps.release.outputs.image }}
-          REVISION: ${{ steps.release.outputs.commit }}
-        with:
-          source: .
-          files: deploy/docker/system-apps.hcl
-          push: true
-
-      - name: Pin system images to the workbench release
-        id: systems
-        env:
-          METADATA: ${{ steps.bake.outputs.metadata }}
-        run: |
-          set -euo pipefail
-          # Bind redeployments to the exact image indexes built for this release.
-          pins=$(jq -er '
-            if (keys == ["assets","mail","notes","todos"]) and
-               all(.[]; ."containerimage.digest" | test("^sha256:[a-f0-9]{64}$"))
-            then to_entries | sort_by(.key) | map(.key + "=" + .value."containerimage.digest") | join(" ")
-            else error("Incomplete system application build") end' <<< "$METADATA")
-          echo "pins=$pins" >> "$GITHUB_OUTPUT"
-
       - name: Build and push application
         uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7
         with:
@@ -127,7 +97,6 @@ jobs:
             org.opencontainers.image.source=${{ github.server_url }}/${{ github.repository }}
             org.opencontainers.image.version=${{ github.ref_name }}
             org.opencontainers.image.revision=${{ steps.release.outputs.commit }}
-            org.omw.system-apps=${{ steps.systems.outputs.pins }}
           cache-from: type=gha,scope=release
           cache-to: type=gha,mode=max,scope=release
 
@@ -170,11 +139,6 @@ jobs:
       contents: read
       packages: read
     steps:
-      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
-        with:
-          ref: ${{ needs.build.outputs.commit || github.sha }}
-          persist-credentials: false
-
       - name: Select deployment image
         id: deployment
         env:
@@ -185,7 +149,6 @@ jobs:
           set -euo pipefail
           if [[ -n "$BUILT_IMAGE" ]]; then
             echo "image=$BUILT_IMAGE" >> "$GITHUB_OUTPUT"
-            echo 'transport=registry' >> "$GITHUB_OUTPUT"
             exit 0
           fi
           [[ "$RELEASE_TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]
@@ -195,14 +158,11 @@ jobs:
             exit 1
           }
           echo "image=ghcr.io/${GITHUB_REPOSITORY,,}:$RELEASE_TAG" >> "$GITHUB_OUTPUT"
-          echo 'transport=ssh' >> "$GITHUB_OUTPUT"
 
-      - name: Preserve image digests across SSH transfers
-        if: steps.deployment.outputs.transport == 'ssh'
-        uses: docker/setup-docker-action@73d4724fbf5a35e09681793722cf06186c27f833 # v5
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
-          set-host: true
-          daemon-config: '{"features":{"containerd-snapshotter":true}}'
+          ref: ${{ github.sha }}
+          persist-credentials: false
 
       - name: Join NetBird and wait for SSH
         timeout-minutes: 4
@@ -212,10 +172,16 @@ jobs:
           DEPLOY_PORT: ${{ vars.DEPLOY_PORT || '22' }}
         run: bash deploy/docker/join-netbird.sh
 
-      - name: Deploy over SSH and verify
+      # Compose must match the released image, including when replaying a pre-builder release.
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        if: github.event_name == 'workflow_dispatch'
+        with:
+          ref: ${{ format('refs/tags/{0}', inputs.release_tag) }}
+          persist-credentials: false
+
+      - name: Pull workbench images on deployment host and verify
         env:
           APP_IMAGE: ${{ steps.deployment.outputs.image }}
-          IMAGE_TRANSPORT: ${{ steps.deployment.outputs.transport }}
           DEPLOY_HOST: ${{ secrets.DEPLOY_HOST }}
           DEPLOY_USER: ${{ secrets.DEPLOY_USER }}
           DEPLOY_PASSWORD: ${{ secrets.DEPLOY_PASSWORD }}

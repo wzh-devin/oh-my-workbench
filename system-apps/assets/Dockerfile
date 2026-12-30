@@ -25,7 +25,6 @@ RUN --mount=type=cache,target=/go/pkg/mod --mount=type=cache,target=/root/.cache
 
 FROM scratch
 WORKDIR /app
-COPY omw.json /app/omw.json
 COPY --from=api /etc/ssl/certs/ca-certificates.crt /etc/ssl/certs/
 COPY --from=api /assets /app/assets
 COPY --from=api /actions.json /app/actions.json

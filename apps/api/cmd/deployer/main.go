@@ -47,6 +47,9 @@ func main() {
 	}
 	engine := docker.NewClient(*socket)
 	mux := http.NewServeMux()
+	if image := os.Getenv("SYSTEM_BUILD_IMAGE"); image != "" {
+		registerSystemBuilds(mux, image, os.Getenv("SYSTEM_APP_SOURCE_ROOT"), os.Getenv("SUB_APP_BUILDER_APPS"), os.Getenv("OMW_DOCKER_GID"))
+	}
 	gin.SetMode(gin.ReleaseMode)
 	manager := &runtime.Manager{Engine: engine, Root: *root, ReleaseRoot: os.Getenv("RELEASE_ROOT")}
 	if home := os.Getenv("OMW_HOME_HOST"); home != "" {

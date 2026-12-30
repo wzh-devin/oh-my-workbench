@@ -1,15 +1,4 @@
 services:
-  system-import:
-    profiles: [system-import]
-    image: "${WORKBENCH_IMAGE:-ghcr.io/wzh-devin/oh-my-workbench:latest}"
-    user: "0:0"
-    entrypoint: ["/bin/sh"]
-    network_mode: none
-    read_only: true
-    security_opt: [no-new-privileges:true]
-    volumes:
-      - ${SYSTEM_APP_ROOT:-system_bundles}:/bundles
-
   app:
     image: "${WORKBENCH_IMAGE:-ghcr.io/wzh-devin/oh-my-workbench:latest}"
     ports:
@@ -25,6 +14,9 @@ services:
       REDIS_PASSWORD: "${REDIS_PASSWORD:-}"
       COOKIE_SECURE: "${COOKIE_SECURE:-true}"
       SYSTEM_APP_ROOT: /run/omw-system
+      SYSTEM_APP_SOURCE_ROOT: /opt/omw-system
+      SUB_APP_BUILDER_SOCKET: /run/omw-deployer/deployer.sock
+      SUB_APP_BUILDER_APPS: &system_apps "assets,mail,notes,todos"
       SUB_APP_CATALOG_URL: "${SUB_APP_CATALOG_URL:-}"
       SUB_APP_CONTROL_HOST: omw-control
       SUB_APP_TRAEFIK_HOST: omw-traefik
@@ -107,6 +99,11 @@ services:
     network_mode: none
     entrypoint: ["/bin/sh", "-ec", "chmod 700 /control /state && exec /usr/local/bin/deployer -root /state -listen /control/deployer.sock -api-uid 1001"]
     environment:
+      SYSTEM_BUILD_IMAGE: "${WORKBENCH_IMAGE:-ghcr.io/wzh-devin/oh-my-workbench:latest}"
+      SYSTEM_APP_SOURCE_ROOT: /opt/omw-system
+      SUB_APP_BUILDER_APPS: *system_apps
+      OMW_DOCKER_GID: "${OMW_DOCKER_GID:-0}"
+      HOME: /tmp
       SANDBOX_IMAGE: "ghcr.io/wzh-devin/omw-sandbox:workspace"
       SANDBOX_PRESET_IMAGES: >-
         ghcr.io/wzh-devin/omw-sandbox:latest
@@ -125,6 +122,8 @@ services:
       retries: 10
     read_only: true
     cap_drop: [ALL]
+    tmpfs:
+      - /tmp:size=512m,mode=1777,noexec,nosuid
     cap_add: [CHOWN, DAC_OVERRIDE]
     security_opt: [no-new-privileges:true]
     restart: unless-stopped

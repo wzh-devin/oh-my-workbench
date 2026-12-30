@@ -17,13 +17,13 @@
 
 平台默认使用本目录下的对应工程。已有安装保留原编号和手动设置的来源。要从旧目录切换到仓内源码，在「版本发布 → 修改来源」中选择对应目录的绝对路径。使用 Git 时填写工作台仓库、分支和上表的相对路径。单独部署和离线系统包见[系统应用协议](../contracts/application/README.md#随平台交付的系统应用)。
 
-## 随工作台发布
+## 生产环境的源码构建
 
-[发布流水线](../.github/workflows/release.yaml) 在 Linux 上构建四个应用的 amd64 和 arm64 镜像，按 `vX.Y.Z-system-<应用标识>` 推送至工作台的 GHCR 仓库。主站镜像的 `org.omw.system-apps` 标签记录对应摘要。手动重部署沿用原摘要，旧版主站没有该标签时保留现有系统包。
+工作台镜像携带四个应用的源码。主站发布、市场安装和检查更新都不会执行应用 Dockerfile。在「版本发布」中选择「仅构建版本」或「配置新版本」并确认后，工作台按选定的源码快照在当前服务器构建。升级已有离线包安装时，保留原安装编号和配置，已登记的版本继续使用原镜像。手动保存的来源优先。
 
-部署节点使用支持按仓库摘要访问本机镜像的 Docker containerd 镜像存储。主站和执行器分别在 `SUB_APP_IMAGE_REPOSITORIES` 和 `policy.json` 的 `repositories` 中批准所需的 `omw.local/system/<应用标识>`。部署脚本沿用这些本机名称，保留旧镜像供回退。脚本不修改授权。
+[生产 Compose](../deploy/docker/compose.yaml) 复用 `deployer` 的私有 Unix 套接字，只允许 `/opt/omw-system` 下的四个内置工程。检查来源和预览配置时运行一次只读检查。确认构建后，部署服务使用当前工作台镜像启动临时 `app-build` 容器，校验源码摘要并通过宿主 Docker 引擎构建。任务结束后容器自动删除。API 和子应用不挂载 Docker 套接字。
 
-部署时会更新 `SYSTEM_APP_ROOT` 或默认的 `system_bundles` 卷中的四组 JSON 和 ZIP。保留原目录和 JSON 中的安装编号。已有应用在「版本发布」中导入新系统包、核对配置后再发布。更新主站不会自动切换已上线的子应用版本。
+部署脚本自动读取 Docker 套接字的组编号。直接运行 Compose 时，按宿主机实际情况设置 `OMW_DOCKER_GID`。在 API 的 `SUB_APP_IMAGE_REPOSITORIES` 以及部署节点策略的 `repositories` 中保留需要授权的 `omw.local/system/<应用标识>`。镜像存储须支持通过仓库摘要读取本机镜像。
 
 ## 维护与迁出
 

@@ -4,10 +4,7 @@ set -euo pipefail
 umask 077
 registry_user=${1:?GHCR username is required}
 image=${2:?Release image is required}
-transport=${3:-registry}
 cd -- "$(dirname -- "$0")"
-# shellcheck source=deploy/docker/system-images.sh
-source ./system-images.sh
 deployment_env=.env
 if [[ ! -f "$deployment_env" && -f .env.local ]]; then
   deployment_env=.env.local
@@ -44,9 +41,7 @@ if test -d "$plugin_dir"; then
   ln -s "$plugin_dir" "$auth_dir/cli-plugins"
 fi
 export DOCKER_CONFIG="$auth_dir"
-if [[ "$transport" == registry ]]; then
-  docker login ghcr.io --username "$registry_user" --password-stdin
-fi
+docker login ghcr.io --username "$registry_user" --password-stdin
 
 # Persist the service credentials on the deployment host. The home token is distinct from the workspace token.
 new_token() {
@@ -72,31 +67,21 @@ export OMW_HOME_HOST
 SUB_APP_HOST_ROOT=${SUB_APP_HOST_ROOT:-/srv/oh-my-workbench/sub-apps}
 [[ "$SUB_APP_HOST_ROOT" == /* ]]
 export SUB_APP_HOST_ROOT
+# The non-root, one-shot build container needs the host Docker socket group.
+OMW_DOCKER_GID=$(stat -c '%g' /var/run/docker.sock)
+export OMW_DOCKER_GID
 storage_image="${image}-storage"
 # Complete all downloads before stopping the old services for the one-time migration.
 "${compose[@]}" config --quiet
-if [[ "$transport" == registry ]]; then
-  "${compose[@]}" pull
-else
-  "${compose[@]}" pull traefik
-fi
+"${compose[@]}" pull
 # Bootstrap a fresh host once. Routine workbench releases keep the installed sandbox versions.
 for preset in ghcr.io/wzh-devin/omw-sandbox:{workspace,latest,toolchain}; do
   if ! docker image inspect "$preset" >/dev/null 2>&1; then
-    if [[ "$transport" == ssh ]]; then
-      echo "Missing $preset. Deploy the sandbox images first." >&2
-      exit 1
-    fi
     docker pull "$preset"
   fi
 done
 expected_id=$(docker image inspect "$image" --format '{{.Id}}')
 expected_storage_id=$(docker image inspect "${image}-storage" --format '{{.Id}}')
-platform=$(docker version --format '{{.Server.Os}}/{{.Server.Arch}}')
-load_system_images "$image" "$transport" "$platform"
-if ((${#system_images[@]})); then
-  install_system_bundles "$auth_dir/metadata"
-fi
 
 home_tool=(docker run --rm --user 0 --network none --entrypoint /bin/sh -v "$OMW_HOME_HOST:/data/omw" "$storage_image" -ec)
 "${home_tool[@]}" 'install -d -o 1000 -g 1000 -m 0750 /data/omw'
@@ -151,6 +136,14 @@ test "$actual_id" = "$expected_id"
 test "$actual_storage_id" = "$expected_storage_id"
 test "$health" = healthy
 docker exec "$container" /usr/local/bin/flowly-healthcheck
+# This exercises only source validation, never the Dockerfile or the deployment endpoint.
+preview=$(docker exec "$container" curl -fsS --max-time 20 --unix-socket /run/omw-deployer/deployer.sock \
+  -H 'Content-Type: application/json' -d '{"slug":"assets","source":{"kind":"local","root":"/opt/omw-system/assets"}}' http://builder/preview)
+[[ "$preview" == *'"manifest":{'* && "$preview" == *'"revision":"sha256:'* ]] || {
+  echo 'System application source preview failed' >&2
+  exit 1
+}
+echo 'Verified workbench source preview without building an application'
 docker exec "$container" curl --fail --silent --show-error --max-time 5 http://127.0.0.1:8080/ >/dev/null
 "${compose[@]}" ps
 printf 'Deployed %s (%s)\n' "$image" "$expected_id"

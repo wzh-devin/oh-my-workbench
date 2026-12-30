@@ -2,17 +2,17 @@
 
 记录个人工作台每个版本中值得关注的变化，最新版本在前。未发布内容归入 `Unreleased`，发布前更新版本号和日期。
 
-## [Unreleased](https://github.com/wzh-devin/oh-my-workbench/compare/v1.5.1...HEAD)
+## [Unreleased](https://github.com/wzh-devin/oh-my-workbench/compare/v1.5.2...HEAD)
+
+## [v1.5.2](https://github.com/wzh-devin/oh-my-workbench/compare/v1.5.0...v1.5.2) - 2026-12-30
 
 ### Continuous Integration
 
 - **沙箱：** 三个工具镜像以 `omw-sandbox:workspace`、`omw-sandbox:latest` 和 `omw-sandbox:toolchain` 独立发布，服务器从 GHCR 按摘要直接拉取，支持免构建重新部署。
 
-## [v1.5.1](https://github.com/wzh-devin/oh-my-workbench/compare/v1.5.0...v1.5.1) - 2026-12-30
-
 ### Bug Fixes
 
-- **部署：** 发布时从 GHCR 同步与主站版本匹配的四个系统应用包，保留原安装编号，修复 macOS 隐藏文件导致的数据库迁移失败。
+- **部署：** 主站随版本提供系统应用源码，在工作台确认构建后才启动临时构建容器，修复 macOS 隐藏文件导致的数据库迁移失败。
 
 ## [v1.5.0](https://github.com/wzh-devin/oh-my-workbench/compare/v1.4.1...v1.5.0) - 2026-12-30
 

@@ -3,7 +3,18 @@
 .claude
 .local
 .secrets
-system-apps/
+# Include only the inputs read by the local system application builder.
+system-apps/**
+!system-apps/*/omw.json
+!system-apps/*/Dockerfile
+!system-apps/*/.dockerignore
+!system-apps/*/api/**
+!system-apps/*/sdk/**
+!system-apps/*/web/**
+system-apps/**/.git
+system-apps/**/.npmrc
+system-apps/**/*.key
+system-apps/**/*.pem
 .env*
 **/.env*
 **/node_modules

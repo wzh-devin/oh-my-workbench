@@ -5,6 +5,7 @@ import (
 	"archive/tar"
 	"archive/zip"
 	"bytes"
+	"context"
 	"crypto/rand"
 	"crypto/sha256"
 	"encoding/base64"
@@ -21,6 +22,7 @@ import (
 	"path/filepath"
 	"runtime"
 	"strings"
+	"time"
 
 	"github.com/devin/oh-my-workbench/api/internal/deployer/protocol"
 	"github.com/devin/oh-my-workbench/api/internal/domain/subapp"
@@ -32,7 +34,6 @@ func main() {
 	out := flag.String("out", "", "platform bundle directory")
 	registry := flag.String("registry", "omw.local/system", "registry and repository prefix")
 	expected := flag.String("id", "", "required system application ID")
-	prebuilt := flag.String("prebuilt", "", "package omw.json and actions.json extracted from a pinned system image")
 	packageURL := flag.String("package-url", "", "HTTPS download URL for an optional single-app catalog")
 	check := flag.String("check", "", "run this check in a fresh sandbox before image assembly")
 	image := flag.String("check-image", "", "approved tool image for -check")
@@ -44,7 +45,13 @@ func main() {
 	ids := flag.String("apps", "", "comma-separated allowed application IDs")
 	hosts := flag.String("git-hosts", "github.com,gitlab.com", "approved Git hosts")
 	repos := flag.String("repositories", "", "approved image repositories")
+	operation := flag.String("system-operation", "", "one private system source operation")
+	revision := flag.String("revision", "", "reviewed local source digest")
 	flag.Parse()
+	if *operation != "" {
+		runSystemOperation(*operation, *projects, *expected, *revision)
+		return
+	}
 	if *listen != "" {
 		if err := serveBuilder(*listen, *projects, *ids, *hosts, *repos, *local); err != nil {
 			log.Fatal(err)
@@ -79,12 +86,41 @@ func main() {
 		}
 	}
 	if flag.NArg() != 1 || *out == "" {
-		log.Fatal("app-build -out <directory> [-registry <prefix>] [-id <id>] [-prebuilt <repository@sha256:digest>] [-package-url <https-url>] <project>")
+		log.Fatal("app-build -out <directory> [-registry <prefix>] [-id <id>] [-package-url <https-url>] <project>")
 	}
-	if *prebuilt != "" && (*expected == "" || *check != "" || !strings.HasPrefix(*prebuilt, *registry+"/"+*expected+"@sha256:")) {
-		log.Fatal("预构建系统包需要指定应用标识及其固定镜像摘要，不能同时执行构建检查")
+	if err := build(flag.Arg(0), *out, *registry, *expected, *packageURL, checks); err != nil {
+		log.Fatal(err)
 	}
-	if err := build(flag.Arg(0), *out, *registry, *expected, *packageURL, *prebuilt, checks); err != nil {
+}
+
+// runSystemOperation executes one deployer request and reserves stdout for the node protocol.
+func runSystemOperation(operation, root, id, revision string) {
+	input := subapp.NodeBuild{Slug: id, Revision: revision, Source: subapp.ContainerSource{Kind: subapp.SourceLocal, Root: filepath.Join(root, id)}}
+	switch operation {
+	case subapp.NodeCheck, subapp.NodePreview, subapp.NodeValidate:
+	case subapp.NodeBuildSource:
+		if !input.ValidRevision() {
+			log.Fatal("missing source digest")
+		}
+	default:
+		log.Fatal("invalid system source operation")
+	}
+	if !subapp.SlugPattern.MatchString(id) || !filepath.IsAbs(root) || root == "/" {
+		log.Fatal("invalid system project")
+	}
+	node := builder{projects: root, local: true, repos: []string{"omw.local/system/" + id}}
+	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Minute)
+	defer cancel()
+	enc := json.NewEncoder(os.Stdout)
+	result, err := node.execute(ctx, input, operation, func(message string) {
+		if operation == subapp.NodeBuildSource && enc.Encode(subapp.NodeResult{Progress: message}) != nil {
+			cancel()
+		}
+	})
+	if err != nil {
+		result = subapp.NodeResult{Error: err.Error()}
+	}
+	if err := enc.Encode(result); err != nil {
 		log.Fatal(err)
 	}
 }
@@ -213,12 +249,6 @@ func actions(image, path string) (result []subapp.ActionDecl, err error) {
 	if err != nil {
 		return nil, err
 	}
-	return parseActions(data)
-}
-
-// parseActions validates the same image contract for local builds and release imports.
-func parseActions(data []byte) ([]subapp.ActionDecl, error) {
-	var result []subapp.ActionDecl
 	issues, err := strict_json.UnmarshalStrict(data, &result)
 	if err != nil || len(issues) > 0 || result == nil {
 		return nil, errors.New("镜像操作声明无效")
@@ -281,8 +311,8 @@ func readProject(root string) (subapp.Project, error) {
 	return project, nil
 }
 
-// build validates the project and packages a local build or an already pinned release image.
-func build(dir, out, registry, expected, packageURL, prebuilt string, check buildCheck) error {
+// build validates the source contract, builds one Linux image and publishes the bundle metadata last.
+func build(dir, out, registry, expected, packageURL string, check buildCheck) error {
 	abs, err := filepath.Abs(dir)
 	if err != nil {
 		return err
@@ -301,28 +331,33 @@ func build(dir, out, registry, expected, packageURL, prebuilt string, check buil
 	if packageURL != "" && p.ID == "catalog" {
 		return errors.New("catalog.json 与应用元数据同名，请单独生成分发目录")
 	}
-	var manifest subapp.Manifest
-	if prebuilt != "" {
-		manifest, err = p.Manifest(prebuilt)
-		if err != nil {
-			return err
-		}
-		if len(manifest.Actions) != 0 || len(manifest.Scopes) == 0 {
-			return errors.New("预构建系统应用必须在项目中声明权限并由镜像提供操作清单")
-		}
-		data, err := readProjectFile(root, "actions.json", 1<<20)
-		if err != nil {
-			return err
-		}
-		manifest.Actions, err = parseActions(data)
-		if err != nil {
-			return err
-		}
-	} else {
-		manifest, err = buildProject(root, registry, p, check)
-		if err != nil {
-			return err
-		}
+	dockerfile, err := projectPath(root, p.Build.Dockerfile)
+	if err != nil {
+		return err
+	}
+	context, err := projectPath(root, p.Build.Context)
+	if err != nil {
+		return err
+	}
+	info, err := os.Stat(dockerfile)
+	if err != nil {
+		return err
+	}
+	if !info.Mode().IsRegular() {
+		return errors.New("Dockerfile 必须是常规文件")
+	}
+	repo := registry + "/" + p.ID
+	// Workspace IDs are dynamic. Only the dedicated repository is admitted by node policy.
+	if registry == subapp.WorkspaceRepository {
+		repo = registry
+	}
+	tag := repo + ":build-" + rand.Text()
+	manifest, err := p.Manifest(tag)
+	if err != nil {
+		return err
+	}
+	if err = buildImage(context, dockerfile, repo, &manifest, check); err != nil {
+		return err
 	}
 	raw, err := json.Marshal(manifest)
 	if err != nil {
@@ -336,37 +371,6 @@ func build(dir, out, registry, expected, packageURL, prebuilt string, check buil
 	}
 	fmt.Println(manifest.Components.API.Image)
 	return nil
-}
-
-// buildProject confines the Dockerfile and context to the source project before invoking Docker.
-func buildProject(root, registry string, p subapp.Project, check buildCheck) (subapp.Manifest, error) {
-	dockerfile, err := projectPath(root, p.Build.Dockerfile)
-	if err != nil {
-		return subapp.Manifest{}, err
-	}
-	context, err := projectPath(root, p.Build.Context)
-	if err != nil {
-		return subapp.Manifest{}, err
-	}
-	info, err := os.Stat(dockerfile)
-	if err != nil {
-		return subapp.Manifest{}, err
-	}
-	if !info.Mode().IsRegular() {
-		return subapp.Manifest{}, errors.New("Dockerfile 必须是常规文件")
-	}
-	repo := registry + "/" + p.ID
-	// Workspace IDs are dynamic. Only the dedicated repository is admitted by node policy.
-	if registry == subapp.WorkspaceRepository {
-		repo = registry
-	}
-	tag := repo + ":build-" + rand.Text()
-	manifest, err := p.Manifest(tag)
-	if err != nil {
-		return subapp.Manifest{}, err
-	}
-	err = buildImage(context, dockerfile, repo, &manifest, check)
-	return manifest, err
 }
 
 // buildImage pins the image and imports only a single source of actions before the release is validated.

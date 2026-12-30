@@ -48,6 +48,8 @@ RUN --mount=type=cache,target=/go/pkg/mod \
     && CGO_ENABLED=0 GOOS=$TARGETOS GOARCH=$TARGETARCH go build -trimpath -ldflags="-s -w" -o /out/app-build ./cmd/app-build \
     && CGO_ENABLED=0 GOOS=$TARGETOS GOARCH=$TARGETARCH go build -trimpath -ldflags="-s -w" -o /out/asset-renderer ./cmd/asset-renderer
 
+FROM docker:28-cli@sha256:625d9431a9f54c5a2bc90f24f0e1c3d55b1349fd857dd85035f98c2c9acbdd4d AS docker-cli
+
 # Office conversion, PDF tools and CJK fonts ship with the application.
 FROM gotenberg/gotenberg:8.38.1
 LABEL org.opencontainers.image.title="oh-my-workbench" \
@@ -63,6 +65,8 @@ RUN sed -i 's|http://deb.debian.org|https://deb.debian.org|g' /etc/apt/sources.l
        nginx libvips-tools ffmpeg \
     && rm -rf /var/lib/apt/lists/*
 COPY --from=api-build /out/flowly-api /out/deployer /out/app-build /out/asset-renderer /usr/local/bin/
+COPY --from=docker-cli /usr/local/bin/docker /usr/local/bin/docker
+COPY --from=docker-cli /usr/local/libexec/docker/cli-plugins/docker-buildx /usr/local/libexec/docker/cli-plugins/docker-buildx
 COPY --from=web-build /src/apps/web/dist/ /app/web/
 COPY --from=agent-runtime /usr/local/bin/node /usr/local/bin/node
 COPY --from=agent-runtime /src/ /app/agent/
@@ -73,6 +77,8 @@ COPY --chmod=755 deploy/docker/healthcheck.sh /usr/local/bin/flowly-healthcheck
 ENV HOME=/tmp/flowly GIN_MODE=release AGENT_RUNTIME_SOCKET=/tmp/flowly/agent-runtime/runtime.sock
 WORKDIR /app/apps/api
 RUN install -d -o gotenberg -g gotenberg -m 0750 logs data data/sub-apps
+# The API and its isolated builder read the same release snapshot. Nothing here runs an app build.
+COPY system-apps/ /opt/omw-system/
 VOLUME ["/app/apps/api/logs", "/app/apps/api/data/sub-apps"]
 USER gotenberg
 EXPOSE 8080
