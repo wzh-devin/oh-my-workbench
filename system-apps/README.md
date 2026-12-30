@@ -17,6 +17,14 @@
 
 平台默认使用本目录下的对应工程。已有安装保留原编号和手动设置的来源。要从旧目录切换到仓内源码，在「版本发布 → 修改来源」中选择对应目录的绝对路径。使用 Git 时填写工作台仓库、分支和上表的相对路径。单独部署和离线系统包见[系统应用协议](../contracts/application/README.md#随平台交付的系统应用)。
 
+## 随工作台发布
+
+[发布流水线](../.github/workflows/release.yaml) 在 Linux 上构建四个应用的 amd64 和 arm64 镜像，按 `vX.Y.Z-system-<应用标识>` 推送至工作台的 GHCR 仓库。主站镜像的 `org.omw.system-apps` 标签记录对应摘要。手动重部署沿用原摘要，旧版主站没有该标签时保留现有系统包。
+
+部署节点使用支持按仓库摘要访问本机镜像的 Docker containerd 镜像存储。主站和执行器分别在 `SUB_APP_IMAGE_REPOSITORIES` 和 `policy.json` 的 `repositories` 中批准所需的 `omw.local/system/<应用标识>`。部署脚本沿用这些本机名称，保留旧镜像供回退。脚本不修改授权。
+
+部署时会更新 `SYSTEM_APP_ROOT` 或默认的 `system_bundles` 卷中的四组 JSON 和 ZIP。保留原目录和 JSON 中的安装编号。已有应用在「版本发布」中导入新系统包、核对配置后再发布。更新主站不会自动切换已上线的子应用版本。
+
 ## 维护与迁出
 
 - 目录名须与 `omw.json` 的 `id` 一致。每个应用以自己的目录为 Docker 构建上下文，独立维护 `api/`、`web/`、依赖锁文件、数据库迁移和 `Dockerfile`。

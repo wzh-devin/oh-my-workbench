@@ -1,4 +1,15 @@
 services:
+  system-import:
+    profiles: [system-import]
+    image: "${WORKBENCH_IMAGE:-ghcr.io/wzh-devin/oh-my-workbench:latest}"
+    user: "0:0"
+    entrypoint: ["/bin/sh"]
+    network_mode: none
+    read_only: true
+    security_opt: [no-new-privileges:true]
+    volumes:
+      - ${SYSTEM_APP_ROOT:-system_bundles}:/bundles
+
   app:
     image: "${WORKBENCH_IMAGE:-ghcr.io/wzh-devin/oh-my-workbench:latest}"
     ports:

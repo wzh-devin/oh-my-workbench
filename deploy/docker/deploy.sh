@@ -6,6 +6,8 @@ registry_user=${1:?GHCR username is required}
 image=${2:?Release image is required}
 transport=${3:-registry}
 cd -- "$(dirname -- "$0")"
+# shellcheck source=deploy/docker/system-images.sh
+source ./system-images.sh
 deployment_env=.env
 if [[ ! -f "$deployment_env" && -f .env.local ]]; then
   deployment_env=.env.local
@@ -85,6 +87,11 @@ else
 fi
 expected_id=$(docker image inspect "$image" --format '{{.Id}}')
 expected_storage_id=$(docker image inspect "${image}-storage" --format '{{.Id}}')
+platform=$(docker version --format '{{.Server.Os}}/{{.Server.Arch}}')
+load_system_images "$image" "$transport" "$platform"
+if ((${#system_images[@]})); then
+  install_system_bundles "$auth_dir/metadata"
+fi
 
 home_tool=(docker run --rm --user 0 --network none --entrypoint /bin/sh -v "$OMW_HOME_HOST:/data/omw" "$storage_image" -ec)
 "${home_tool[@]}" 'install -d -o 1000 -g 1000 -m 0750 /data/omw'

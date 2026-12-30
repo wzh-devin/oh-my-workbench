@@ -1,4 +1,5 @@
 *
+!omw.json
 !api/
 !api/**
 !web/
@@ -12,3 +13,4 @@
 **/*.key
 **/*.pem
 **/.DS_Store
+**/._*

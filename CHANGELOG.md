@@ -2,7 +2,13 @@
 
 记录个人工作台每个版本中值得关注的变化，最新版本在前。未发布内容归入 `Unreleased`，发布前更新版本号和日期。
 
-## [Unreleased](https://github.com/wzh-devin/oh-my-workbench/compare/v1.5.0...HEAD)
+## [Unreleased](https://github.com/wzh-devin/oh-my-workbench/compare/v1.5.1...HEAD)
+
+## [v1.5.1](https://github.com/wzh-devin/oh-my-workbench/compare/v1.5.0...v1.5.1) - 2026-12-30
+
+### Bug Fixes
+
+- **部署：** 发布时从 GHCR 同步与主站版本匹配的四个系统应用包，保留原安装编号，修复 macOS 隐藏文件导致的数据库迁移失败。
 
 ## [v1.5.0](https://github.com/wzh-devin/oh-my-workbench/compare/v1.4.1...v1.5.0) - 2026-12-30
 

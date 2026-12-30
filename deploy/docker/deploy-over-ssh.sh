@@ -1,6 +1,8 @@
 #!/bin/bash
-# Run on the Actions runner; the Compose file, Traefik entrypoint and server script are uploaded.
+# Run on the Actions runner and upload the deployment scripts and Compose definition.
 set -euo pipefail
+# shellcheck source=deploy/docker/system-images.sh
+source deploy/docker/system-images.sh
 
 : "${APP_IMAGE:?}"
 : "${DEPLOY_HOST:?}"
@@ -51,13 +53,14 @@ target="$DEPLOY_USER@$DEPLOY_HOST"
 if [[ "$transport" == ssh ]]; then
   platform=$(ssh "${ssh_options[@]}" "$target" "docker version --format '{{.Server.Os}}/{{.Server.Arch}}'")
   [[ "$platform" == linux/amd64 || "$platform" == linux/arm64 ]] || fail 'Unsupported deployment platform'
-  docker_client=(docker --config "$ssh_dir/docker")
-  printf '%s\n' "$GHCR_TOKEN" | "${docker_client[@]}" login ghcr.io --username "$GHCR_USER" --password-stdin
+  export DOCKER_CONFIG="$ssh_dir/docker"
+  printf '%s\n' "$GHCR_TOKEN" | docker login ghcr.io --username "$GHCR_USER" --password-stdin
   images=("$APP_IMAGE" "${APP_IMAGE}-storage" "${APP_IMAGE}-sandbox" "${APP_IMAGE}-sandbox-workspace" "${APP_IMAGE}-sandbox-toolchain")
   for image in "${images[@]}"; do
-    "${docker_client[@]}" pull --platform "$platform" "$image"
+    docker pull --platform "$platform" "$image"
   done
-  "${docker_client[@]}" image save "${images[@]}" | gzip -1 |
+  load_system_images "$APP_IMAGE" export "$platform"
+  docker image save "${images[@]}" "${system_images[@]}" | gzip -1 |
     ssh "${ssh_options[@]}" "$target" 'docker image load'
 fi
 
@@ -65,8 +68,9 @@ mkdir "$ssh_dir/release"
 sed "s|\${WORKBENCH_IMAGE:-ghcr\.io/wzh-devin/oh-my-workbench:latest}|$APP_IMAGE|g" deploy/docker/compose.yaml > "$ssh_dir/release/compose.yaml"
 cp deploy/docker/traefik.sh "$ssh_dir/release/traefik.sh"
 cp deploy/docker/deploy.sh "$ssh_dir/release/deploy.sh"
+cp deploy/docker/system-images.sh "$ssh_dir/release/system-images.sh"
 printf -v remote_path '%q' "$DEPLOY_PATH"
-tar -C "$ssh_dir/release" -cf - compose.yaml traefik.sh deploy.sh |
+COPYFILE_DISABLE=1 tar -C "$ssh_dir/release" -cf - compose.yaml traefik.sh deploy.sh system-images.sh |
   ssh "${ssh_options[@]}" "$target" "mkdir -p -- $remote_path && tar -xf - -C $remote_path"
 
 printf -v remote_command 'bash %q %q %q %q' "$DEPLOY_PATH/deploy.sh" "$GHCR_USER" "$APP_IMAGE" "$transport"

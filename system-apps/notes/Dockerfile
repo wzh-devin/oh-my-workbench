@@ -21,10 +21,11 @@ RUN --mount=type=cache,target=/go/pkg/mod go mod download
 COPY api/ ./
 RUN --mount=type=cache,target=/go/pkg/mod --mount=type=cache,target=/root/.cache/go-build go vet ./... && go run ./cmd/actions > /actions.json
 ARG TARGETARCH
-RUN --mount=type=cache,target=/go/pkg/mod --mount=type=cache,target=/root/.cache/go-build CGO_ENABLED=0 GOOS=linux GOARCH=$TARGETARCH go build -trimpath -ldflags="-s -w" -o /notes .
+RUN --mount=type=cache,target=/go/pkg/mod --mount=type=cache,target=/root/.cache/go-build,sharing=locked GOMAXPROCS=2 CGO_ENABLED=0 GOOS=linux GOARCH=$TARGETARCH go build -trimpath -ldflags="-s -w" -o /notes .
 
 FROM scratch
 WORKDIR /app
+COPY omw.json /app/omw.json
 COPY --from=api /etc/ssl/certs/ca-certificates.crt /etc/ssl/certs/
 COPY --from=api /notes /app/notes
 COPY --from=api /actions.json /app/actions.json

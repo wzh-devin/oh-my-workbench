@@ -28,4 +28,5 @@ system-apps/
 **/logs
 **/*.tsbuildinfo
 **/.DS_Store
+**/._*
 apps/api/server

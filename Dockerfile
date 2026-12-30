@@ -45,6 +45,7 @@ RUN --mount=type=cache,target=/go/pkg/mod \
     --mount=type=cache,target=/root/.cache/go-build \
     CGO_ENABLED=0 GOOS=$TARGETOS GOARCH=$TARGETARCH go build -trimpath -ldflags="-s -w" -o /out/flowly-api ./cmd/server \
     && CGO_ENABLED=0 GOOS=$TARGETOS GOARCH=$TARGETARCH go build -trimpath -ldflags="-s -w" -o /out/deployer ./cmd/deployer \
+    && CGO_ENABLED=0 GOOS=$TARGETOS GOARCH=$TARGETARCH go build -trimpath -ldflags="-s -w" -o /out/app-build ./cmd/app-build \
     && CGO_ENABLED=0 GOOS=$TARGETOS GOARCH=$TARGETARCH go build -trimpath -ldflags="-s -w" -o /out/asset-renderer ./cmd/asset-renderer
 
 # Office conversion, PDF tools and CJK fonts ship with the application.
@@ -61,7 +62,7 @@ RUN sed -i 's|http://deb.debian.org|https://deb.debian.org|g' /etc/apt/sources.l
     && apt-get -o Acquire::Retries=3 install -y --no-install-recommends \
        nginx libvips-tools ffmpeg \
     && rm -rf /var/lib/apt/lists/*
-COPY --from=api-build /out/flowly-api /out/deployer /out/asset-renderer /usr/local/bin/
+COPY --from=api-build /out/flowly-api /out/deployer /out/app-build /out/asset-renderer /usr/local/bin/
 COPY --from=web-build /src/apps/web/dist/ /app/web/
 COPY --from=agent-runtime /usr/local/bin/node /usr/local/bin/node
 COPY --from=agent-runtime /src/ /app/agent/

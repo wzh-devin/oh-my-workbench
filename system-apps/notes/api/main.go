@@ -31,7 +31,7 @@ import (
 	"gorm.io/gorm/logger"
 )
 
-//go:embed migrations/*.sql
+//go:embed migrations/[0-9]*.sql
 var migrations embed.FS
 
 type gateway struct {
