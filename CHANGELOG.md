@@ -2,7 +2,9 @@
 
 记录个人工作台每个版本中值得关注的变化，最新版本在前。未发布内容归入 `Unreleased`，发布前更新版本号和日期。
 
-## [Unreleased](https://github.com/wzh-devin/oh-my-workbench/compare/v1.4.1...HEAD)
+## [Unreleased](https://github.com/wzh-devin/oh-my-workbench/compare/v1.5.0...HEAD)
+
+## [v1.5.0](https://github.com/wzh-devin/oh-my-workbench/compare/v1.4.1...v1.5.0) - 2026-12-30
 
 ### Features
 
