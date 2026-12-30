@@ -6,7 +6,7 @@
 
 ### Continuous Integration
 
-- **沙箱：** 三个工具镜像以 `omw-sandbox:workspace`、`omw-sandbox:latest` 和 `omw-sandbox:toolchain` 独立构建和部署，工作台发版保留已安装的预设。
+- **沙箱：** 三个工具镜像以 `omw-sandbox:workspace`、`omw-sandbox:latest` 和 `omw-sandbox:toolchain` 独立发布，服务器从 GHCR 按摘要直接拉取，支持免构建重新部署。
 
 ## [v1.5.1](https://github.com/wzh-devin/oh-my-workbench/compare/v1.5.0...v1.5.1) - 2026-12-30
 

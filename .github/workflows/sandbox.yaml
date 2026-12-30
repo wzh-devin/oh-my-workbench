@@ -3,8 +3,13 @@ name: Sandbox images
 on:
   push:
     branches: [main]
-    paths: ["deploy/sandbox/**"]
+    paths: ["deploy/sandbox/Dockerfile", "deploy/sandbox/build-node.sh", "deploy/sandbox/images.hcl"]
   workflow_dispatch:
+    inputs:
+      digests:
+        description: "Redeploy existing SHA256 digests (workspace latest toolchain, space-separated). Leave empty to build."
+        type: string
+        required: false
 
 permissions:
   contents: read
@@ -15,7 +20,7 @@ concurrency:
 
 jobs:
   build:
-    if: github.ref == 'refs/heads/main'
+    if: github.ref == 'refs/heads/main' && !inputs.digests
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     permissions:
@@ -61,6 +66,10 @@ jobs:
 
   deploy:
     needs: build
+    if: >-
+      !cancelled() && github.ref == 'refs/heads/main' &&
+      (needs.build.result == 'success' ||
+       (github.event_name == 'workflow_dispatch' && inputs.digests != '' && needs.build.result == 'skipped'))
     concurrency: release-production
     runs-on: ubuntu-24.04
     timeout-minutes: 45
@@ -81,9 +90,9 @@ jobs:
           DEPLOY_PORT: ${{ vars.DEPLOY_PORT || '22' }}
         run: bash deploy/docker/join-netbird.sh
 
-      - name: Install and verify sandbox presets over SSH
+      - name: Pull sandbox images on deployment host and verify presets
         env:
-          SANDBOX_DIGESTS: ${{ needs.build.outputs.digests }}
+          SANDBOX_DIGESTS: ${{ needs.build.outputs.digests || inputs.digests }}
           DEPLOY_HOST: ${{ secrets.DEPLOY_HOST }}
           DEPLOY_USER: ${{ secrets.DEPLOY_USER }}
           DEPLOY_PASSWORD: ${{ secrets.DEPLOY_PASSWORD }}
