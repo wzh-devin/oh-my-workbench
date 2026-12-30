@@ -1,0 +1,102 @@
+name: Sandbox images
+
+on:
+  push:
+    branches: [main]
+    paths: ["deploy/sandbox/**"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: sandbox-images
+  cancel-in-progress: false
+
+jobs:
+  build:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    permissions:
+      contents: read
+      packages: write
+    outputs:
+      digests: ${{ steps.images.outputs.digests }}
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+
+      - uses: docker/setup-qemu-action@99012661954931238ded8c8b007157a8430204e1 # v4
+        with:
+          platforms: arm64
+
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4
+
+      - uses: docker/login-action@81c6f93d4bc991e510b342a00b419b3bb4efc5c6 # v4
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Build and push omw-sandbox:workspace, omw-sandbox:latest and omw-sandbox:toolchain
+        id: bake
+        uses: docker/bake-action@59cb1203cd42bcefd40a1b6d73b589e48c86040e # v7
+        env:
+          REVISION: ${{ github.sha }}
+        with:
+          source: .
+          files: deploy/sandbox/images.hcl
+          push: true
+
+      - name: Pin this build for deployment
+        id: images
+        env:
+          METADATA: ${{ steps.bake.outputs.metadata }}
+        run: |
+          digests=$(jq -er '[.workspace, .latest, .toolchain] | map(."containerimage.digest") |
+            if all(.[]; test("^sha256:[a-f0-9]{64}$")) then join(" ") else error("Invalid sandbox digest") end' <<< "$METADATA")
+          echo "digests=$digests" >> "$GITHUB_OUTPUT"
+
+  deploy:
+    needs: build
+    concurrency: release-production
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    environment: production
+    permissions:
+      contents: read
+      packages: read
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+
+      - name: Join NetBird and wait for SSH
+        timeout-minutes: 4
+        env:
+          NB_SETUP_KEY: ${{ secrets.NETBIRD_SETUP_KEY }}
+          DEPLOY_HOST: ${{ secrets.DEPLOY_HOST }}
+          DEPLOY_PORT: ${{ vars.DEPLOY_PORT || '22' }}
+        run: bash deploy/docker/join-netbird.sh
+
+      - name: Install and verify sandbox presets over SSH
+        env:
+          SANDBOX_DIGESTS: ${{ needs.build.outputs.digests }}
+          DEPLOY_HOST: ${{ secrets.DEPLOY_HOST }}
+          DEPLOY_USER: ${{ secrets.DEPLOY_USER }}
+          DEPLOY_PASSWORD: ${{ secrets.DEPLOY_PASSWORD }}
+          DEPLOY_SSH_KEY: ${{ secrets.DEPLOY_SSH_KEY }}
+          DEPLOY_KNOWN_HOSTS: ${{ secrets.DEPLOY_KNOWN_HOSTS }}
+          DEPLOY_PATH: ${{ vars.DEPLOY_PATH || '/opt/oh-my-workbench' }}
+          DEPLOY_PORT: ${{ vars.DEPLOY_PORT || '22' }}
+          GHCR_USER: ${{ github.actor }}
+          GHCR_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: bash deploy/sandbox/install-over-ssh.sh
+
+      - name: Cleanup NetBird
+        if: always()
+        run: |
+          docker rm -fv netbird-ci >/dev/null 2>&1 || true
+          rm -f "$RUNNER_TEMP/netbird.key"

@@ -107,10 +107,10 @@ services:
     network_mode: none
     entrypoint: ["/bin/sh", "-ec", "chmod 700 /control /state && exec /usr/local/bin/deployer -root /state -listen /control/deployer.sock -api-uid 1001"]
     environment:
-      SANDBOX_IMAGE: "${WORKBENCH_IMAGE:-ghcr.io/wzh-devin/oh-my-workbench:latest}-sandbox-workspace"
+      SANDBOX_IMAGE: "ghcr.io/wzh-devin/omw-sandbox:workspace"
       SANDBOX_PRESET_IMAGES: >-
-        ${WORKBENCH_IMAGE:-ghcr.io/wzh-devin/oh-my-workbench:latest}-sandbox
-        ${WORKBENCH_IMAGE:-ghcr.io/wzh-devin/oh-my-workbench:latest}-sandbox-toolchain
+        ghcr.io/wzh-devin/omw-sandbox:latest
+        ghcr.io/wzh-devin/omw-sandbox:toolchain
       SANDBOX_NETWORK: "${OMW_SANDBOX_NETWORK:-omw-production-sandbox}"
       OMW_HOME_HOST: "${OMW_HOME_HOST:?Set the agent home directory on the Docker host}"
     volumes:

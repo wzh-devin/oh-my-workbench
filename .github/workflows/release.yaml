@@ -87,48 +87,6 @@ jobs:
           cache-from: type=gha,scope=workspace-storage
           cache-to: type=gha,mode=max,scope=workspace-storage
 
-      - name: Build and push lightweight sandbox
-        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7
-        with:
-          context: .
-          file: deploy/sandbox/Dockerfile
-          target: sandbox
-          platforms: linux/amd64,linux/arm64
-          push: true
-          tags: |
-            ${{ steps.release.outputs.image }}-sandbox
-            ${{ steps.release.outputs.repository }}:latest-sandbox
-          cache-from: type=gha,scope=sandbox-tools
-          cache-to: type=gha,mode=max,scope=sandbox-tools
-
-      - name: Build and push workspace sandbox
-        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7
-        with:
-          context: .
-          file: deploy/sandbox/Dockerfile
-          target: workspace
-          platforms: linux/amd64,linux/arm64
-          push: true
-          tags: |
-            ${{ steps.release.outputs.image }}-sandbox-workspace
-            ${{ steps.release.outputs.repository }}:latest-sandbox-workspace
-          cache-from: type=gha,scope=sandbox-tools-workspace
-          cache-to: type=gha,mode=max,scope=sandbox-tools-workspace
-
-      - name: Build and push development sandbox
-        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7
-        with:
-          context: .
-          file: deploy/sandbox/Dockerfile
-          target: toolchain
-          platforms: linux/amd64,linux/arm64
-          push: true
-          tags: |
-            ${{ steps.release.outputs.image }}-sandbox-toolchain
-            ${{ steps.release.outputs.repository }}:latest-sandbox-toolchain
-          cache-from: type=gha,scope=sandbox-tools-toolchain
-          cache-to: type=gha,mode=max,scope=sandbox-tools-toolchain
-
       - name: Build and push system applications
         id: bake
         uses: docker/bake-action@59cb1203cd42bcefd40a1b6d73b589e48c86040e # v7
@@ -252,65 +210,7 @@ jobs:
           NB_SETUP_KEY: ${{ secrets.NETBIRD_SETUP_KEY }}
           DEPLOY_HOST: ${{ secrets.DEPLOY_HOST }}
           DEPLOY_PORT: ${{ vars.DEPLOY_PORT || '22' }}
-        run: |
-          set -euo pipefail
-          : "${NB_SETUP_KEY:?Missing NETBIRD_SETUP_KEY in the deployment environment}"
-          : "${DEPLOY_HOST:?Missing DEPLOY_HOST in the deployment environment}"
-          [[ "$DEPLOY_PORT" =~ ^[0-9]{1,5}$ ]] &&
-            ((10#$DEPLOY_PORT >= 1 && 10#$DEPLOY_PORT <= 65535)) || {
-              echo 'DEPLOY_PORT must be between 1 and 65535' >&2
-              exit 1
-            }
-
-          umask 077
-          printf '%s\n' "$NB_SETUP_KEY" > "$RUNNER_TEMP/netbird.key"
-
-          netbird_diagnostics() {
-            echo '::group::NetBird startup diagnostics'
-            {
-              timeout 10 docker inspect --format \
-                'status={{.State.Status}} exit_code={{.State.ExitCode}} oom_killed={{.State.OOMKilled}} error={{.State.Error}}' netbird-ci || true
-              timeout 10 docker logs --tail 100 netbird-ci || true
-              timeout 10 docker exec netbird-ci netbird status -d || true
-            } 2>&1 | python3 -c '
-          import os, sys
-          output = sys.stdin.read()
-          key = os.environ.get("NB_SETUP_KEY", "").strip()
-          sys.stdout.write(output.replace(key, "***") if key else output)
-          ' || true
-            echo '::endgroup::'
-          }
-          trap 'result=$?; if ((result != 0)); then netbird_diagnostics; fi; exit "$result"' EXIT
-
-          docker run -d \
-            --name netbird-ci \
-            --hostname "gha-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}" \
-            --network host \
-            --cap-add NET_ADMIN \
-            --cap-add SYS_ADMIN \
-            --cap-add SYS_RESOURCE \
-            --device /dev/net/tun \
-            -v "$RUNNER_TEMP/netbird.key:/run/secrets/setup_key:ro" \
-            -e NB_MANAGEMENT_URL=https://netbird.devin.wang \
-            -e NB_SETUP_KEY_FILE=/run/secrets/setup_key \
-            -e NB_LOG_FILE=console \
-            netbirdio/netbird:0.80.0
-
-          for ((attempt=0; attempt<30; attempt++)); do
-            if [[ "$(docker inspect --format '{{.State.Running}}' netbird-ci)" != true ]]; then
-              echo 'NetBird container exited before SSH became reachable' >&2
-              exit 1
-            fi
-            echo "Waiting for private SSH: attempt $((attempt + 1))/30"
-            if timeout 3 bash -c 'exec 3<>"/dev/tcp/$1/$2"' _ "$DEPLOY_HOST" "$DEPLOY_PORT" 2>/dev/null; then
-              echo 'Private SSH port is reachable'
-              exit 0
-            fi
-            sleep 2
-          done
-
-          echo 'Cannot reach SSH; check NetBird registration, peer approval and the TCP port policy' >&2
-          exit 1
+        run: bash deploy/docker/join-netbird.sh
 
       - name: Deploy over SSH and verify
         env:

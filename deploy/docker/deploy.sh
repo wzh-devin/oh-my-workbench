@@ -75,16 +75,21 @@ export SUB_APP_HOST_ROOT
 storage_image="${image}-storage"
 # Complete all downloads before stopping the old services for the one-time migration.
 "${compose[@]}" config --quiet
-sandbox_images=("${image}-sandbox" "${image}-sandbox-workspace" "${image}-sandbox-toolchain")
 if [[ "$transport" == registry ]]; then
   "${compose[@]}" pull
-  for preset in "${sandbox_images[@]}"; do
-    docker pull "$preset"
-  done
 else
   "${compose[@]}" pull traefik
-  docker image inspect "${sandbox_images[@]}" >/dev/null
 fi
+# Bootstrap a fresh host once. Routine workbench releases keep the installed sandbox versions.
+for preset in ghcr.io/wzh-devin/omw-sandbox:{workspace,latest,toolchain}; do
+  if ! docker image inspect "$preset" >/dev/null 2>&1; then
+    if [[ "$transport" == ssh ]]; then
+      echo "Missing $preset. Deploy the sandbox images first." >&2
+      exit 1
+    fi
+    docker pull "$preset"
+  fi
+done
 expected_id=$(docker image inspect "$image" --format '{{.Id}}')
 expected_storage_id=$(docker image inspect "${image}-storage" --format '{{.Id}}')
 platform=$(docker version --format '{{.Server.Os}}/{{.Server.Arch}}')
